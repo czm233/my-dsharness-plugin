@@ -1,9 +1,9 @@
 {
   "name": "@local/auto-expand-thinking",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "type": "module",
-  "description": "Auto-expands reasoning (thinking) rows while the reply is in progress and folds them back closed once the reply finishes; re-arms on the next turn.",
+  "description": "Expands the streaming reasoning row while the reply runs (so the official reasoning translation runs), keeps it open after the reply, and folds the previous reply back closed when the next message starts.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

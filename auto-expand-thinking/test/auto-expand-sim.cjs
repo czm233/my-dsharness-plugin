@@ -1,10 +1,15 @@
 // Offline gate for the client half: stub the DOM surface client.js touches and
-// verify only the latest turn's collapsed think rows get one toggle click while
-// the reply is in progress (running gate: `[data-chat-running]` mounted), that
-// a finished reply folds those rows back closed exactly once (1.5.0), that
-// per-session watermarks reset on session switches (1.3.0 regression: one long
-// session's turn scale bricked every shorter session), and that paging
-// regressions behave.
+// verify the 1.6.0 contract:
+//   - while a reply runs, the streaming (`data-state="running"`) reasoning row
+//     expands once, and settled rows are left alone;
+//   - rows stay open after the reply finishes;
+//   - when the next reply starts, the rows this module opened for the previous
+//     reply fold back closed exactly once, and rows of the finished turn that
+//     remount collapsed are NOT re-opened (the 1.5.x glitch: re-opening them
+//     remounted their reasoning body and re-ran the official translation);
+//   - the new reply's streaming rows then open as they appear;
+//   - reader-collapsed rows, foreign rows, unmounted rows, folded groups of the
+//     sealed turn, and roots outside any shell are never toggled.
 'use strict'
 const fs = require('node:fs')
 const path = require('node:path')
@@ -28,9 +33,8 @@ function makeScope(id) {
   const scope = {
     id,
     tails: [],
-    // 1.4.0 running gate: mirrors the official RunningStatus element, which
-    // stays mounted while the reply is in progress and unmounts once the
-    // turn's actions row replaces it.
+    // RunningStatus element: mounted while the reply is in progress and
+    // unmounted once the turn closes.
     running: true,
     isConnected: true,
     getAttribute(attr) {
@@ -49,15 +53,19 @@ function makeScope(id) {
   return scope
 }
 
-/** Think row root: collapsible disclosure inside a chat-turn region. Each row
- * click toggles the open flag, mirroring DisclosureRow's handler. */
-function thinkRoot({ turn, scope, expanded = false, hasRow = true }) {
+/** Reasoning row root: `data-variant="think"` + `data-state` running|ok. Each
+ * row click toggles the open flag, mirroring DisclosureRow's handler. */
+function thinkRoot({ turn, scope, state: rowState = 'running', expanded = false, hasRow = true }) {
   const root = {
     rowClicks: 0,
     open: expanded,
     isConnected: true,
     hasAttribute(attr) {
       return attr === 'data-expanded' ? root.open : false
+    },
+    getAttribute(attr) {
+      if (attr === 'data-state') return rowState
+      assert.fail(`unexpected getAttribute(${attr})`)
     },
     closest(selector) {
       if (selector === '[data-chat-turn]') {
@@ -84,7 +92,7 @@ function stepGroup({ turn, scope, folded = true }) {
     },
     closest(selector) {
       if (selector === '[data-chat-turn]') {
-        return { getAttribute: () => String(turn) }
+        return turn === null ? null : { getAttribute: () => String(turn) }
       }
       assert.equal(selector, '[data-conversation-session]')
       return scope
@@ -97,27 +105,22 @@ function stepGroup({ turn, scope, folded = true }) {
   return group
 }
 
-function makeDom() {
-  const dom = {
-    scopes: [],
-    roots: [],
-    groups: [],
-    querySelector() {
-      return null
-    },
-    querySelectorAll(selector) {
-      if (selector === 'div[data-variant="think"]') return dom.roots
-      if (selector === '[data-step-process]') return dom.groups
-      if (selector === '[data-turn-tail]') {
-        return dom.scopes.flatMap((scope) => scope.tails).map((turn) => ({ getAttribute: () => String(turn) }))
-      }
-      return []
-    },
-  }
-  return dom
+const dom = {
+  scopes: [],
+  roots: [],
+  groups: [],
+  querySelector() {
+    return null
+  },
+  querySelectorAll(selector) {
+    if (selector === 'div[data-variant="think"]') return dom.roots
+    if (selector === '[data-step-process]') return dom.groups
+    if (selector === '[data-turn-tail]') {
+      return dom.scopes.flatMap((scope) => scope.tails).map((turn) => ({ getAttribute: () => String(turn) }))
+    }
+    return []
+  },
 }
-
-const documentStub = makeDom()
 
 class MutationObserverStub {
   constructor(callback) {
@@ -151,7 +154,7 @@ new Function(
   code,
 )(
   windowStub,
-  documentStub,
+  dom,
   MutationObserverStub,
   (fn) => state.frames.push(fn),
   () => {},
@@ -165,168 +168,140 @@ const setups = []
 clientModule.apply({ effect: (fn) => setups.push(fn) })
 
 assert.equal(state.observers.length, 1, 'exactly one MutationObserver')
-assert.deepEqual(state.observers[0].options.attributeFilter, ['data-expanded'])
+assert.deepEqual(state.observers[0].options.attributeFilter, ['data-expanded', 'data-state'])
 
 const mutate = () => {
   state.observers[0].callback()
   state.frames.shift()()
 }
 
-// Session A open with two turns of history: only the last turn's collapsed row expands.
+// --- A running reply: only the streaming row opens.
 const scopeA = makeScope('session-a')
-scopeA.tails = [1, 2]
-documentStub.scopes = [scopeA]
-documentStub.roots = [
-  thinkRoot({ turn: 1, scope: scopeA }),
-  thinkRoot({ turn: 2, scope: scopeA }),
-  thinkRoot({ turn: 2, scope: scopeA, expanded: true }),
-]
-// The last turn also has a folded step group (hiding more reasoning rows),
-// an unfolded group, and a folded group in an older turn.
-documentStub.groups = [
-  stepGroup({ turn: 2, scope: scopeA, folded: true }),
-  stepGroup({ turn: 2, scope: scopeA, folded: false }),
-  stepGroup({ turn: 1, scope: scopeA, folded: true }),
-]
-mutate()
-assert.equal(documentStub.groups[0].headerClicks, 1, 'last turn folded group clicked once')
-assert.equal(documentStub.groups[1].headerClicks, 0, 'unfolded group untouched')
-assert.equal(documentStub.groups[2].headerClicks, 0, 'older turn folded group untouched')
-assert.equal(documentStub.roots[0].rowClicks, 0, 'older turn row untouched')
-assert.equal(documentStub.roots[1].rowClicks, 1, 'last turn collapsed row clicked once')
-assert.equal(documentStub.roots[2].rowClicks, 0, 'already-open row untouched')
-
-// Rescan: processed groups and rows never toggle twice.
-mutate()
-assert.equal(documentStub.groups[0].headerClicks, 1, 'no double click on group')
-assert.equal(documentStub.roots[1].rowClicks, 1, 'no double toggle on rescan')
-
-// A late-mounting row in the same (latest) turn still expands.
-const lateRow = thinkRoot({ turn: 2, scope: scopeA })
-documentStub.roots.push(lateRow)
-mutate()
-assert.equal(lateRow.rowClicks, 1, 'late row in latest turn expands')
-
-// A group the reader folded after our click stays folded (processed set).
-documentStub.groups[0].folded = true
-mutate()
-assert.equal(documentStub.groups[0].headerClicks, 1, 'manually folded group stays folded')
-
-// Paging up unmounts the latest turn tail: the now-last (older) turn must NOT expand.
 scopeA.tails = [1]
-const pagedRow = thinkRoot({ turn: 1, scope: scopeA })
-documentStub.roots.push(pagedRow)
+dom.scopes = [scopeA]
+const settledRow = thinkRoot({ turn: 1, scope: scopeA, state: 'ok' })
+const liveRow = thinkRoot({ turn: 1, scope: scopeA })
+const openRow = thinkRoot({ turn: 1, scope: scopeA, expanded: true })
+dom.roots = [settledRow, liveRow, openRow]
 mutate()
-assert.equal(pagedRow.rowClicks, 0, 'older turn skipped while paging')
+assert.equal(liveRow.rowClicks, 1, 'streaming row expands once')
+assert.equal(liveRow.open, true, 'streaming row reports open')
+assert.equal(settledRow.rowClicks, 0, 'settled row is never expanded')
+assert.equal(openRow.rowClicks, 0, 'already open row is not toggled')
 
-// Back to the latest turn: fresh elements there expand again.
+// Rescan: the same streaming row is never toggled twice.
+mutate()
+assert.equal(liveRow.rowClicks, 1, 'no double toggle on rescan')
+
+// A later streaming block (next step's reasoning) still expands.
+const nextBlock = thinkRoot({ turn: 1, scope: scopeA })
+dom.roots = [settledRow, liveRow, openRow, nextBlock]
+mutate()
+assert.equal(nextBlock.rowClicks, 1, 'later streaming block expands')
+
+// --- The reply finishes: nothing folds, nothing opens, rows stay readable.
+scopeA.running = false
+const lateSettled = thinkRoot({ turn: 1, scope: scopeA, state: 'ok' })
+dom.roots = [settledRow, liveRow, openRow, nextBlock, lateSettled]
+mutate()
+assert.equal(liveRow.rowClicks, 1, 'finished reply: opened row stays open')
+assert.equal(liveRow.open, true, 'finished reply: translation stays visible')
+assert.equal(lateSettled.rowClicks, 0, 'finished reply: settled row stays closed')
+
+// --- The next reply starts. The previous reply's rows fold back; rows of the
+// finished turn that remount collapsed at this instant are NOT re-opened (the
+// 1.5.x re-translation glitch).
+scopeA.running = true
+const remountedOldRow = thinkRoot({ turn: 1, scope: scopeA, state: 'ok' })
+dom.roots = [settledRow, liveRow, openRow, nextBlock, lateSettled, remountedOldRow]
+mutate()
+assert.equal(liveRow.rowClicks, 2, 'previous reply row folds once at next send')
+assert.equal(liveRow.open, false, 'previous reply row reports closed')
+assert.equal(nextBlock.rowClicks, 2, 'other previous row folds too')
+assert.equal(openRow.rowClicks, 0, 'row we never opened is left alone')
+assert.equal(remountedOldRow.rowClicks, 0, 'finished turn rows are not re-opened at next send')
+
+// The fold happens once, not on every scan.
+mutate()
+assert.equal(liveRow.rowClicks, 2, 'fold-back is not repeated')
+
+// --- The new reply streams: its own rows open; the folded ones stay closed.
 scopeA.tails = [1, 2]
-const backRow = thinkRoot({ turn: 2, scope: scopeA })
-documentStub.roots.push(backRow)
+const newTurnRow = thinkRoot({ turn: 2, scope: scopeA })
+dom.roots = [liveRow, remountedOldRow, newTurnRow]
 mutate()
-assert.equal(backRow.rowClicks, 1, 'latest turn re-expands after paging back')
+assert.equal(newTurnRow.rowClicks, 1, 'new reply streaming row expands')
+assert.equal(liveRow.rowClicks, 2, 'previous reply row stays folded')
 
-// 1.3.0 regression: session A climbs to a high turn scale, then the reader
-// switches to session B whose turn numbers are much lower — B's last turn
-// must still expand (1.2.0 shared one watermark across sessions and bricked).
-scopeA.tails = [188, 189, 190]
-const highRow = thinkRoot({ turn: 190, scope: scopeA })
-documentStub.roots = [highRow]
-documentStub.groups = []
+// A row the reader collapsed before the next send is not toggled back open.
+const readerRow = thinkRoot({ turn: 2, scope: scopeA })
+dom.roots = [newTurnRow, readerRow]
 mutate()
-assert.equal(highRow.rowClicks, 1, 'long session latest turn expands')
+assert.equal(readerRow.rowClicks, 1, 'streaming row expands')
+readerRow.open = false
+readerRow.rowClicks = 0
+scopeA.running = false
+mutate()
+scopeA.running = true
+mutate()
+assert.equal(readerRow.rowClicks, 0, 'reader-collapsed row is not re-opened by the fold')
+assert.equal(newTurnRow.rowClicks, 2, 'still-open row folds at next send')
 
-const scopeB = makeScope('session-b')
-scopeB.tails = [9]
-scopeA.isConnected = false
-documentStub.scopes = [scopeB]
-const lowRow = thinkRoot({ turn: 9, scope: scopeB })
-documentStub.roots = [lowRow]
+// A row that unmounted with its group before the fold is skipped safely.
+const goneRow = thinkRoot({ turn: 2, scope: scopeA })
+dom.roots = [newTurnRow, goneRow]
 mutate()
-assert.equal(lowRow.rowClicks, 1, 'short session last turn expands despite lower scale')
-
-// Reopening session A remounts its shell: the stale watermark was dropped with
-// the disconnected element, so the freshly mounted last turn expands again.
-scopeB.isConnected = false
-const scopeA2 = makeScope('session-a')
-scopeA2.tails = [1, 2]
-documentStub.scopes = [scopeA2]
-const reopenRow = thinkRoot({ turn: 2, scope: scopeA2 })
-documentStub.roots = [reopenRow]
-mutate()
-assert.equal(reopenRow.rowClicks, 1, 'remounted session expands its last turn again')
-
-// 1.5.0 fold-back: once the reply finished (RunningStatus unmounted), every
-// row this module expanded during the run is toggled closed again, and no new
-// expansion happens.
-scopeA2.running = false
-const doneRow = thinkRoot({ turn: 2, scope: scopeA2 })
-const doneGroup = stepGroup({ turn: 2, scope: scopeA2, folded: true })
-documentStub.roots = [reopenRow, doneRow]
-documentStub.groups = [doneGroup]
-mutate()
-assert.equal(doneRow.rowClicks, 0, 'finished reply: new collapsed row stays collapsed')
-assert.equal(doneGroup.headerClicks, 0, 'finished reply: folded group stays folded')
-assert.equal(reopenRow.rowClicks, 2, 'finished reply: row we expanded is folded back closed')
-assert.equal(reopenRow.open, false, 'folded-back row reports collapsed')
-
-// Rescan after fold-back: the collapse is never toggled twice.
-mutate()
-assert.equal(reopenRow.rowClicks, 2, 'no double toggle after fold-back')
-
-// A row the reader collapsed before the finish is left alone (no re-expand).
-scopeA2.running = true
-const userRow = thinkRoot({ turn: 2, scope: scopeA2 })
-documentStub.roots = [reopenRow, doneRow, userRow]
-documentStub.groups = []
-mutate()
-assert.equal(userRow.rowClicks, 1, 'running again: fresh row expands')
-userRow.open = false
-scopeA2.running = false
-mutate()
-assert.equal(userRow.rowClicks, 1, 'reader-collapsed row is not re-expanded at finish')
-
-// A row that was already open when first seen was never ours: it stays open.
-scopeA2.running = true
-const foreignRow = thinkRoot({ turn: 2, scope: scopeA2, expanded: true })
-documentStub.roots = [userRow, foreignRow]
-mutate()
-scopeA2.running = false
-mutate()
-assert.equal(foreignRow.rowClicks, 0, 'pre-open row we never expanded stays open')
-assert.equal(foreignRow.open, true, 'pre-open row still reports expanded')
-
-// A row that unmounted with its group before the finish is skipped safely.
-scopeA2.running = true
-const goneRow = thinkRoot({ turn: 2, scope: scopeA2 })
-documentStub.roots = [foreignRow, goneRow]
-mutate()
-assert.equal(goneRow.rowClicks, 1, 'running: row expands before unmounting')
+assert.equal(goneRow.rowClicks, 1, 'streaming row expands before unmounting')
 goneRow.isConnected = false
-scopeA2.running = false
+scopeA.running = false
+mutate()
+scopeA.running = true
 mutate()
 assert.equal(goneRow.rowClicks, 1, 'unmounted row skipped without crash')
 
-// The next turn starts: the indicator remounts and the plugin re-arms on the
-// new latest turn.
-scopeA2.running = true
-scopeA2.tails = [1, 2, 3]
-const freshRow = thinkRoot({ turn: 3, scope: scopeA2 })
-documentStub.roots = [foreignRow, freshRow]
+// --- Folded work-step groups: only a turn newer than the seal opens.
+// Seal comes from the highest turn tail seen while the reply was closed.
+scopeA.tails = [1, 2]
+scopeA.running = false
 mutate()
-assert.equal(freshRow.rowClicks, 1, 'new turn while running expands again')
-assert.equal(foreignRow.rowClicks, 0, 'older turn untouched while running')
+const newGroup = stepGroup({ turn: 3, scope: scopeA })
+const sealedGroup = stepGroup({ turn: 2, scope: scopeA })
+dom.groups = [newGroup, sealedGroup]
+scopeA.running = true
+mutate()
+assert.equal(newGroup.headerClicks, 1, 'group of a newer turn opens')
+assert.equal(sealedGroup.headerClicks, 0, 'group of the sealed turn stays folded')
 
-// A think root outside any conversation shell has no running scope to consult
-// and must be skipped without crashing.
-const strayRow = thinkRoot({ turn: 3, scope: null })
-documentStub.roots = [foreignRow, freshRow, strayRow]
+// After the seal advances past that turn, its group is not opened either.
+scopeA.tails = [1, 2, 3]
+scopeA.running = false
+mutate()
+const staleGroup = stepGroup({ turn: 3, scope: scopeA })
+dom.groups = [staleGroup]
+scopeA.running = true
+mutate()
+assert.equal(staleGroup.headerClicks, 0, 'group of an already finished turn stays folded')
+
+// --- Scope unmount drops its state; a remounted shell expands again.
+scopeA.isConnected = false
+const scopeA2 = makeScope('session-a')
+scopeA2.tails = [1]
+dom.scopes = [scopeA2]
+const reopenedRow = thinkRoot({ turn: 1, scope: scopeA2 })
+dom.roots = [reopenedRow]
+mutate()
+assert.equal(reopenedRow.rowClicks, 1, 'remounted session expands its running row again')
+
+// --- Roots outside any conversation shell are skipped without crashing.
+const strayRow = thinkRoot({ turn: 1, scope: null })
+dom.roots = [reopenedRow, strayRow]
 mutate()
 assert.equal(strayRow.rowClicks, 0, 'root outside any shell never expands')
 
-// No chat rendered: scan is a no-op and keeps state.
-documentStub.scopes = []
-documentStub.roots = []
+// --- No chat rendered: scan is a no-op and keeps state.
+dom.scopes = []
+dom.roots = []
+dom.groups = []
 mutate()
 
 // Teardown disconnects the observer (ctx.effect(setup) returns the cleanup).

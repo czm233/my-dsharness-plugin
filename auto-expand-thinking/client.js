@@ -1,51 +1,38 @@
-// Browser half: expand the reasoning ("思考") rows of the latest chat turn only.
+// Browser half: keep the live reply's reasoning ("思考") expanded, and fold the
+// previous reply's rows back closed when the next reply starts.
 //
-// The shipped ReasoningRow renders one disclosure per reasoning block and its
-// open state starts collapsed until the reader clicks it, no matter what the
-// work-details settings say (those settings only fold whole turn processes).
-// This module keeps a page-level MutationObserver over the chat DOM and
-// expands collapsed think rows, but only inside the latest turn of each
-// conversation:
+// DOM contract this module reads from @deepseek-ai/dsh-client-ui-chat:
 //
-// - `[data-conversation-session]` is the conversation shell's content body and
-//   carries the session id as its attribute value (1.3.0). Per-session
-//   tracking replaced the 1.2.0 flow key: that release read
-//   `data-chat-flow-key` off the first `[data-chat-flow]` element, but DSH
-//   now renders that attribute on the (key-less) chat column and on step-group
-//   bodies, while the keyed elements are per-chat-node flow items — so the
-//   key read as '' forever, `highest` never reset on session switches and one
-//   long session's turn numbers bricked every shorter session.
-// - `[data-turn-tail]` exists once per rendered turn and carries the
-//   per-session turn number, so the last match inside the scope identifies the
-//   latest turn of that session;
-// - every chat node sits under an ancestor tagged `data-chat-turn`, used to
-//   tell which turn a think row belongs to;
-// - `highest` never decreases within one session, so paging away from the last
-//   turn (which unmounts its tail) cannot make an older turn look like the
-//   latest and get expanded by accident; scope entries whose shell element
-//   left the document are dropped, so stale scales never leak into remounts;
-// - completed work-step groups fold to a header button under group-folding
-//   presentation modes, and reasoning rows inside them are not mounted; the
-//   latest turn's folded groups are one-click-expanded first so those rows
-//   mount and get expanded on the following scan.
-// - 1.4.0 running gate: the shipped RunningStatus mounts `div[data-chat-running]`
-//   at the flow tail exactly while the session is running or holding its slot
-//   (turn still open) and unmounts it once the turn's actions row replaces it,
-//   so its presence inside the conversation scope is the DOM's "reply in
-//   progress" bit. Scans only click while it is mounted.
-// - 1.5.0 fold-back: when the gate closes (reply finished) every row this
-//   module expanded during the run is toggled closed again, so the transcript
-//   ends as it started; the next turn's indicator re-arms expansion.
+// - every reasoning block renders `div[data-variant="think"]`; its `data-state`
+//   is `running` only while that block is the streaming tail of the reply
+//   (`streaming && i === last`), and `ok` once the block is settled. This is
+//   the only signal that follows the live turn: 1.5.x located turns through
+//   `[data-turn-tail]`, but the live turn's tail is only mounted near/after the
+//   turn closes, so for most of a reply the newest tail still belonged to the
+//   previous turn — the scan then skipped the running rows and re-opened the
+//   previous turn's, which remounted its reasoning body and made the official
+//   cot-translation translate it again (the "thinking refreshed" glitch).
+// - the reasoning body slot (`conversation.chat.reasoning.body`, where the
+//   official translation mounts) only renders while the disclosure is open, so
+//   expanding a row is what makes its translation run.
+// - `[data-chat-running]` is the shipped RunningStatus flag: mounted while a
+//   reply is in progress (also while holding), unmounted once the turn closes.
+// - `[data-turn-tail]` still carries per-turn numbers; this module keeps the
+//   highest one seen while a reply is closed as a seal, so folded work-step
+//   groups of the finished turn are never opened at the next send.
+// - `[data-conversation-session]` is the conversation shell body carrying the
+//   session id; per-session state is dropped when that element disconnects.
 //
-// Each think root element is processed at most once for expansion (WeakSet):
-// rows the reader collapses afterwards stay collapsed, rows already open are
-// left alone, and rows that mount later in the same turn still expand. React
-// owns the state; we only deliver the same click a reader would, on the
-// `[data-disclosure-row][data-expandable]` element where DisclosureRow binds
-// its toggle handler. Rows this module expanded are remembered per scope; the
-// first scan after the running gate closes folds them back (a second toggle
-// click) unless the reader already collapsed them (`data-expanded` gone) or
-// they unmounted with their group.
+// Behaviour (1.6.0):
+// - while a reply runs, every collapsed reasoning row that is currently
+//   streaming is clicked open (one click, remembered);
+// - rows stay open when the reply finishes, so the reader keeps the translated
+//   thinking text;
+// - when the next reply starts, the rows this module opened for the previous
+//   reply are clicked closed again, and the new reply's rows open as their
+//   blocks start streaming;
+// - rows the reader closed, rows this module never opened, and rows that
+//   unmounted with their group are never toggled by the fold-back.
 //
 // Diagnostics: the desktop client has no console, so scans POST a
 // signature-gated breadcrumb to the host route, which appends it to
@@ -56,6 +43,8 @@ window.__ModuleLoader__.load({
   id: '@local/auto-expand-thinking',
   factory() {
     const ROOT_SELECTOR = 'div[data-variant="think"]'
+    const STATE_ATTR = 'data-state'
+    const RUNNING_STATE = 'running'
     const ROW_SELECTOR = '[data-disclosure-row][data-expandable]'
     const TAIL_SELECTOR = '[data-turn-tail]'
     const TURN_ATTR = 'data-chat-turn'
@@ -65,20 +54,18 @@ window.__ModuleLoader__.load({
     const SCOPE_ATTR = 'data-conversation-session'
     // Folded work-step group: the shipped ChatGroupSeat collapses to its
     // header button whenever the presentation policy groups completed steps.
-    // Reasoning rows inside a folded group are not mounted at all, so the
-    // think-row pass below never sees them; this module therefore also
-    // one-click-expands the folded groups of the latest turn.
+    // Reasoning rows inside a folded group are not mounted at all; a group of
+    // a turn newer than the seal is opened so its rows can mount.
     const GROUP_SELECTOR = '[data-step-process]'
     const GROUP_FOLDED_ATTR = 'data-chat-paging-anchor'
     const GROUP_HEADER_SELECTOR = 'button[aria-expanded="false"]'
-    // RunningStatus flag (1.4.0): mounted per flow while the reply is in
-    // progress, unmounted once the turn closes. Its presence inside a
-    // conversation scope gates every click below.
+    // RunningStatus flag: mounted per flow while the reply is in progress,
+    // unmounted once the turn closes.
     const RUNNING_SELECTOR = '[data-chat-running]'
 
     const processed = new WeakSet()
     const processedGroups = new WeakSet()
-    /** scope key → { el, highest }; el only guards staleness. */
+    /** scope key → { el, ours, gateOpen, sealedTurn }; el only guards staleness. */
     const trackedScopes = new Map()
     let frame = 0
     let lastSig = ''
@@ -92,21 +79,25 @@ window.__ModuleLoader__.load({
       return scopeEl === null ? '' : scopeEl.getAttribute(SCOPE_ATTR) ?? ''
     }
 
-    /** Latest turn number inside a scope, or null. */
-    function lastTailTurnIn(scopeEl) {
+    /** Highest turn number rendered in a scope, or null. */
+    function highestTailTurnIn(scopeEl) {
       const tails = (scopeEl ?? document).querySelectorAll(TAIL_SELECTOR)
       if (tails.length === 0) return null
-      const value = Number(tails[tails.length - 1].getAttribute('data-turn-tail'))
-      return Number.isSafeInteger(value) && value >= 0 ? value : null
+      let highest = null
+      for (const tail of tails) {
+        const value = Number(tail.getAttribute('data-turn-tail'))
+        if (Number.isSafeInteger(value) && value >= 0 && (highest === null || value > highest)) highest = value
+      }
+      return highest
     }
 
-    /** Per-session state: turn watermark + rows we expanded, reset when the
-     * scope left the document. */
+    /** Per-session state: rows opened for the current reply + seal, reset when
+     * the scope left the document. */
     function trackScope(scopeEl, key) {
       let entry = trackedScopes.get(key)
       if (entry !== undefined && entry.el !== null && !entry.el.isConnected) entry = undefined
       if (entry === undefined) {
-        entry = { el: scopeEl, highest: 0, ours: new Set() }
+        entry = { el: scopeEl, ours: new Set(), gateOpen: false, sealedTurn: -1 }
         trackedScopes.set(key, entry)
       }
       return entry
@@ -132,21 +123,33 @@ window.__ModuleLoader__.load({
       return Number.isSafeInteger(value) ? value : null
     }
 
+    /** Toggle closed the rows this module opened for the previous reply. */
+    function foldRows(entry) {
+      let folded = 0
+      for (const root of entry.ours) {
+        if (!root.isConnected || !root.hasAttribute('data-expanded')) continue
+        const row = root.querySelector(ROW_SELECTOR)
+        if (row === null) continue
+        row.click()
+        folded += 1
+      }
+      entry.ours.clear()
+      return folded
+    }
+
     function scan() {
       frame = 0
-      let clicked = 0
-      let inTurn = 0
-      let elsewhere = 0
-      let open = 0
-      let groupsClicked = 0
+      let opened = 0
+      let folded = 0
       let idle = 0
-      let collapsed = 0
+      let waiting = 0
+      let skipped = 0
+      let groupsClicked = 0
       const samples = []
-      const ownerCounts = new Map()
       const scopeLabels = []
       try {
-        // Bucket roots and folded groups by conversation scope first, then
-        // run the watermark + latest-turn passes per scope.
+        // Bucket reasoning roots and folded groups by conversation scope first,
+        // then run the per-session passes.
         const buckets = new Map()
         const roots = document.querySelectorAll(ROOT_SELECTOR)
         for (const root of roots) {
@@ -166,58 +169,43 @@ window.__ModuleLoader__.load({
           bucket.groups.push(group)
         }
         for (const [scopeEl, bucket] of buckets) {
+          if (scopeEl === null) {
+            skipped += 1
+            continue
+          }
           if (scopeLabels.length < 3) scopeLabels.push(bucket.key.slice(0, 24) || '(none)')
-          const turn = lastTailTurnIn(scopeEl)
-          if (turn === null) continue
           const entry = trackScope(scopeEl, bucket.key)
-          // Running gate (1.4.0): expand only while the official
-          // RunningStatus element is mounted. Holding (paused / waiting
-          // mid-turn) keeps it mounted, so only a closed turn reaches the
-          // fold-back below.
-          if (scopeEl === null || scopeEl.querySelector(RUNNING_SELECTOR) === null) {
-            // Fold-back (1.5.0): toggle closed the rows we expanded during
-            // the run. Reader-collapsed rows lost `data-expanded` and stay
-            // put; rows unmounted with their group are skipped.
-            for (const root of entry.ours) {
-              if (!root.isConnected || !root.hasAttribute('data-expanded')) continue
-              const row = root.querySelector(ROW_SELECTOR)
-              if (row === null) continue
-              row.click()
-              collapsed += 1
-            }
-            entry.ours.clear()
+          // Gate closed: no live reply. Remember the finished turn as a seal,
+          // and leave every row alone — the reader keeps the translated text
+          // until the next reply starts.
+          if (scopeEl.querySelector(RUNNING_SELECTOR) === null) {
+            const turn = highestTailTurnIn(scopeEl)
+            if (turn !== null && turn > entry.sealedTurn) entry.sealedTurn = turn
+            entry.gateOpen = false
             idle += 1
             if (samples.length < 3) samples.push('idle')
             continue
           }
-          if (turn < entry.highest) continue
-          entry.highest = turn
-          entry.el = scopeEl
-          // Folded work-step groups hide their reasoning rows entirely; open
-          // the latest turn's folded groups first so the rows mount.
-          for (const group of bucket.groups) {
-            if (ownerTurnOf(group) !== turn) continue
-            const header = group.querySelector(GROUP_HEADER_SELECTOR)
-            if (header === null) continue
-            processedGroups.add(group)
-            header.click()
-            groupsClicked += 1
+          // First scan of a new reply: fold back what the previous reply left
+          // open, so the transcript does not keep two replies expanded.
+          if (!entry.gateOpen) {
+            entry.gateOpen = true
+            const closed = foldRows(entry)
+            if (closed > 0) {
+              folded += closed
+              if (samples.length < 3) samples.push(`folded(${closed})`)
+            }
           }
           for (const root of bucket.roots) {
             if (processed.has(root)) continue
+            if (root.getAttribute(STATE_ATTR) !== RUNNING_STATE) {
+              waiting += 1
+              continue
+            }
             if (root.hasAttribute('data-expanded')) {
               processed.add(root)
-              open += 1
               continue
             }
-            const rootTurn = ownerTurnOf(root)
-            if (rootTurn !== turn) {
-              elsewhere += 1
-              ownerCounts.set(rootTurn, (ownerCounts.get(rootTurn) ?? 0) + 1)
-              if (samples.length < 3) samples.push(`elsewhere(turn=${rootTurn})`)
-              continue
-            }
-            inTurn += 1
             const row = root.querySelector(ROW_SELECTOR)
             if (row === null) {
               if (samples.length < 3) samples.push('norow')
@@ -226,20 +214,32 @@ window.__ModuleLoader__.load({
             processed.add(root)
             row.click()
             entry.ours.add(root)
-            clicked += 1
+            opened += 1
+          }
+          // A folded group of a turn newer than the seal hides rows of the
+          // live reply; open it so they mount and expand on the next scan.
+          for (const group of bucket.groups) {
+            if (processedGroups.has(group)) continue
+            const groupTurn = ownerTurnOf(group)
+            if (groupTurn === null || groupTurn <= entry.sealedTurn) continue
+            const header = group.querySelector(GROUP_HEADER_SELECTOR)
+            if (header === null) continue
+            processedGroups.add(group)
+            header.click()
+            groupsClicked += 1
           }
         }
-        // Drop scopes whose shell left the document so their turn scale
-        // cannot leak into a later remount of the same session.
+        // Drop scopes whose shell left the document so their state cannot leak
+        // into a later remount of the same session.
         for (const [key, entry] of trackedScopes) {
-          if (entry.el !== null && !entry.el.isConnected) trackedScopes.delete(key)
+          if (!entry.el.isConnected) trackedScopes.delete(key)
         }
         const tailValues = [...document.querySelectorAll(TAIL_SELECTOR)].map((tail) => tail.getAttribute('data-turn-tail')).slice(-12).join(',')
-        const histogram = [...ownerCounts.entries()].map(([owner, count]) => `${owner}:${count}`).slice(0, 8).join(',')
-        const sig = `${clicked}|${inTurn}|${elsewhere}|${open}|${groupsClicked}|${idle}|${collapsed}|${buckets.size}|${samples.join(',')}|${histogram}|${tailValues}`
+        const seals = [...trackedScopes.values()].map((entry) => entry.sealedTurn).slice(0, 4).join(',')
+        const sig = `${opened}|${folded}|${idle}|${waiting}|${skipped}|${groupsClicked}|${samples.join(',')}|${tailValues}|${seals}`
         if (sig !== lastSig) {
           lastSig = sig
-          diag(`scan scopes=[${scopeLabels.join(',')}] tails=[${tailValues}] roots=${roots.length} inTurn=${inTurn} clicked=${clicked} elsewhere=${elsewhere} open=${open} groupsClicked=${groupsClicked} idle=${idle} collapsed=${collapsed}${histogram !== '' ? ` owners=${histogram}` : ''}${samples.length > 0 ? ` samples=${samples.join(',')}` : ''}`)
+          diag(`scan scopes=[${scopeLabels.join(',')}] tails=[${tailValues}] roots=${roots.length} opened=${opened} folded=${folded} waiting=${waiting} idle=${idle} skipped=${skipped} groupsClicked=${groupsClicked} seals=[${seals}]${samples.length > 0 ? ` samples=${samples.join(',')}` : ''}`)
         }
       } catch (error) {
         diag(`scan-error ${String(error?.stack ?? error)}`)
@@ -259,7 +259,7 @@ window.__ModuleLoader__.load({
           childList: true,
           subtree: true,
           attributes: true,
-          attributeFilter: ['data-expanded'],
+          attributeFilter: ['data-expanded', 'data-state'],
         })
         schedule()
         ctx.effect(() => () => {
