@@ -1904,8 +1904,8 @@
         "zh": "思考自动展开"
       },
       "description": {
-        "en": "Expands the latest turn's reasoning rows (including that turn's folded step groups) while the reply is in progress, then folds them back closed once the reply finishes; the next turn re-arms it automatically.",
-        "zh": "回复进行中自动展开最后一个 turn 的思考行（含点开该轮折叠的步骤组）；回复一结束把展开过的思考行收回并停用，下一轮开始自动恢复。"
+        "en": "Expands the reasoning row that is currently streaming (so the official reasoning translation runs), keeps it open after the reply finishes, and folds the previous reply's rows back closed when the next message starts. Rows you closed yourself are left alone.",
+        "zh": "回复进行中自动展开正在生成的那段思考（官方思考翻译随之生效），回复结束后保留展开；等你发下一条消息时，再把上一轮的思考收回。自己手动收起的行不会被重新点开。"
       },
       "repository": {
         "url": "https://github.com/czm233/my-dsharness-plugin",
@@ -1989,6 +1989,16 @@
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
             "commit": "16173c23b4b74f9ca9ecc419049b0456f217090e",
+            "path": "auto-expand-thinking"
+          }
+        },
+        {
+          "version": "1.6.0",
+          "publishTimestamp": 1795420121,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "7078421024013161a8b415ac9c235cea7315beca",
             "path": "auto-expand-thinking"
           }
         }
