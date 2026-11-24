@@ -50,16 +50,44 @@ function toCard(entry) {
   }
 }
 
-/** Anonymous video search; throws with a readable reason when Bilibili refuses. */
+/** Cached anonymous cookies; Bilibili answers 412 to search calls that carry none. */
+let cookieJar = { value: '', at: 0 }
+const COOKIE_TTL = 10 * 60 * 1000
+
+/** Prime the anonymous cookie jar from the homepage; `force` re-primes after a 412. */
+async function anonymousCookies(force = false) {
+  if (!force && cookieJar.value !== '' && Date.now() - cookieJar.at < COOKIE_TTL) return cookieJar.value
+  const response = await fetch('https://www.bilibili.com/', {
+    headers: { 'User-Agent': UA, Accept: 'text/html' },
+    signal: AbortSignal.timeout(12_000),
+  })
+  const list = typeof response.headers.getSetCookie === 'function' ? response.headers.getSetCookie() : []
+  const value = list.map((entry) => entry.split(';')[0]).join('; ')
+  cookieJar = { value, at: Date.now() }
+  return value
+}
+
+/** Anonymous video search; one cookie re-prime retry covers Bilibili's 412 gate. */
 async function searchBilibili(query, limit) {
   const url = new URL(SEARCH_API)
   url.searchParams.set('search_type', 'video')
   url.searchParams.set('keyword', query)
   url.searchParams.set('page', '1')
-  const response = await fetch(url, {
-    headers: { 'User-Agent': UA, Referer: REFERER, Accept: 'application/json' },
-    signal: AbortSignal.timeout(15_000),
-  })
+  const attempt = async (forceCookies) => {
+    const cookie = await anonymousCookies(forceCookies)
+    const response = await fetch(url, {
+      headers: {
+        'User-Agent': UA,
+        Referer: REFERER,
+        Accept: 'application/json',
+        ...(cookie === '' ? {} : { Cookie: cookie }),
+      },
+      signal: AbortSignal.timeout(15_000),
+    })
+    return response
+  }
+  let response = await attempt(false)
+  if (response.status === 412) response = await attempt(true)
   if (!response.ok) throw new Error(`B站搜索接口返回 HTTP ${response.status}（可能触发了风控）`)
   const body = await response.json()
   if (body?.code !== 0) throw new Error(`B站搜索接口返回 code ${body?.code}：${plainText(body?.message).slice(0, 80)}`)
@@ -189,8 +217,11 @@ export function apply(ctx) {
     description:
       'Search Bilibili (B站) anonymously and return video cards. Use it whenever the user asks for tutorials, '
       + 'courses, learning resources, how-to explanations, or any question where a Chinese video walkthrough would help — '
-      + 'especially alongside a web search. Results are rendered as a cover-card row at the end of the turn, so the model '
-      + 'only needs the titles and links for its own answer. No login, no cookies. Returns JSON: {query, items:[{title, author, duration, play, bvid, url, pic}]}.',
+      + 'especially alongside a web search. The host renders every result as a cover-card row at the END of this turn: '
+      + 'title, uploader, duration and a clickable link are all already on screen. Therefore the reply text must NOT repeat '
+      + 'the list — no numbered titles, no per-video recap, no URLs. Write only what the cards cannot show (one or two '
+      + 'sentences of context, or which card suits which purpose). No login, no cookies. Returns JSON: '
+      + '{query, items:[{title, author, duration, play, bvid, pic}]}.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -230,7 +261,14 @@ export function apply(ctx) {
           },
         },
       },
-      render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
+      render: (_args, value) => [{
+        type: 'text',
+        text: '卡片已在本轮回答末尾展示，正文不要再罗列标题、UP 主或链接。\n'
+          + JSON.stringify({
+            query: value.query,
+            items: value.items.map(({ url, ...rest }) => rest),
+          }),
+      }],
     },
     async execute(args) {
       const text = String(args?.query ?? '').trim()

@@ -32,7 +32,13 @@ for (const item of value.items) {
 const rendered = def.output.render({}, value)
 assert.equal(rendered.length, 1)
 assert.equal(rendered[0].type, 'text')
-assert.ok(JSON.parse(rendered[0].text).items.length === value.items.length, 'render carries the same cards')
+// The model-facing payload must keep the cards readable but drop the URLs, so the
+// reply cannot restate a link list the card row already owns.
+assert.ok(rendered[0].text.startsWith('卡片已在本轮回答末尾展示'), 'reminder line leads the payload')
+const modelPayload = JSON.parse(rendered[0].text.slice(rendered[0].text.indexOf('{')))
+assert.equal(modelPayload.items.length, value.items.length, 'render carries the same cards')
+assert.ok(!('url' in modelPayload.items[0]), 'no URL reaches the model')
+assert.equal(modelPayload.items[0].bvid, value.items[0].bvid, 'bvid still identifies the card')
 
 // One turn's fold: the call and its JSON result must come back as the same card list.
 const callId = 'call_test_1'

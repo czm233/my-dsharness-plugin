@@ -159,6 +159,12 @@ assert.equal(cardNodes[0].props.item.url, items[0].url)
 const cardTree = (await renderOnce(cardNodes[0].type, cardNodes[0].props)).tree
 assert.equal(cardTree.props.className, 'blc-card')
 assert.equal(cardTree.props.href, items[0].url)
+// The model payload has no URL; the card must still link from the bvid alone.
+const bareCard = (await renderOnce(cardNodes[0].type, {
+  ...cardNodes[0].props,
+  item: { ...items[0], url: undefined },
+})).tree
+assert.equal(bareCard.props.href, `https://www.bilibili.com/video/${items[0].bvid}`)
 assert.match(textOf(cardTree), /轩辕的编程宇宙/)
 assert.match(textOf(cardTree), /从词向量到Transformer/)
 

@@ -118,11 +118,17 @@ window.__ModuleLoader__.load({
         item.duration !== '' ? h('span', { className: 'blc-duration' }, item.duration) : null)
     }
 
+    /** Video page for a card; the host keeps URLs out of the model-facing payload. */
+    function videoUrl(item) {
+      if (typeof item.url === 'string' && item.url !== '') return item.url
+      return `https://www.bilibili.com/video/${item.bvid}`
+    }
+
     /** One cover card; clicking it opens the video page in the browser. */
     function Card({ item, fetchCover }) {
       return h('a', {
         className: 'blc-card',
-        href: item.url,
+        href: videoUrl(item),
         target: '_blank',
         rel: 'noreferrer',
         title: `${item.title} — ${item.author}`,
