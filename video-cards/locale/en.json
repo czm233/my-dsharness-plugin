@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Video Cards",
+    "description": "Renders the videos a turn mentions (Bilibili, YouTube, Vimeo, Dailymotion) as a cover-card row at the end of the reply; anonymous, no cookies."
+  }
+}

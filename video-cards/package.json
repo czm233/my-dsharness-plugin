@@ -1,9 +1,9 @@
 {
-  "name": "@local/bili-cards",
-  "version": "0.1.1",
+  "name": "@local/video-cards",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "B 站卡片：模型搜索 B 站时，把封面卡片贴在本轮回答的末尾（不登录、无 Cookie）。",
+  "description": "视频卡片：把本轮出现的视频（B站、YouTube、Vimeo、Dailymotion）渲染成本轮回答末尾的封面卡片；不登录、不存 Cookie。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

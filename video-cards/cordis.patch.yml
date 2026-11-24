@@ -1,0 +1,3 @@
+- insert:
+    - id: video-cards
+      name: '@local/video-cards'

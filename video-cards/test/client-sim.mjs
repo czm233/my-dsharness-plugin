@@ -124,14 +124,14 @@ const ctx = {
 pluginModule.apply(ctx)
 
 const tail = registrations.get('conversation.chat.turnTail')
-const toolview = registrations.get('bili_search')
+const toolview = registrations.get('video_search')
 assert.ok(tail, 'turnTail registered')
 assert.ok(toolview, 'tool view registered')
 
 /* ---------- one turn's cards ---------- */
 const items = [
-  { bvid: 'BV1nogs6qEZn', title: '从词向量到Transformer，AI大模型背后的原理', author: '轩辕的编程宇宙', duration: '25:15', play: 161398, pic: 'https://i1.hdslb.com/a.jpg', url: 'https://www.bilibili.com/video/BV1nogs6qEZn' },
-  { bvid: 'BV1E7wtzaEdq', title: '从 LLM 到 Agent Skill', author: '马克的技术工作坊', duration: '32:31', play: 2285204, pic: 'https://i1.hdslb.com/b.jpg', url: 'https://www.bilibili.com/video/BV1E7wtzaEdq' },
+  { platform: 'bilibili', id: 'BV1nogs6qEZn', title: '从词向量到Transformer，AI大模型背后的原理', author: '轩辕的编程宇宙', duration: '25:15', play: 161398, pic: 'https://i1.hdslb.com/a.jpg', url: 'https://www.bilibili.com/video/BV1nogs6qEZn' },
+  { platform: 'youtube', id: 'dQw4w9WgXcQ', title: 'RAG Explained For Beginners', author: 'Some Channel', duration: '12:34', play: 2285204, pic: 'https://i.ytimg.com/b.jpg', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' },
 ]
 const injected = tail.descriptor.inject()
 const seen = []
@@ -140,7 +140,10 @@ const props = {
   ...injected,
   turn: { turn: 4, status: 'ended' },
   sessionId: 'session-test',
-  t: (key, values) => String({ search: 'B站搜索', count: '{count} 条', empty: '没有搜到视频' }[key] ?? key)
+  t: (key, values) => String({
+    search: '视频搜索', count: '{count} 条', empty: '没有搜到视频',
+    bilibili: 'B站', youtube: 'YouTube', vimeo: 'Vimeo', dailymotion: 'Dailymotion',
+  }[key] ?? key)
     .replace(/\{(\w+)\}/g, (m, k) => String(values?.[k] ?? m)),
   fetchCards: async (sessionId, turn) => {
     seen.push([sessionId, turn])
@@ -157,21 +160,27 @@ assert.equal(cardNodes.length, 2, 'two cards rendered')
 assert.equal(cardNodes[0].props.item.url, items[0].url)
 
 const cardTree = (await renderOnce(cardNodes[0].type, cardNodes[0].props)).tree
-assert.equal(cardTree.props.className, 'blc-card')
+assert.equal(cardTree.props.className, 'vdc-card')
 assert.equal(cardTree.props.href, items[0].url)
-// The model payload has no URL; the card must still link from the bvid alone.
+// The model payload has no URL; the card must still link from platform + id alone.
 const bareCard = (await renderOnce(cardNodes[0].type, {
   ...cardNodes[0].props,
   item: { ...items[0], url: undefined },
 })).tree
-assert.equal(bareCard.props.href, `https://www.bilibili.com/video/${items[0].bvid}`)
+assert.equal(bareCard.props.href, `https://www.bilibili.com/video/${items[0].id}`)
+const bareYoutube = (await renderOnce(cardNodes[1].type, {
+  ...cardNodes[1].props,
+  item: { ...items[1], url: undefined },
+})).tree
+assert.equal(bareYoutube.props.href, `https://www.youtube.com/watch?v=${items[1].id}`)
 assert.match(textOf(cardTree), /轩辕的编程宇宙/)
 assert.match(textOf(cardTree), /从词向量到Transformer/)
 
 const coverNode = findAll(cardTree, (node) => typeof node.type === 'function' && node.type.name === 'Cover')[0]
 assert.ok(coverNode, 'card embeds a cover')
 const coverTree = (await renderOnce(coverNode.type, coverNode.props)).tree
-assert.equal(coverTree.props.className, 'blc-cover')
+assert.equal(coverTree.props.className, 'vdc-cover')
+assert.match(textOf(coverTree), /B站/, 'platform badge names the source')
 assert.match(textOf(coverTree), /25:15/, 'duration badge sits on the cover')
 const images = findAll(coverTree, (node) => node.type === 'img')
 assert.equal(images.length, 1, 'cover resolved into an img element')
@@ -191,13 +200,13 @@ assert.equal(quiet.tree, null, 'empty turn renders nothing')
 /* ---------- the tool row ---------- */
 const resultBlock = {
   kind: 'tool-result',
-  call: { name: 'bili_search', argsRaw: JSON.stringify({ query: 'llm的原理' }) },
+  call: { name: 'video_search', argsRaw: JSON.stringify({ query: 'llm的原理', platform: 'all' }) },
   content: [{ type: 'text', text: JSON.stringify({ query: 'llm的原理', items }) }],
   isError: false,
 }
 const row = await renderOnce(toolview.component, { phase: 'result', block: resultBlock, t: props.t })
 const rowText = textOf(row.tree)
-assert.match(rowText, /B站搜索/)
+assert.match(rowText, /视频搜索/)
 assert.match(rowText, /2 条/)
 assert.match(rowText, /llm的原理/)
 

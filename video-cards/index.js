@@ -1,0 +1,696 @@
+/**
+ * Host half of the Video Cards plugin: two anonymous search adapters (Bilibili, YouTube),
+ * per-platform link resolvers (Bilibili / YouTube / Vimeo / Dailymotion) and one route
+ * `/api/video-cards/rpc`.
+ *
+ * The plugin is deliberately split in two layers. Search is optional: cards are driven by
+ * the video links that actually appeared in a turn, so a link quoted from a web search or
+ * typed by the model gets the same card row as a `video_search` result. No login, no user
+ * cookies; Bilibili's anonymous cookie jar exists only to pass its 412 gate.
+ */
+
+const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+const TOOL_NAME = 'video_search'
+const ROUTE = '/api/video-cards/rpc'
+const DEFAULT_LIMIT = 8
+const MAX_LIMIT = 20
+const MAX_CARDS = 12
+const COVER_WIDTH = 360
+const CACHE_TTL = 30 * 60 * 1000
+const CACHE_MAX = 120
+
+/** Cover hosts per platform; anything else is refused before a fetch happens. */
+const COVERS = {
+  bilibili: { hosts: /(^|\.)hdslb\.com$/i, referer: 'https://www.bilibili.com/' },
+  youtube: { hosts: /^(i\.ytimg\.com|img\.youtube\.com|yt3\.ggpht\.com)$/i, referer: 'https://www.youtube.com/' },
+  vimeo: { hosts: /(^|\.)vimeocdn\.com$/i, referer: 'https://vimeo.com/' },
+  dailymotion: { hosts: /(^|\.)dmcdn\.net$/i, referer: 'https://www.dailymotion.com/' },
+}
+
+/** Canonical page for a card whose host-side URL was stripped from the model payload. */
+export function platformUrl(platform, id) {
+  if (platform === 'bilibili') return `https://www.bilibili.com/video/${id}`
+  if (platform === 'youtube') return `https://www.youtube.com/watch?v=${id}`
+  if (platform === 'vimeo') return `https://vimeo.com/${id}`
+  if (platform === 'dailymotion') return `https://www.dailymotion.com/video/${id}`
+  return ''
+}
+
+/** Strip the search API's <em> highlights and decode the entities it escapes. */
+function plainText(raw) {
+  return String(raw ?? '')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** Normalize a protocol-relative Bilibili image URL. */
+function httpsImage(pic) {
+  const value = String(pic ?? '').trim()
+  if (value === '') return ''
+  if (value.startsWith('//')) return `https:${value}`
+  if (value.startsWith('http://')) return `https://${value.slice(7)}`
+  return value
+}
+
+/** `1234` → `20:34`; the card badge expects a clock, not a count of seconds. */
+function clock(seconds) {
+  const total = Number(seconds)
+  if (!Number.isFinite(total) || total <= 0) return ''
+  const s = Math.round(total)
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const rest = s % 60
+  const mm = h > 0 ? String(m).padStart(2, '0') : String(m)
+  return `${h > 0 ? `${h}:` : ''}${mm}:${String(rest).padStart(2, '0')}`
+}
+
+/** One card in the shape the client renders; every field is display-only. */
+function card(platform, id, fields) {
+  return {
+    platform,
+    id,
+    title: plainText(fields?.title ?? ''),
+    author: plainText(fields?.author ?? ''),
+    duration: String(fields?.duration ?? ''),
+    play: Number.isFinite(Number(fields?.play)) ? Number(fields.play) : 0,
+    pic: httpsImage(fields?.pic ?? ''),
+    url: platformUrl(platform, id),
+  }
+}
+
+/* ------------------------------------------------------------------ caching */
+
+const cardCache = new Map()
+const coverCache = new Map()
+
+function cacheGet(store, key) {
+  const hit = store.get(key)
+  if (hit === undefined) return undefined
+  if (Date.now() - hit.at > CACHE_TTL) { store.delete(key); return undefined }
+  return hit.value
+}
+
+function cacheSet(store, key, value) {
+  store.set(key, { value, at: Date.now() })
+  if (store.size > CACHE_MAX) store.delete(store.keys().next().value)
+}
+
+/* ----------------------------------------------------------- URL classification */
+
+const URL_RE = /https?:\/\/[^\s<>"'`）)】\]]+/g
+
+/**
+ * Map one user-visible video URL to `{platform, id}`. Unknown hosts return undefined:
+ * a generic page is not a video card, and guessing would pull arbitrary links into the row.
+ */
+export function classifyUrl(raw) {
+  let parsed
+  try {
+    parsed = new URL(String(raw ?? ''))
+  } catch {
+    return undefined
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return undefined
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '')
+  const path = parsed.pathname
+  let match
+
+  if (host === 'b23.tv') return { platform: 'bilibili', short: parsed.href }
+  if (host === 'bilibili.com' || host.endsWith('.bilibili.com')) {
+    match = path.match(/\/video\/(BV[0-9A-Za-z]{8,})/)
+    if (match) return { platform: 'bilibili', id: match[1] }
+    match = path.match(/\/video\/av(\d+)/i)
+    if (match) return { platform: 'bilibili', id: match[1] }
+    return undefined
+  }
+  if (host === 'youtu.be') {
+    match = path.match(/^\/([A-Za-z0-9_-]{6,})/)
+    if (match) return { platform: 'youtube', id: match[1] }
+    return undefined
+  }
+  if (host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtube-nocookie.com') {
+    const v = parsed.searchParams.get('v')
+    if (v !== null && /^[A-Za-z0-9_-]{6,}$/.test(v)) return { platform: 'youtube', id: v }
+    match = path.match(/^\/(?:shorts|embed|live|v)\/([A-Za-z0-9_-]{6,})/)
+    if (match) return { platform: 'youtube', id: match[1] }
+    return undefined
+  }
+  if (host === 'vimeo.com' || host === 'player.vimeo.com' || host.endsWith('.vimeo.com')) {
+    match = path.match(/\/(\d{5,})/)
+    if (match) return { platform: 'vimeo', id: match[1] }
+    return undefined
+  }
+  if (host === 'dai.ly') {
+    match = path.match(/^\/([A-Za-z0-9_-]+)/)
+    if (match) return { platform: 'dailymotion', id: match[1] }
+    return undefined
+  }
+  if (host === 'dailymotion.com' || host.endsWith('.dailymotion.com')) {
+    match = path.match(/\/video\/([A-Za-z0-9_-]+)/)
+    if (match) return { platform: 'dailymotion', id: match[1] }
+    return undefined
+  }
+  return undefined
+}
+
+/* ------------------------------------------------------------------- bilibili */
+
+let cookieJar = { value: '', at: 0 }
+const COOKIE_TTL = 10 * 60 * 1000
+
+/** Prime the anonymous cookie jar from the homepage; `force` re-primes after a 412. */
+async function anonymousCookies(force = false) {
+  if (!force && cookieJar.value !== '' && Date.now() - cookieJar.at < COOKIE_TTL) return cookieJar.value
+  const response = await fetch('https://www.bilibili.com/', {
+    headers: { 'User-Agent': UA, Accept: 'text/html' },
+    signal: AbortSignal.timeout(12_000),
+  })
+  const list = typeof response.headers.getSetCookie === 'function' ? response.headers.getSetCookie() : []
+  const value = list.map((entry) => entry.split(';')[0]).join('; ')
+  cookieJar = { value, at: Date.now() }
+  return value
+}
+
+/** Anonymous video search; one cookie re-prime retry covers Bilibili's 412 gate. */
+async function searchBilibili(query, limit) {
+  const url = new URL('https://api.bilibili.com/x/web-interface/search/type')
+  url.searchParams.set('search_type', 'video')
+  url.searchParams.set('keyword', query)
+  url.searchParams.set('page', '1')
+  const attempt = async (forceCookies) => {
+    const cookie = await anonymousCookies(forceCookies)
+    return fetch(url, {
+      headers: {
+        'User-Agent': UA,
+        Referer: 'https://www.bilibili.com/',
+        Accept: 'application/json',
+        ...(cookie === '' ? {} : { Cookie: cookie }),
+      },
+      signal: AbortSignal.timeout(15_000),
+    })
+  }
+  let response = await attempt(false)
+  if (response.status === 412) response = await attempt(true)
+  if (!response.ok) throw new Error(`B站搜索接口返回 HTTP ${response.status}（可能触发了风控）`)
+  const body = await response.json()
+  if (body?.code !== 0) throw new Error(`B站搜索接口返回 code ${body?.code}：${plainText(body?.message).slice(0, 80)}`)
+  const rows = Array.isArray(body?.data?.result) ? body.data.result : []
+  const items = []
+  for (const row of rows) {
+    const bvid = typeof row?.bvid === 'string' ? row.bvid.trim() : ''
+    if (bvid === '') continue
+    items.push(card('bilibili', bvid, {
+      title: row.title,
+      author: row.author,
+      duration: row.duration,
+      play: row.play,
+      pic: row.pic,
+    }))
+    if (items.length >= limit) break
+  }
+  return items
+}
+
+/** One Bilibili video by id (`BV...` or numeric aid), through the public view API. */
+async function resolveBilibili(id) {
+  const param = /^BV/i.test(id) ? `bvid=${encodeURIComponent(id)}` : `aid=${encodeURIComponent(id)}`
+  const cookie = await anonymousCookies()
+  const response = await fetch(`https://api.bilibili.com/x/web-interface/view?${param}`, {
+    headers: {
+      'User-Agent': UA,
+      Referer: 'https://www.bilibili.com/',
+      Accept: 'application/json',
+      ...(cookie === '' ? {} : { Cookie: cookie }),
+    },
+    signal: AbortSignal.timeout(12_000),
+  })
+  if (!response.ok) throw new Error(`B站视频接口返回 HTTP ${response.status}`)
+  const body = await response.json()
+  if (body?.code !== 0 || body?.data === undefined) throw new Error(`B站视频接口返回 code ${body?.code}`)
+  const data = body.data
+  return card('bilibili', String(data.bvid ?? id), {
+    title: data.title,
+    author: data.owner?.name,
+    duration: clock(data.duration),
+    play: data.stat?.view,
+    pic: data.pic,
+  })
+}
+
+/** `b23.tv` share links expand to a normal video page through their redirect. */
+async function expandBilibiliShort(href) {
+  const response = await fetch(href, { headers: { 'User-Agent': UA }, redirect: 'manual', signal: AbortSignal.timeout(8_000) })
+  const location = response.headers.get('location')
+  if (location === null) return undefined
+  const classified = classifyUrl(new URL(location, href).href)
+  return classified?.platform === 'bilibili' ? classified : undefined
+}
+
+/* -------------------------------------------------------------------- youtube */
+
+/** Balanced-brace slice starting at `start`, string-aware; YouTube's blob is one huge object. */
+function balancedJson(text, start) {
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (let index = start; index < text.length; index += 1) {
+    const ch = text[index]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') inString = true
+    else if (ch === '{') depth += 1
+    else if (ch === '}') {
+      depth -= 1
+      if (depth === 0) return text.slice(start, index + 1)
+    }
+  }
+  throw new Error('YouTube 页面数据不完整')
+}
+
+/** Turn one `videoRenderer` into a card; separators and badges stay out of the title. */
+function youtubeCard(renderer) {
+  const id = typeof renderer?.videoId === 'string' ? renderer.videoId : ''
+  if (id === '') return undefined
+  const title = renderer?.title?.runs?.[0]?.text ?? renderer?.title?.simpleText ?? ''
+  const author = renderer?.ownerText?.runs?.[0]?.text ?? renderer?.longBylineText?.runs?.[0]?.text ?? ''
+  const viewText = renderer?.viewCountText?.simpleText ?? renderer?.viewCountText?.runs?.[0]?.text ?? ''
+  const thumbs = Array.isArray(renderer?.thumbnail?.thumbnails) ? renderer.thumbnail.thumbnails : []
+  const pic = thumbs.length > 0 ? thumbs[thumbs.length - 1]?.url : ''
+  return card('youtube', id, {
+    title,
+    author,
+    duration: renderer?.lengthText?.simpleText ?? '',
+    play: Number(String(viewText).replace(/[^\d]/g, '')) || 0,
+    pic,
+  })
+}
+
+/** Walk the page model and pick up every video renderer, in display order. */
+export function parseYouTubePage(html, limit = DEFAULT_LIMIT) {
+  const marker = html.indexOf('ytInitialData')
+  if (marker < 0) throw new Error('YouTube 页面结构变了（没有 ytInitialData）')
+  const start = html.indexOf('{', marker)
+  if (start < 0) throw new Error('YouTube 页面结构变了（ytInitialData 不是对象）')
+  const data = JSON.parse(balancedJson(html, start))
+  const items = []
+  const seen = new Set()
+  const visit = (node) => {
+    if (items.length >= limit || node === null || typeof node !== 'object') return
+    if (Array.isArray(node)) {
+      for (const child of node) visit(child)
+      return
+    }
+    const renderer = node.videoRenderer
+    if (renderer !== undefined) {
+      const item = youtubeCard(renderer)
+      if (item !== undefined && !seen.has(item.id)) {
+        seen.add(item.id)
+        items.push(item)
+      }
+    }
+    for (const key of Object.keys(node)) {
+      if (key !== 'videoRenderer') visit(node[key])
+    }
+  }
+  visit(data)
+  return items
+}
+
+/** Anonymous YouTube search: the result page carries everything the card needs. */
+async function searchYouTube(query, limit) {
+  const url = new URL('https://www.youtube.com/results')
+  url.searchParams.set('search_query', query)
+  url.searchParams.set('hl', 'en')
+  const response = await fetch(url, {
+    headers: { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9' },
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (!response.ok) throw new Error(`YouTube 搜索返回 HTTP ${response.status}`)
+  return parseYouTubePage(await response.text(), limit)
+}
+
+/** One YouTube video by id, through the public oEmbed endpoint (title/author/cover). */
+async function resolveYouTube(id) {
+  const target = `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`
+  const response = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(target)}&format=json`, {
+    headers: { 'User-Agent': UA, Accept: 'application/json' },
+    signal: AbortSignal.timeout(12_000),
+  })
+  if (!response.ok) throw new Error(`YouTube oEmbed 返回 HTTP ${response.status}`)
+  const body = await response.json()
+  return card('youtube', id, { title: body.title, author: body.author_name, pic: body.thumbnail_url })
+}
+
+/* -------------------------------------------------------------- vimeo / dm */
+
+/** Vimeo's public oEmbed carries title, author, cover and duration. */
+async function resolveVimeo(id) {
+  const target = `https://vimeo.com/${encodeURIComponent(id)}`
+  const response = await fetch(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(target)}`, {
+    headers: { 'User-Agent': UA, Accept: 'application/json' },
+    signal: AbortSignal.timeout(12_000),
+  })
+  if (!response.ok) throw new Error(`Vimeo oEmbed 返回 HTTP ${response.status}`)
+  const body = await response.json()
+  return card('vimeo', id, {
+    title: body.title,
+    author: body.author_name,
+    duration: clock(body.duration),
+    pic: body.thumbnail_url,
+  })
+}
+
+/** Dailymotion's public API answers without a key. */
+async function resolveDailymotion(id) {
+  const fields = 'title,owner.screenname,duration,thumbnail_360_url'
+  const response = await fetch(`https://api.dailymotion.com/video/${encodeURIComponent(id)}?fields=${fields}`, {
+    headers: { 'User-Agent': UA, Accept: 'application/json' },
+    signal: AbortSignal.timeout(12_000),
+  })
+  if (!response.ok) throw new Error(`Dailymotion 接口返回 HTTP ${response.status}`)
+  const body = await response.json()
+  return card('dailymotion', id, {
+    title: body.title,
+    author: body['owner.screenname'],
+    duration: clock(body.duration),
+    pic: body.thumbnail_360_url,
+  })
+}
+
+const RESOLVERS = {
+  bilibili: resolveBilibili,
+  youtube: resolveYouTube,
+  vimeo: resolveVimeo,
+  dailymotion: resolveDailymotion,
+}
+
+/** Resolve one `{platform, id}` seed into a full card, memoized for half an hour. */
+async function resolveSeed(seed) {
+  const resolver = RESOLVERS[seed.platform]
+  if (resolver === undefined || seed.id === undefined) return undefined
+  if (seed.title !== undefined) return seed
+  const key = `${seed.platform}:${seed.id}`
+  const cached = cacheGet(cardCache, key)
+  if (cached !== undefined) return cached
+  try {
+    const value = await resolver(seed.id)
+    if (value.title === '') return undefined
+    cacheSet(cardCache, key, value)
+    return value
+  } catch {
+    return undefined
+  }
+}
+
+/* ------------------------------------------------------------------ turn fold */
+
+function textOfContent(content) {
+  return Array.isArray(content)
+    ? content.filter((item) => item?.type === 'text' && typeof item.text === 'string').map((item) => item.text).join('')
+    : ''
+}
+
+/** JSON payload of a tool result, if the tool rendered one. */
+function jsonPayload(text) {
+  const start = text.indexOf('{')
+  if (start < 0) return undefined
+  try {
+    return JSON.parse(text.slice(start))
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Everything in one turn that should become a card: the `video_search` results (which the
+ * model-facing payload keeps as platform + id) plus every video link quoted in the turn's
+ * assistant text. Order follows first appearance; duplicates collapse to one card.
+ */
+export function collectTurnSeeds(events, turn) {
+  const callIds = new Set()
+  for (const event of events) {
+    if (event?.type !== 'tool/call' || event?.data?.turn !== turn) continue
+    if (event.data.name === TOOL_NAME) callIds.add(event.data.callId)
+  }
+  const seeds = new Map()
+  const texts = []
+  for (const event of events) {
+    if (event?.data?.turn !== turn) continue
+    if (event.type === 'tool/result' && callIds.has(event.data?.message?.toolCallId)) {
+      const text = textOfContent(event.data.message.content)
+      texts.push(text)
+      const value = jsonPayload(text)
+      for (const item of value?.items ?? []) {
+        if (typeof item?.platform !== 'string' || typeof item?.id !== 'string') continue
+        seeds.set(`${item.platform}:${item.id}`, { ...item, url: item.url ?? platformUrl(item.platform, item.id) })
+      }
+      continue
+    }
+    if (event.type === 'assistant/message') {
+      const text = textOfContent(event.data?.message?.content)
+      if (text !== '') texts.push(text)
+    }
+  }
+  for (const text of texts) {
+    for (const match of text.matchAll(URL_RE)) {
+      const classified = classifyUrl(match[0])
+      if (classified === undefined) continue
+      if (classified.short !== undefined) {
+        seeds.set(`short:${classified.short}`, { platform: 'bilibili', short: classified.short })
+        continue
+      }
+      const key = `${classified.platform}:${classified.id}`
+      if (!seeds.has(key)) seeds.set(key, classified)
+    }
+  }
+  return [...seeds.values()].slice(0, MAX_CARDS)
+}
+
+/** Resolve every seed, expand share links, drop what cannot be identified. */
+export async function resolveTurnSeeds(seeds) {
+  const expanded = await Promise.all(seeds.map(async (seed) => {
+    if (seed.short === undefined) return seed
+    try {
+      const classified = await expandBilibiliShort(seed.short)
+      return classified ?? undefined
+    } catch {
+      return undefined
+    }
+  }))
+  const resolved = await Promise.all(expanded.map((seed) => (seed === undefined ? undefined : resolveSeed(seed))))
+  const seen = new Set()
+  const items = []
+  for (const item of resolved) {
+    if (item === undefined) continue
+    const key = `${item.platform}:${item.id}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    items.push(item)
+  }
+  return items
+}
+
+/** Search results already in the turn, without touching the network. */
+export function foldTurnCards(events, turn) {
+  const items = collectTurnSeeds(events, turn).filter((seed) => seed.title !== undefined && seed.short === undefined)
+  return items.length > 0 ? items : undefined
+}
+
+/* --------------------------------------------------------------------- covers */
+
+/** Fetch one cover and hand it back as a data URL; only known image CDNs are allowed. */
+export async function coverAsDataUrl(rawUrl) {
+  let parsed
+  try {
+    parsed = new URL(String(rawUrl ?? ''))
+  } catch {
+    throw new Error('cover url is not a URL')
+  }
+  if (parsed.protocol !== 'https:') throw new Error('cover url must be https')
+  const platform = Object.keys(COVERS).find((name) => COVERS[name].hosts.test(parsed.hostname))
+  if (platform === undefined) throw new Error(`cover host not allowed: ${parsed.hostname}`)
+  const cached = cacheGet(coverCache, parsed.href)
+  if (cached !== undefined) return cached
+  // Bilibili's CDN accepts a resize suffix; a small webp keeps the RPC payload short.
+  if (platform === 'bilibili') parsed.pathname = `${parsed.pathname.replace(/@.*$/, '')}@${COVER_WIDTH}w.webp`
+  const response = await fetch(parsed, {
+    headers: { 'User-Agent': UA, Referer: COVERS[platform].referer },
+    signal: AbortSignal.timeout(12_000),
+  })
+  if (!response.ok) throw new Error(`cover HTTP ${response.status}`)
+  const type = response.headers.get('content-type') ?? ''
+  const bytes = Buffer.from(await response.arrayBuffer())
+  if (bytes.length === 0) throw new Error('cover body is empty')
+  const mime = type.startsWith('image/') ? type.split(';')[0] : 'image/webp'
+  const dataUrl = `data:${mime};base64,${bytes.toString('base64')}`
+  cacheSet(coverCache, parsed.href, dataUrl)
+  return dataUrl
+}
+
+/* ------------------------------------------------------------------------ rpc */
+
+async function rpcTurn(ctx, payload) {
+  const sessionId = String(payload.sessionId ?? '')
+  const turn = Number(payload.turn)
+  if (sessionId === '') throw new Error('sessionId is required')
+  if (!Number.isSafeInteger(turn) || turn < 0) throw new Error('turn must be a non-negative integer')
+  const query = ctx.get('sessionQuery')
+  if (query === undefined || query === null || typeof query.readSession !== 'function') {
+    throw new Error('sessionQuery.readSession is unavailable')
+  }
+  const snapshot = await query.readSession(sessionId)
+  const seeds = collectTurnSeeds(snapshot?.events ?? [], turn)
+  return { items: await resolveTurnSeeds(seeds) }
+}
+
+/** Serve one carrier RPC request (`action` discriminates the two operations). */
+function serve(ctx) {
+  return async (request) => {
+    let body
+    try {
+      body = await request.json()
+    } catch {
+      return new Response('body is not JSON', { status: 400 })
+    }
+    const rpcId = body?.rpcId
+    const respond = (result) => Response.json({ type: 'server-response', rpcId, result })
+    try {
+      const payload = body?.payload ?? {}
+      const action = String(payload.action ?? '')
+      let value
+      if (action === 'turn') value = await rpcTurn(ctx, payload)
+      else if (action === 'cover') value = { dataUrl: await coverAsDataUrl(payload.url) }
+      else throw new Error(`unknown action ${JSON.stringify(action)}`)
+      return respond({ ok: true, value })
+    } catch (error) {
+      return respond({
+        ok: false,
+        error: { code: 'internal', message: String(error?.message ?? error), details: {} },
+      })
+    }
+  }
+}
+
+/* ---------------------------------------------------------------------- tool */
+
+const TOOL_DESCRIPTION = 'Search Chinese and global video sites anonymously and return video cards. '
+  + 'Platforms: bilibili (B站, best for Chinese tutorials), youtube (best for English talks and courses), '
+  + 'all (both, interleaved). Use it whenever the user asks for tutorials, courses, learning resources, '
+  + 'walkthroughs, or any question where a video explanation would help — especially alongside a web search. '
+  + 'The host renders every result, plus any video link in your reply, as a cover-card row at the END of this '
+  + 'turn: title, author, duration and a clickable link are already on screen. Therefore the reply text must NOT '
+  + 'repeat the list — no numbered titles, no per-video recap, no URLs. Write only what the cards cannot show '
+  + '(one or two sentences of context, or which card suits which purpose). Links you paste are also supported: '
+  + 'bilibili.com/video, b23.tv, youtube.com/watch, youtu.be, vimeo.com, dailymotion.com, dai.ly. No login, no cookies. '
+  + 'Returns JSON: {query, items:[{platform, id, title, author, duration, play, pic}]}.'
+
+export const name = 'video-cards'
+export const inject = ['tools']
+
+export function apply(ctx) {
+  ctx.tools.register({
+    name: TOOL_NAME,
+    description: TOOL_DESCRIPTION,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        query: {
+          type: 'string',
+          description: 'The search keywords, in the language the videos should be in.',
+        },
+        platform: {
+          type: 'string',
+          enum: ['all', 'bilibili', 'youtube'],
+          description: 'Where to search; defaults to all (bilibili and youtube, interleaved).',
+        },
+        limit: {
+          type: 'integer',
+          description: `How many videos to return per platform (1-${MAX_LIMIT}), defaults to ${DEFAULT_LIMIT}.`,
+        },
+      },
+      required: ['query'],
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          query: { type: 'string' },
+          items: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                platform: { type: 'string' },
+                id: { type: 'string' },
+                title: { type: 'string' },
+                author: { type: 'string' },
+                duration: { type: 'string' },
+                play: { type: 'integer' },
+                pic: { type: 'string' },
+                url: { type: 'string' },
+              },
+            },
+          },
+        },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: '卡片已在本轮回答末尾展示，正文不要再罗列标题、作者或链接。\n'
+          + JSON.stringify({
+            query: value.query,
+            items: value.items.map(({ url, ...rest }) => rest),
+          }),
+      }],
+    },
+    async execute(args) {
+      const text = String(args?.query ?? '').trim()
+      if (text === '') throw new Error('query must be a non-empty string')
+      const requested = String(args?.platform ?? 'all')
+      const platform = ['all', 'bilibili', 'youtube'].includes(requested) ? requested : 'all'
+      const rawLimit = Number(args?.limit ?? DEFAULT_LIMIT)
+      const limit = Number.isSafeInteger(rawLimit) ? Math.min(Math.max(rawLimit, 1), MAX_LIMIT) : DEFAULT_LIMIT
+      const targets = platform === 'all' ? ['bilibili', 'youtube'] : [platform]
+      const per = platform === 'all' ? Math.max(1, Math.ceil(limit / 2)) : limit
+      const settled = await Promise.allSettled(targets.map((target) => (
+        target === 'bilibili' ? searchBilibili(text, per) : searchYouTube(text, per)
+      )))
+      const lists = settled.map((result) => (result.status === 'fulfilled' ? result.value : []))
+      const failures = settled
+        .map((result, at) => (result.status === 'rejected' ? `${targets[at]}：${String(result.reason?.message ?? result.reason).slice(0, 80)}` : ''))
+        .filter((message) => message !== '')
+      const items = []
+      for (let index = 0; index < per; index += 1) {
+        for (const list of lists) if (list[index] !== undefined) items.push(list[index])
+      }
+      if (items.length === 0) {
+        throw new Error(`没有搜到「${text}」的视频${failures.length > 0 ? `（${failures.join('；')}）` : ''}`)
+      }
+      return { query: text, items }
+    },
+  })
+
+  ctx.inject(['sessionQuery', 'connection'], (child) => {
+    child.effect(() => {
+      const dispose = child.connection.fetch.register({
+        path: ROUTE,
+        methods: ['POST'],
+        requestBody: 'buffered',
+        fetch: serve(ctx),
+      })
+      return () => { dispose() }
+    }, 'video-cards: rpc route')
+  })
+}

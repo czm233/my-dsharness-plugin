@@ -1,34 +1,39 @@
-// Browser half of the Bili Cards plugin: renders one turn's `bili_search` results as a
-// horizontal cover-card row in the turn tail, plus a single muted line where the tool
-// actually ran. Cards, titles and covers all come from the host route; nothing here
-// holds a token, a cookie, or a model request.
+// Browser half of the Video Cards plugin: renders the videos a turn actually mentions —
+// `video_search` results and any Bilibili / YouTube / Vimeo / Dailymotion link quoted in the
+// reply — as a horizontal cover-card row in the turn tail, plus one muted line where the
+// search tool ran. Titles, covers and platform ids all come from the host route; nothing
+// here holds a token, a cookie, or a model request.
 
 window.__ModuleLoader__.load({
-  id: '@local/bili-cards',
+  id: '@local/video-cards',
   factory(require) {
     const React = require('react')
     const h = React.createElement
     const { useState, useEffect, useMemo, useRef } = React
 
-    const NS = 'biliCards'
-    const LOG = '[bili-cards]'
+    const NS = 'videoCards'
+    const LOG = '[video-cards]'
     const RPC_CHANNEL = '/api'
-    const RPC_METHOD = 'bili-cards/rpc'
-    const TOOL_NAME = 'bili_search'
+    const RPC_METHOD = 'video-cards/rpc'
+    const TOOL_NAME = 'video_search'
 
     const zh = {
-      'search': 'B站搜索',
+      'search': '视频搜索',
       'count': '{count} 条',
       'empty': '没有搜到视频',
-      'title': 'B站',
-      'playing': '{count} 次播放',
+      'bilibili': 'B站',
+      'youtube': 'YouTube',
+      'vimeo': 'Vimeo',
+      'dailymotion': 'Dailymotion',
     }
     const en = {
-      'search': 'Bilibili search',
+      'search': 'Video search',
       'count': '{count} videos',
       'empty': 'No videos found',
-      'title': 'Bilibili',
-      'playing': '{count} views',
+      'bilibili': 'Bilibili',
+      'youtube': 'YouTube',
+      'vimeo': 'Vimeo',
+      'dailymotion': 'Dailymotion',
     }
 
     /** Fill `{name}` placeholders without shipping a formatter dependency. */
@@ -39,18 +44,19 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = `
-      .blc-row{display:flex;gap:10px;overflow-x:auto;overscroll-behavior-x:contain;padding:2px 0 6px;scrollbar-width:thin}
-      .blc-row::-webkit-scrollbar{height:6px}
-      .blc-card{flex:none;width:172px;min-width:0;display:flex;flex-direction:column;gap:6px;text-decoration:none;color:inherit;border-radius:10px;outline:none}
-      .blc-card:focus-visible{box-shadow:0 0 0 2px var(--dsw-alias-state-info-primary,rgba(59,130,246,.6))}
-      .blc-cover{position:relative;width:100%;aspect-ratio:16/10;border-radius:8px;overflow:hidden;background:var(--dsw-alias-bg-secondary,rgba(127,127,127,.12))}
-      .blc-cover img{width:100%;height:100%;object-fit:cover;display:block}
-      .blc-duration{position:absolute;right:6px;bottom:6px;padding:0 4px;border-radius:4px;background:rgba(0,0,0,.72);color:#fff;font-size:11px;line-height:16px;letter-spacing:.2px}
-      .blc-title{font-size:13px;line-height:18px;color:var(--dsw-alias-label-primary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
-      .blc-author{font-size:12px;line-height:16px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .blc-tool{display:flex;align-items:center;gap:6px;font-size:12px;line-height:20px;color:var(--dsw-alias-label-tertiary);padding:1px 0}
-      .blc-tool-dot{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.55;flex:none}
-      .blc-tool-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .vdc-row{display:flex;gap:10px;overflow-x:auto;overscroll-behavior-x:contain;padding:2px 0 6px;scrollbar-width:thin}
+      .vdc-row::-webkit-scrollbar{height:6px}
+      .vdc-card{flex:none;width:172px;min-width:0;display:flex;flex-direction:column;gap:6px;text-decoration:none;color:inherit;border-radius:10px;outline:none}
+      .vdc-card:focus-visible{box-shadow:0 0 0 2px var(--dsw-alias-state-info-primary,rgba(59,130,246,.6))}
+      .vdc-cover{position:relative;width:100%;aspect-ratio:16/10;border-radius:8px;overflow:hidden;background:var(--dsw-alias-bg-secondary,rgba(127,127,127,.12))}
+      .vdc-cover img{width:100%;height:100%;object-fit:cover;display:block}
+      .vdc-badge{position:absolute;left:6px;top:6px;padding:0 5px;border-radius:4px;background:rgba(0,0,0,.66);color:#fff;font-size:10px;line-height:16px;letter-spacing:.2px}
+      .vdc-duration{position:absolute;right:6px;bottom:6px;padding:0 4px;border-radius:4px;background:rgba(0,0,0,.72);color:#fff;font-size:11px;line-height:16px;letter-spacing:.2px}
+      .vdc-title{font-size:13px;line-height:18px;color:var(--dsw-alias-label-primary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+      .vdc-author{font-size:12px;line-height:16px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .vdc-tool{display:flex;align-items:center;gap:6px;font-size:12px;line-height:20px;color:var(--dsw-alias-label-tertiary);padding:1px 0}
+      .vdc-tool-dot{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.55;flex:none}
+      .vdc-tool-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     `
 
     /** One carrier RPC round trip; every failure becomes a readable Error. */
@@ -89,7 +95,7 @@ window.__ModuleLoader__.load({
       if (coverInflight.has(pic)) return coverInflight.get(pic)
       const pending = fetchCover(pic)
         .then((value) => {
-          const dataUrl = typeof value?.dataUrl === 'string' ? value.dataUrl : null
+          const dataUrl = typeof value?.dataUrl === 'string' && value.dataUrl !== '' ? value.dataUrl : null
           if (dataUrl !== null) coverCache.set(pic, dataUrl)
           return dataUrl
         })
@@ -100,7 +106,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Cover thumbnail with a quiet placeholder until (or unless) the proxy answers. */
-    function Cover({ item, fetchCover }) {
+    function Cover({ item, fetchCover, t }) {
       const cached = coverCache.get(item.pic)
       const [src, setSrc] = useState(cached ?? null)
       const fetchRef = useRef(fetchCover)
@@ -113,33 +119,38 @@ window.__ModuleLoader__.load({
         })
         return () => { alive = false }
       }, [item.pic])
-      return h('div', { className: 'blc-cover' },
+      return h('div', { className: 'vdc-cover' },
         src === null ? null : h('img', { src, alt: '', loading: 'lazy', draggable: false }),
-        item.duration !== '' ? h('span', { className: 'blc-duration' }, item.duration) : null)
+        h('span', { className: 'vdc-badge' }, t(item.platform)),
+        item.duration !== '' ? h('span', { className: 'vdc-duration' }, item.duration) : null)
     }
 
     /** Video page for a card; the host keeps URLs out of the model-facing payload. */
     function videoUrl(item) {
       if (typeof item.url === 'string' && item.url !== '') return item.url
-      return `https://www.bilibili.com/video/${item.bvid}`
+      if (item.platform === 'bilibili') return `https://www.bilibili.com/video/${item.id}`
+      if (item.platform === 'youtube') return `https://www.youtube.com/watch?v=${item.id}`
+      if (item.platform === 'vimeo') return `https://vimeo.com/${item.id}`
+      if (item.platform === 'dailymotion') return `https://www.dailymotion.com/video/${item.id}`
+      return ''
     }
 
     /** One cover card; clicking it opens the video page in the browser. */
-    function Card({ item, fetchCover }) {
+    function Card({ item, fetchCover, t }) {
       return h('a', {
-        className: 'blc-card',
+        className: 'vdc-card',
         href: videoUrl(item),
         target: '_blank',
         rel: 'noreferrer',
         title: `${item.title} — ${item.author}`,
       },
-        h(Cover, { item, fetchCover }),
-        h('div', { className: 'blc-title' }, item.title),
-        h('div', { className: 'blc-author' }, item.author))
+        h(Cover, { item, fetchCover, t }),
+        h('div', { className: 'vdc-title' }, item.title),
+        h('div', { className: 'vdc-author' }, item.author))
     }
 
     /** The turn-tail block: one horizontally scrolling card row, absent when nothing matched. */
-    function BiliTail(props) {
+    function VideoTail(props) {
       const location = props.turn
       const turnNo = typeof location?.turn === 'number' ? location.turn : undefined
       const sessionId = typeof props.sessionId === 'string' ? props.sessionId
@@ -177,12 +188,17 @@ window.__ModuleLoader__.load({
       }, [sessionId, turnNo, status])
 
       if (state.kind !== 'ready') return null
-      return h('div', { className: 'blc-row', 'data-bili-cards': String(turnNo) },
-        state.items.map((item) => h(Card, { key: item.bvid, item, fetchCover })))
+      return h('div', { className: 'vdc-row', 'data-video-cards': String(turnNo) },
+        state.items.map((item) => h(Card, {
+          key: `${item.platform}:${item.id}`,
+          item,
+          fetchCover,
+          t,
+        })))
     }
 
     /** Where the tool ran: one muted line, so the row does not compete with the cards. */
-    function BiliToolRow(props) {
+    function VideoToolRow(props) {
       const t = props.t
       const args = useMemo(() => readArgs(props.block), [props.block])
       const query = typeof args.query === 'string' ? args.query : ''
@@ -205,9 +221,9 @@ window.__ModuleLoader__.load({
       const summary = failed
         ? t('empty')
         : (items === undefined ? t('search') : `${t('search')} · ${fmt(t('count'), { count: items })}`)
-      return h('div', { className: 'blc-tool', 'data-tool': TOOL_NAME },
-        h('span', { className: 'blc-tool-dot' }),
-        h('span', { className: 'blc-tool-text' }, query === '' ? summary : `${summary} · ${query}`))
+      return h('div', { className: 'vdc-tool', 'data-tool': TOOL_NAME },
+        h('span', { className: 'vdc-tool-dot' }),
+        h('span', { className: 'vdc-tool-text' }, query === '' ? summary : `${summary} · ${query}`))
     }
 
     return {
@@ -215,15 +231,15 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         console.log(LOG, 'apply')
 
-        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'bili-cards: dictionaries')
+        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'video-cards: dictionaries')
 
         ctx.effect(() => {
           const tag = document.createElement('style')
-          tag.dataset.plugin = '@local/bili-cards'
+          tag.dataset.plugin = '@local/video-cards'
           tag.textContent = CSS
           document.head.appendChild(tag)
           return () => { tag.remove() }
-        }, 'bili-cards: stylesheet')
+        }, 'video-cards: stylesheet')
 
         const callRpc = makeRpc(ctx)
 
@@ -231,18 +247,18 @@ window.__ModuleLoader__.load({
           name: 'tool.call.toolview',
           key: TOOL_NAME,
           locale: NS,
-        }, BiliToolRow))
+        }, VideoToolRow))
 
         ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
           name: 'conversation.chat.turnTail',
-          id: '@local/bili-cards',
+          id: '@local/video-cards',
           order: 70,
           locale: NS,
           inject: () => ({
             fetchCards: (sessionId, turn) => callRpc('turn', { sessionId: String(sessionId), turn }),
             fetchCover: (url) => callRpc('cover', { url }),
           }),
-        }, BiliTail))
+        }, VideoTail))
       },
     }
   },
