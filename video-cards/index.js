@@ -103,7 +103,7 @@ function cacheSet(store, key, value) {
 
 /* ----------------------------------------------------------- URL classification */
 
-const URL_RE = /https?:\/\/[^\s<>"'`）)】\]]+/g
+const URL_RE = /https?:\/\/[^\s<>"'`（）()【】\[\]，。、；：！？“”‘’]+/g
 
 /**
  * Map one user-visible video URL to `{platform, id}`. Unknown hosts return undefined:
@@ -112,7 +112,8 @@ const URL_RE = /https?:\/\/[^\s<>"'`）)】\]]+/g
 export function classifyUrl(raw) {
   let parsed
   try {
-    parsed = new URL(String(raw ?? ''))
+    // Text next to a link often ends in punctuation ("看这个 https://youtu.be/xxx，很好").
+    parsed = new URL(String(raw ?? '').trim().replace(/[.,;:!?)\]】”。，、；：！？]+$/, ''))
   } catch {
     return undefined
   }

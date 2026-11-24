@@ -63,6 +63,8 @@ for (const [url, platform, id] of cases) {
 assert.equal(classifyUrl('https://example.com/watch?v=123456789'), undefined, 'unknown hosts stay out')
 assert.equal(classifyUrl('not a url'), undefined)
 assert.deepEqual(classifyUrl('https://b23.tv/abc123'), { platform: 'bilibili', short: 'https://b23.tv/abc123' })
+assert.deepEqual(classifyUrl('https://youtu.be/dQw4w9WgXcQ，讲得很清楚'), { platform: 'youtube', id: 'dQw4w9WgXcQ' }, 'CJK punctuation is not part of the id')
+assert.deepEqual(classifyUrl('https://vimeo.com/76979871。'), { platform: 'vimeo', id: '76979871' })
 
 /* ---------- YouTube page parse (fixture, no network) ---------- */
 const fixture = '<html><script>var ytInitialData = {"contents":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":['
@@ -95,7 +97,7 @@ const events = [
     data: {
       turn: 3,
       message: {
-        content: [{ type: 'text', text: `另外这两条也值得看：${value.items[0].url} 和 https://youtu.be/dQw4w9WgXcQ` }],
+        content: [{ type: 'text', text: `另外这两条也值得看：${value.items[0].url} 和 https://youtu.be/dQw4w9WgXcQ，讲得很清楚` }],
       },
     },
   },
