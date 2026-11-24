@@ -9,6 +9,7 @@
 | 插件 | 中文名 | 本机版本 | index.json 登记 |
 |---|---|---|---|
 | agent-workflow-board | 流程画布 | 2.19.0 | ✓ 2.19.0 |
+| bili-cards | B站卡片 | 0.1.0 | ✓ 0.1.0 |
 | auto-expand-thinking | 思考自动展开 | 1.5.0 | ✓ 1.5.0 |
 | business-flows | 业务流程 | 0.4.4 | ✓ 0.4.4 |
 | composer-effort-chips | 快捷挂档 | 1.4.1 | ✓ 1.4.1 |

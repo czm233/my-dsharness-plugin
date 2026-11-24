@@ -1,0 +1,243 @@
+// Browser half of the Bili Cards plugin: renders one turn's `bili_search` results as a
+// horizontal cover-card row in the turn tail, plus a single muted line where the tool
+// actually ran. Cards, titles and covers all come from the host route; nothing here
+// holds a token, a cookie, or a model request.
+
+window.__ModuleLoader__.load({
+  id: '@local/bili-cards',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+    const { useState, useEffect, useMemo, useRef } = React
+
+    const NS = 'biliCards'
+    const LOG = '[bili-cards]'
+    const RPC_CHANNEL = '/api'
+    const RPC_METHOD = 'bili-cards/rpc'
+    const TOOL_NAME = 'bili_search'
+
+    const zh = {
+      'search': 'B站搜索',
+      'count': '{count} 条',
+      'empty': '没有搜到视频',
+      'title': 'B站',
+      'playing': '{count} 次播放',
+    }
+    const en = {
+      'search': 'Bilibili search',
+      'count': '{count} videos',
+      'empty': 'No videos found',
+      'title': 'Bilibili',
+      'playing': '{count} views',
+    }
+
+    /** Fill `{name}` placeholders without shipping a formatter dependency. */
+    function fmt(template, values) {
+      return String(template).replace(/\{(\w+)\}/g, (match, key) => (
+        Object.prototype.hasOwnProperty.call(values, key) ? String(values[key]) : match
+      ))
+    }
+
+    const CSS = `
+      .blc-row{display:flex;gap:10px;overflow-x:auto;overscroll-behavior-x:contain;padding:2px 0 6px;scrollbar-width:thin}
+      .blc-row::-webkit-scrollbar{height:6px}
+      .blc-card{flex:none;width:172px;min-width:0;display:flex;flex-direction:column;gap:6px;text-decoration:none;color:inherit;border-radius:10px;outline:none}
+      .blc-card:focus-visible{box-shadow:0 0 0 2px var(--dsw-alias-state-info-primary,rgba(59,130,246,.6))}
+      .blc-cover{position:relative;width:100%;aspect-ratio:16/10;border-radius:8px;overflow:hidden;background:var(--dsw-alias-bg-secondary,rgba(127,127,127,.12))}
+      .blc-cover img{width:100%;height:100%;object-fit:cover;display:block}
+      .blc-duration{position:absolute;right:6px;bottom:6px;padding:0 4px;border-radius:4px;background:rgba(0,0,0,.72);color:#fff;font-size:11px;line-height:16px;letter-spacing:.2px}
+      .blc-title{font-size:13px;line-height:18px;color:var(--dsw-alias-label-primary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+      .blc-author{font-size:12px;line-height:16px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .blc-tool{display:flex;align-items:center;gap:6px;font-size:12px;line-height:20px;color:var(--dsw-alias-label-tertiary);padding:1px 0}
+      .blc-tool-dot{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.55;flex:none}
+      .blc-tool-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    `
+
+    /** One carrier RPC round trip; every failure becomes a readable Error. */
+    function makeRpc(ctx) {
+      return async function callRpc(action, args) {
+        const service = ctx.get('connection')
+        if (service === undefined || service === null || typeof service.rpc?.call !== 'function') {
+          throw new Error('connection service is unavailable')
+        }
+        const result = await service.rpc.call(RPC_CHANNEL, RPC_METHOD, { action, ...args })
+        if (result === null || typeof result !== 'object' || result.ok !== true) {
+          throw new Error(String(result?.error?.message ?? 'rpc returned no payload'))
+        }
+        return result.value
+      }
+    }
+
+    /** Read the arguments of a tool call in either lifecycle phase. */
+    function readArgs(block) {
+      const raw = ('kind' in block ? block.call?.argsRaw : block.argsRaw) ?? ''
+      try {
+        return JSON.parse(raw)
+      } catch {
+        return {}
+      }
+    }
+
+    /** Cards keyed by cover URL so a turn re-render does not refetch every thumbnail. */
+    const coverCache = new Map()
+    /** In-flight cover requests, so the same thumbnail is requested once. */
+    const coverInflight = new Map()
+
+    function loadCover(fetchCover, pic) {
+      if (pic === '' || pic === undefined) return Promise.resolve(null)
+      if (coverCache.has(pic)) return Promise.resolve(coverCache.get(pic))
+      if (coverInflight.has(pic)) return coverInflight.get(pic)
+      const pending = fetchCover(pic)
+        .then((value) => {
+          const dataUrl = typeof value?.dataUrl === 'string' ? value.dataUrl : null
+          if (dataUrl !== null) coverCache.set(pic, dataUrl)
+          return dataUrl
+        })
+        .catch(() => null)
+        .finally(() => { coverInflight.delete(pic) })
+      coverInflight.set(pic, pending)
+      return pending
+    }
+
+    /** Cover thumbnail with a quiet placeholder until (or unless) the proxy answers. */
+    function Cover({ item, fetchCover }) {
+      const cached = coverCache.get(item.pic)
+      const [src, setSrc] = useState(cached ?? null)
+      const fetchRef = useRef(fetchCover)
+      fetchRef.current = fetchCover
+      useEffect(() => {
+        let alive = true
+        if (item.pic === undefined || item.pic === '') return undefined
+        loadCover(fetchRef.current, item.pic).then((dataUrl) => {
+          if (alive && dataUrl !== null) setSrc(dataUrl)
+        })
+        return () => { alive = false }
+      }, [item.pic])
+      return h('div', { className: 'blc-cover' },
+        src === null ? null : h('img', { src, alt: '', loading: 'lazy', draggable: false }),
+        item.duration !== '' ? h('span', { className: 'blc-duration' }, item.duration) : null)
+    }
+
+    /** One cover card; clicking it opens the video page in the browser. */
+    function Card({ item, fetchCover }) {
+      return h('a', {
+        className: 'blc-card',
+        href: item.url,
+        target: '_blank',
+        rel: 'noreferrer',
+        title: `${item.title} — ${item.author}`,
+      },
+        h(Cover, { item, fetchCover }),
+        h('div', { className: 'blc-title' }, item.title),
+        h('div', { className: 'blc-author' }, item.author))
+    }
+
+    /** The turn-tail block: one horizontally scrolling card row, absent when nothing matched. */
+    function BiliTail(props) {
+      const location = props.turn
+      const turnNo = typeof location?.turn === 'number' ? location.turn : undefined
+      const sessionId = typeof props.sessionId === 'string' ? props.sessionId
+        : (typeof location?.sessionId === 'string' ? location.sessionId : undefined)
+      const status = location?.status
+      const t = props.t
+      const fetchCards = props.fetchCards
+      const fetchCover = props.fetchCover
+      const [state, setState] = useState({ kind: 'idle' })
+      const fetchRef = useRef({ fetchCards })
+      fetchRef.current = { fetchCards }
+
+      useEffect(() => {
+        if (typeof sessionId !== 'string' || sessionId === '' || turnNo === undefined) {
+          setState({ kind: 'idle' })
+          return undefined
+        }
+        let cancelled = false
+        // The durable log flushes tool results a moment after the turn closes.
+        const RETRIES = 3
+        const RETRY_DELAY = 500
+        const run = (triesLeft) => {
+          fetchRef.current.fetchCards(sessionId, turnNo).then((value) => {
+            if (cancelled) return
+            const items = Array.isArray(value?.items) ? value.items : []
+            if (items.length > 0) setState({ kind: 'ready', items })
+            else if (triesLeft > 0) setTimeout(() => { if (!cancelled) run(triesLeft - 1) }, RETRY_DELAY)
+            else setState({ kind: 'empty' })
+          }).catch(() => {
+            if (!cancelled) setState({ kind: 'empty' })
+          })
+        }
+        run(RETRIES)
+        return () => { cancelled = true }
+      }, [sessionId, turnNo, status])
+
+      if (state.kind !== 'ready') return null
+      return h('div', { className: 'blc-row', 'data-bili-cards': String(turnNo) },
+        state.items.map((item) => h(Card, { key: item.bvid, item, fetchCover })))
+    }
+
+    /** Where the tool ran: one muted line, so the row does not compete with the cards. */
+    function BiliToolRow(props) {
+      const t = props.t
+      const args = useMemo(() => readArgs(props.block), [props.block])
+      const query = typeof args.query === 'string' ? args.query : ''
+      const settled = 'kind' in props.block
+      const items = useMemo(() => {
+        if (!settled) return undefined
+        const text = Array.isArray(props.block.content)
+          ? props.block.content.filter((item) => item?.type === 'text').map((item) => item.text).join('')
+          : ''
+        const start = text.indexOf('{')
+        if (start < 0) return undefined
+        try {
+          const value = JSON.parse(text.slice(start))
+          return Array.isArray(value?.items) ? value.items.length : undefined
+        } catch {
+          return undefined
+        }
+      }, [settled, props.block])
+      const failed = settled && (props.block.isError === true || props.block.error !== undefined)
+      const summary = failed
+        ? t('empty')
+        : (items === undefined ? t('search') : `${t('search')} · ${fmt(t('count'), { count: items })}`)
+      return h('div', { className: 'blc-tool', 'data-tool': TOOL_NAME },
+        h('span', { className: 'blc-tool-dot' }),
+        h('span', { className: 'blc-tool-text' }, query === '' ? summary : `${summary} · ${query}`))
+    }
+
+    return {
+      inject: ['slots', 'locale'],
+      apply(ctx) {
+        console.log(LOG, 'apply')
+
+        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'bili-cards: dictionaries')
+
+        ctx.effect(() => {
+          const tag = document.createElement('style')
+          tag.dataset.plugin = '@local/bili-cards'
+          tag.textContent = CSS
+          document.head.appendChild(tag)
+          return () => { tag.remove() }
+        }, 'bili-cards: stylesheet')
+
+        const callRpc = makeRpc(ctx)
+
+        ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+          name: 'tool.call.toolview',
+          key: TOOL_NAME,
+          locale: NS,
+        }, BiliToolRow))
+
+        ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
+          name: 'conversation.chat.turnTail',
+          id: '@local/bili-cards',
+          order: 70,
+          locale: NS,
+          inject: () => ({
+            fetchCards: (sessionId, turn) => callRpc('turn', { sessionId: String(sessionId), turn }),
+            fetchCover: (url) => callRpc('cover', { url }),
+          }),
+        }, BiliTail))
+      },
+    }
+  },
+})
