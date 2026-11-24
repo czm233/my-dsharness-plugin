@@ -5,7 +5,7 @@
  */
 
 import assert from 'node:assert/strict'
-import { apply, classifyUrl, collectTurnSeeds, coverAsDataUrl, foldTurnCards, parseYouTubePage } from '../index.js'
+import { apply, capPerPlatform, classifyUrl, collectTurnSeeds, coverAsDataUrl, foldTurnCards, parseYouTubePage } from '../index.js'
 
 let def
 const ctx = {
@@ -117,6 +117,16 @@ assert.equal(folded.length, value.items.length)
 assert.equal(folded[0].title, value.items[0].title)
 assert.equal(foldTurnCards(events, 2), undefined, 'turns without videos stay empty')
 assert.equal(foldTurnCards(events, 4), undefined, 'link-only turns are resolved by the RPC path, not the fold')
+
+/* ---------- the card ceiling is per platform ---------- */
+const crowd = [
+  ...Array.from({ length: 15 }, (_, at) => ({ platform: 'bilibili', id: `BV${at}` })),
+  ...Array.from({ length: 5 }, (_, at) => ({ platform: 'youtube', id: `yt${at}` })),
+]
+const capped = capPerPlatform(crowd)
+assert.equal(capped.filter((seed) => seed.platform === 'bilibili').length, 12, 'bilibili keeps its own 12')
+assert.equal(capped.filter((seed) => seed.platform === 'youtube').length, 5, 'youtube is untouched by the other row')
+assert.equal(capped.length, 17, 'neither platform is starved by the other')
 
 /* ---------- cover allowlist ---------- */
 await assert.rejects(() => coverAsDataUrl('https://example.com/a.jpg'), /cover host not allowed/)

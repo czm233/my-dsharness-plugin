@@ -154,6 +154,14 @@ const props = {
 }
 const { tree } = await renderOnce(tail.component, props)
 
+assert.equal(tree.props.className, 'vdc-rows', 'cards of different platforms stack in rows')
+const renderedRows = findAll(tree, (node) => node?.props?.className === 'vdc-row')
+assert.deepEqual(
+  renderedRows.map((row) => row.props['data-platform']),
+  ['bilibili', 'youtube'],
+  'one row per platform, in first-appearance order',
+)
+
 // Function components stay unexpanded in this stub; render each one the way DSH will.
 const cardNodes = findAll(tree, (node) => typeof node.type === 'function' && node.type.name === 'Card')
 assert.equal(cardNodes.length, 2, 'two cards rendered')

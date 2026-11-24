@@ -1,7 +1,7 @@
 // Browser half of the Video Cards plugin: renders the videos a turn actually mentions —
 // `video_search` results and any Bilibili / YouTube / Vimeo / Dailymotion link quoted in the
-// reply — as a horizontal cover-card row in the turn tail, plus one muted line where the
-// search tool ran. Titles, covers and platform ids all come from the host route; nothing
+// reply — as horizontal cover-card rows in the turn tail (one row per platform), plus one
+// muted line where the search tool ran. Titles, covers and platform ids all come from the host route; nothing
 // here holds a token, a cookie, or a model request.
 
 window.__ModuleLoader__.load({
@@ -44,6 +44,7 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = `
+      .vdc-rows{display:flex;flex-direction:column;gap:2px}
       .vdc-row{display:flex;gap:10px;overflow-x:auto;overscroll-behavior-x:contain;padding:2px 0 6px;scrollbar-width:thin}
       .vdc-row::-webkit-scrollbar{height:6px}
       .vdc-card{flex:none;width:172px;min-width:0;display:flex;flex-direction:column;gap:6px;text-decoration:none;color:inherit;border-radius:10px;outline:none}
@@ -149,7 +150,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'vdc-author' }, item.author))
     }
 
-    /** The turn-tail block: one horizontally scrolling card row, absent when nothing matched. */
+    /** The turn-tail block: one horizontally scrolling row per platform, absent when nothing matched. */
     function VideoTail(props) {
       const location = props.turn
       const turnNo = typeof location?.turn === 'number' ? location.turn : undefined
@@ -188,13 +189,25 @@ window.__ModuleLoader__.load({
       }, [sessionId, turnNo, status])
 
       if (state.kind !== 'ready') return null
-      return h('div', { className: 'vdc-row', 'data-video-cards': String(turnNo) },
-        state.items.map((item) => h(Card, {
-          key: `${item.platform}:${item.id}`,
-          item,
-          fetchCover,
-          t,
-        })))
+      // One row per platform, rows stacked: a mixed search never merges two sources into one line.
+      const rows = []
+      const byPlatform = new Map()
+      for (const item of state.items) {
+        const platform = typeof item.platform === 'string' && item.platform !== '' ? item.platform : 'other'
+        if (!byPlatform.has(platform)) {
+          byPlatform.set(platform, [])
+          rows.push(platform)
+        }
+        byPlatform.get(platform).push(item)
+      }
+      return h('div', { className: 'vdc-rows', 'data-video-cards': String(turnNo) },
+        rows.map((platform) => h('div', { className: 'vdc-row', 'data-platform': platform, key: platform },
+          byPlatform.get(platform).map((item) => h(Card, {
+            key: `${item.platform}:${item.id}`,
+            item,
+            fetchCover,
+            t,
+          })))))
     }
 
     /** Where the tool ran: one muted line, so the row does not compete with the cards. */

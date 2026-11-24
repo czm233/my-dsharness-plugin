@@ -14,7 +14,9 @@ const TOOL_NAME = 'video_search'
 const ROUTE = '/api/video-cards/rpc'
 const DEFAULT_LIMIT = 8
 const MAX_LIMIT = 20
-const MAX_CARDS = 12
+// The client draws one row per platform, so the ceiling is per platform: a mixed search can
+// never let one platform eat the other's slots.
+const MAX_CARDS_PER_PLATFORM = 12
 const COVER_WIDTH = 360
 const CACHE_TTL = 30 * 60 * 1000
 const CACHE_MAX = 120
@@ -474,7 +476,21 @@ export function collectTurnSeeds(events, turn) {
       if (!seeds.has(key)) seeds.set(key, classified)
     }
   }
-  return [...seeds.values()].slice(0, MAX_CARDS)
+  return [...seeds.values()]
+}
+
+/** Keep the first MAX_CARDS_PER_PLATFORM seeds of every platform, in first-appearance order. */
+export function capPerPlatform(seeds) {
+  const taken = new Map()
+  const kept = []
+  for (const seed of seeds) {
+    const platform = typeof seed?.platform === 'string' ? seed.platform : 'unknown'
+    const used = taken.get(platform) ?? 0
+    if (used >= MAX_CARDS_PER_PLATFORM) continue
+    taken.set(platform, used + 1)
+    kept.push(seed)
+  }
+  return kept
 }
 
 /** Resolve every seed, expand share links, drop what cannot be identified. */
@@ -503,7 +519,8 @@ export async function resolveTurnSeeds(seeds) {
 
 /** Search results already in the turn, without touching the network. */
 export function foldTurnCards(events, turn) {
-  const items = collectTurnSeeds(events, turn).filter((seed) => seed.title !== undefined && seed.short === undefined)
+  const items = capPerPlatform(collectTurnSeeds(events, turn))
+    .filter((seed) => seed.title !== undefined && seed.short === undefined)
   return items.length > 0 ? items : undefined
 }
 
@@ -550,7 +567,7 @@ async function rpcTurn(ctx, payload) {
     throw new Error('sessionQuery.readSession is unavailable')
   }
   const snapshot = await query.readSession(sessionId)
-  const seeds = collectTurnSeeds(snapshot?.events ?? [], turn)
+  const seeds = capPerPlatform(collectTurnSeeds(snapshot?.events ?? [], turn))
   return { items: await resolveTurnSeeds(seeds) }
 }
 
