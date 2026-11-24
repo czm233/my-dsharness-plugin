@@ -21,11 +21,12 @@ window.__ModuleLoader__.load({
     function providerOrder(id) {
       return id === 'qwen-token-plan-cn' ? 0
         : id === 'qwen-token-plan-cn-l' ? 1
-          : id === 'zai-coding-cn' ? 2
-            : id === 'myself' ? 3
-              : id === 'rightcode' ? 4
-                : id === 'rightcode-gpt' ? 5
-                  : 6;
+          : id === 'rightcode' ? 2
+            : id === 'rightcode-gpt' ? 3
+              : id === 'rightcodegemini' ? 4
+                : id === 'deepseek' ? 5
+                  : id === 'zai-coding-cn' ? 6
+                    : 7;
     }
 
     // Last {model, reasoningEffort} seen per channel id, shared by every
