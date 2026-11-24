@@ -2058,8 +2058,8 @@
         "zh": "B站卡片"
       },
       "description": {
-        "en": "Renders Bilibili search results as a cover-card row at the end of the turn. Anonymous search (no login, no cookies); covers are proxied by the host.",
-        "zh": "B 站卡片：模型搜索 B 站时，把封面卡片横排列在本轮回答末尾。匿名搜索（不登录、不存 Cookie），封面由宿主代理取回。"
+        "en": "Renders Bilibili search results as a cover-card row at the end of the turn (no duplicated title/link list in the reply). Anonymous search, no cookies; covers are proxied by the host.",
+        "zh": "B 站卡片：模型搜索 B 站时，把封面卡片横排列在本轮回答末尾，正文不再罗列标题与链接。匿名搜索（不登录、不存 Cookie），封面由宿主代理取回。"
       },
       "repository": {
         "url": "https://github.com/czm233/my-dsharness-plugin",
@@ -2078,13 +2078,12 @@
       },
       "versions": [
         {
-          "version": "0.1.0",
-          "publishTime": "2026-11-24T13:40:00+08:00",
+          "version": "0.1.1",
+          "commit": "7a78379",
           "repository": {
             "url": "https://github.com/czm233/my-dsharness-plugin",
             "directory": "bili-cards"
-          },
-          "commit": "6ff4c8b"
+          }
         }
       ]
     }
