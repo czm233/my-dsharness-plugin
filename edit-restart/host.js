@@ -4,21 +4,34 @@
  *   POST /api/edit-restart/rpc   { action, ... }
  *     { action: 'log', lines }                  → 追加诊断到 ~/.dsh/storages/edit-restart/client.log
  *     { action: 'clear' }                       → 清空诊断日志
- *     { action: 'saveDraft', sessionId, turnStartSeq, messageIndex, text, initial }
- *                                               → 保存一份待发送草稿（客户端无法可靠使用 prompt 时由 AI 代为发出）
+ *     { action: 'resolve', sessionId, messageIndex }
+ *                                               → 按第 index 条人发消息解析正文（编辑框回填用）
+ *     { action: 'resend', sessionId, messageIndex, text }
+ *                                               → 同会话遮蔽重发：追加遮蔽标记盖住被改消息及其后内容，
+ *                                                 再追加修改后的新消息（不 fork、不归档、不切会话）
+ *     { action: 'saveDraft', ... }              → 保存一份待发送草稿（客户端无法可靠使用 prompt 时由 AI 代为发出）
  *     { action: 'drafts' }                      → 列出所有草稿
- *     { action: 'send', draftId }               → 在当前 Host 进程内用 session 服务把草稿做成分支并发出，
- *                                                 再把源会话归档（列表里只留改完的那一条）
+ *     { action: 'send', draftId }               → 对草稿执行与 resend 相同的遮蔽重发
  *     { action: 'forget', draftId }             → 删除草稿
  *
- * 草稿保存在 ~/.dsh/storages/edit-restart/drafts.json；`send` 只在当前进程的 Agent 注册表里找会话，
- * 找不到就如实报错（不会强行恢复一个可能跑着别的工作的 Agent）。
+ * 草稿保存在 ~/.dsh/storages/edit-restart/drafts.json。
+ *
+ * 遮蔽重发机制（与官方 /compact 同一条管线）：会话日志 append-only，
+ * 追加一条 user/message 标记事件，surfaceOp = { op:'replace', startSeq, endSeq } 盖住
+ * 目标消息及其后的全部表面节点（模型与界面只见标记之前的历史 + 标记 + 新消息），
+ * 被遮内容留在日志里可审计。标记 source.kind = 'edit-restart'（非 user 源：
+ * 不触发新轮，界面按注入上下文节点渲染，与 dsh-rewind 同款做法）。
  */
 import { promises as fsp } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
 const LOG_SIZE_LIMIT = 256 * 1024
+
+/** 遮蔽标记的内容：OpenAI 兼容网关拒发空正文 user 消息，用一句占位文本（dsh-rewind 实证模型忽略它）。 */
+const MARKER_TEXT = '(empty message)'
+/** 标记的 producer 身份：producer 拥有自己的 source kind，非 'user' 不会触发新轮。 */
+const MARKER_SOURCE_KIND = 'edit-restart'
 
 function storageDir() {
   const home = process.env.DSH_HOME && process.env.DSH_HOME.trim() !== '' ? process.env.DSH_HOME.trim() : path.join(os.homedir(), '.dsh')
@@ -70,55 +83,41 @@ async function writeDrafts(drafts) {
   await fsp.writeFile(path.join(storageDir(), 'drafts.json'), JSON.stringify({ drafts }, null, 2), 'utf8')
 }
 
+const isHumanMessage = (event) => event && event.type === 'user/message' && event.surfaceOp === 'append'
+  && event.data?.source?.kind === 'user'
+
 /**
- * 按官方 inbox 投影（`agent/inbox/spliced`）把「排队但还没被消费的消息」折出来。
- * 与 agent-loop 的 inboxProjectionDefinition.apply 同一套 splice 语义。
+ * 遮蔽范围规划（纯函数，可单测）：
+ *   目标消息必须还在当前表面上（已被压缩遮蔽的消息不可作为修改点——模型上下文已不达）；
+ *   遮蔽范围 = 目标及其后的全部表面节点（时间旅行语义：回到这条消息之前）。
+ * @returns {{ shadowedSeqs: number[], startSeq: number, endSeq: number }}
  */
-function applyInboxSplice(inbox, event) {
-  if (event?.type !== 'agent/inbox/spliced') return
-  const splice = event.data ?? {}
-  const list = inbox[splice.target]
-  if (!list) return
-  const start = Number.isSafeInteger(splice.start) ? splice.start : 0
-  const removed = Number.isSafeInteger(splice.removedCount) ? splice.removedCount : 0
-  const inserted = Array.isArray(splice.inserted) ? splice.inserted : []
-  list.splice(start, removed, ...inserted)
+function planShadow(surface, targetSeq) {
+  const nodes = Array.isArray(surface) ? surface : []
+  const index = nodes.indexOf(targetSeq)
+  if (index === -1) {
+    throw new Error(`目标消息（seq ${targetSeq}）已不在当前上下文里，可能已被压缩遮蔽`)
+  }
+  const shadowedSeqs = nodes.slice(index)
+  if (shadowedSeqs.length === 0) throw new Error(`目标消息（seq ${targetSeq}）不在表面上`)
+  return { shadowedSeqs, startSeq: shadowedSeqs[0], endSeq: shadowedSeqs[shadowedSeqs.length - 1] }
 }
 
 /**
- * 分叉切点。两步：
- *   1. 默认取被改那条消息所在轮次 turn/start 之前的事件（上一条消息之后）；
- *   2. 如果这个切点上还有排队未消费的消息（`agent/inbox/spliced` 折出来的），就往后推，
- *      直到这些消息被消费——否则它们会随 fork 一起进新会话被重放一遍（编辑 C 却先跑一遍 B）。
- *      推进不会越过被改的那条消息本身。
+ * 收集还没被消费的排队消息（next-turn / next-step 两个队列的 id）。
+ * 遮蔽重发 = 回到那条消息之前重新说话，之后的一切（含排队的消息）作废，所以发送前丢弃。
  */
-function forkBoundary(events, turnStartSeq, messageSeq) {
-  if (!Number.isSafeInteger(turnStartSeq)) return undefined
-  let boundary
-  for (const event of events) {
-    if (!Number.isSafeInteger(event?.seq) || event.seq >= turnStartSeq) break
-    boundary = event.seq
+function pendingInboxIds(inbox) {
+  const dropped = []
+  for (const queue of ['nextTurn', 'nextStep']) {
+    for (const message of Array.isArray(inbox?.[queue]) ? inbox[queue] : []) {
+      if (message && typeof message.id === 'string') dropped.push({ queue, id: message.id })
+    }
   }
-  if (!Number.isSafeInteger(boundary)) return undefined
-  const inbox = { 'next-turn': [], 'next-step': [] }
-  for (const event of events) {
-    if (!Number.isSafeInteger(event?.seq) || event.seq > boundary) break
-    applyInboxSplice(inbox, event)
-  }
-  if (inbox['next-turn'].length === 0 && inbox['next-step'].length === 0) return boundary
-  for (const event of events) {
-    if (!Number.isSafeInteger(event?.seq) || event.seq <= boundary) continue
-    if (event.seq >= messageSeq) break
-    applyInboxSplice(inbox, event)
-    if (inbox['next-turn'].length === 0 && inbox['next-step'].length === 0) return event.seq
-  }
-  return boundary
+  return dropped
 }
 
-/**
- * 在 Host 侧按「第 index 条人类消息」解析出正文与 fork 切点。
- * 客户端拿不到 Session 对象时用这条路径，避免依赖 client 的会话绑定。
- */
+/** 从表面规划出遮蔽范围并按「第 index 条人类消息」解析正文。 */
 async function resolveMessage(ctx, request) {
   const sessionId = String(request.sessionId ?? '')
   const index = Number(request.messageIndex)
@@ -128,14 +127,12 @@ async function resolveMessage(ctx, request) {
   if (!query || typeof query.readSession !== 'function') throw new Error('sessionQuery is unavailable')
   const snapshot = await query.readSession(sessionId)
   const events = snapshot?.events ?? []
-  const isHuman = (event) => event && event.type === 'user/message' && event.surfaceOp === 'append'
-    && event.data?.source?.kind === 'user'
   let seen = 0
   let target = null
   let turnStartSeq = null
   for (const event of events) {
     if (event?.type === 'turn/start') turnStartSeq = event.seq
-    if (!isHuman(event)) continue
+    if (!isHumanMessage(event)) continue
     if (seen === index) {
       target = event
       break
@@ -143,13 +140,11 @@ async function resolveMessage(ctx, request) {
     seen += 1
   }
   if (target === null) return { found: false, humans: seen }
-  // 分叉切点：上一条消息之后；有排队消息时再往后推到它们被消费之后（见 forkBoundary）。
-  const cutSeq = forkBoundary(events, turnStartSeq, target.seq)
   const text = (Array.isArray(target.data.content) ? target.data.content : [])
     .map((block) => (block?.type === 'text' ? block.text : block?.type === 'image' ? '[图片]' : block?.type === 'file' ? `[文件 ${block.file?.name ?? ''}]` : ''))
     .filter((part) => part !== '')
     .join('\n\n')
-  return { found: true, initial: text, turnStartSeq, cutSeq, seq: target.seq, humans: seen + 1 }
+  return { found: true, initial: text, turnStartSeq, seq: target.seq, humans: seen + 1 }
 }
 
 /** 在 Host 进程里找 live agent（限定当前 profile 的注册表）。 */
@@ -159,61 +154,76 @@ function liveAgent(ctx, sessionId) {
   return agents.get(sessionId) ?? null
 }
 
-/**
- * 归档源会话：默认从侧栏消失、可在「全部对话」里恢复，不是删除。
- * 失败只记日志——消息已经发出去，这里抛错只会让调用方以为没发成功。
- */
-async function archiveSource(ctx, sessionId) {
-  const registry = typeof ctx.get === 'function' ? ctx.get('workspaceRegistry') : undefined
-  if (!registry || typeof registry.archiveSession !== 'function') {
-    await appendLog([`archive skipped for ${sessionId}: workspaceRegistry unavailable`]).catch(() => {})
-    return false
+/** 从 live session 的记录里找第 index 条人发消息。 */
+function humanMessageAt(session, index) {
+  const events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : []
+  let seen = 0
+  for (const event of events) {
+    if (!isHumanMessage(event)) continue
+    if (seen === index) return event
+    seen += 1
   }
-  try {
-    await registry.archiveSession(sessionId, {})
-    return true
-  } catch (error) {
-    await appendLog([`archive failed for ${sessionId}: ${String(error?.message ?? error)}`]).catch(() => {})
-    return false
-  }
+  return undefined
 }
 
-/** 分支 + 发首条消息：只用 shipped 的 session 服务，不碰持久化文件。 */
-async function sendDraft(ctx, draft) {
-  const sessionId = String(draft.sessionId)
-  const turnStartSeq = Number(draft.turnStartSeq)
-  if (!Number.isSafeInteger(turnStartSeq) || turnStartSeq < 0) throw new Error('draft has no valid turnStartSeq')
-  const cutSeq = Number.isSafeInteger(Number(draft.cutSeq)) && Number(draft.cutSeq) >= 0 ? Number(draft.cutSeq) : turnStartSeq
-  const source = liveAgent(ctx, sessionId)
-  const sessions = typeof ctx.get === 'function' ? ctx.get('sessions') : undefined
-  if (!source || !source.session) throw new Error(`session ${sessionId} is not live in this host process`)
-  if (!sessions || typeof sessions.fork !== 'function') throw new Error('session store is unavailable')
-  const child = await sessions.fork(source.session, { at: cutSeq })
-  const childId = String(child?.id ?? child?.sessionId ?? child)
-  let agent = null
-  const agents = typeof ctx.get === 'function' ? ctx.get('agents') : undefined
-  for (let attempt = 0; attempt < 40 && agent === null; attempt += 1) {
-    agent = agents?.get?.(childId) ?? null
-    if (agent === null) await new Promise((resolve) => setTimeout(resolve, 250))
-  }
-  if (agent === null || typeof agent.session?.append !== 'function') {
-    await appendLog([`send: branch ${childId} created but its agent did not become live`])
-    return { childId, sent: false }
+/**
+ * 同会话遮蔽重发（核心）：不 fork、不归档、不切会话。
+ *   1. 会话必须空闲（运行中拒绝——遮蔽会中断运行中的轮，宁可让用户等它跑完）；
+ *   2. 按表面规划遮蔽范围（目标消息 → 最后一个表面节点）；
+ *   3. 丢弃排队未消费的消息（它们属于被作废的「之后」）；
+ *   4. append 遮蔽标记（盖住目标及其后）→ append 修改后的新消息（触发新轮）。
+ * 标记不可撤销（append-only）：失败时遮蔽已落地，只能在当前状态上重试——
+ * 这是与 fork 方案的本质取舍，换来的是侧栏永远只有一条会话。
+ */
+async function shadowResend(ctx, request) {
+  const sessionId = String(request.sessionId ?? '')
+  const index = Number(request.messageIndex)
+  const text = String(request.text ?? '').trim()
+  if (sessionId === '') throw new Error('sessionId is required')
+  if (!Number.isSafeInteger(index) || index < 0) throw new Error('messageIndex must be a non-negative integer')
+  if (text === '') throw new Error('内容不能为空')
+  const agent = liveAgent(ctx, sessionId)
+  if (!agent || !agent.session) throw new Error(`会话 ${sessionId} 不在本进程里（请打开这个会话再修改）`)
+  if (agent.status !== undefined && agent.status !== 'idle') throw new Error('会话正在运行，结束后再修改')
+  const session = agent.session
+  const target = humanMessageAt(session, index)
+  if (!target) throw new Error('找不到这条消息，可能已不在当前记录里')
+  const plan = planShadow(session.surface?.nodes, target.seq)
+  const dropped = pendingInboxIds(agent.inbox)
+  for (const item of dropped) {
+    try { agent.inbox.remove(item.id) } catch (error) {
+      await appendLog([`resend: drop inbox ${item.queue}/${item.id} failed: ${String(error?.message ?? error)}`]).catch(() => {})
+    }
   }
   const { randomUUID } = await import('node:crypto')
-  agent.session.append('user/message', {
+  // 标记（非 user 源：不触发新轮；replace 盖住目标及其后的全部表面节点）
+  session.append('user/message', {
     id: randomUUID(),
     role: 'user',
-    content: [{ type: 'text', text: String(draft.text) }],
+    content: [{ type: 'text', text: MARKER_TEXT }],
+    source: { kind: MARKER_SOURCE_KIND },
+  }, {
+    surfaceOp: { op: 'replace', startSeq: plan.startSeq, endSeq: plan.endSeq },
+    sourceEventSeqs: [...plan.shadowedSeqs],
+  })
+  // 修改后的新消息（user 源：触发新轮，界面上是真正的用户气泡）
+  session.append('user/message', {
+    id: randomUUID(),
+    role: 'user',
+    content: [{ type: 'text', text }],
     source: { kind: 'user' },
   }, { surfaceOp: 'append' })
-  // 改完的内容已经发进分支：把源会话归档，列表里只留这一条（可恢复，不是删除）。
-  const archived = await archiveSource(ctx, sessionId)
-  await appendLog([`send: branch ${childId} created and message appended; source archived=${archived}`])
-  return { childId, sent: true, archived }
+  await appendLog([`resend session=${sessionId} index=${index} shadowed=${plan.shadowedSeqs.length}`
+    + ` range=${plan.startSeq}..${plan.endSeq} droppedInbox=${dropped.length}`])
+  return { sent: true, shadowedCount: plan.shadowedSeqs.length, droppedInbox: dropped.length }
 }
 
-export { forkBoundary }
+/** 草稿发送：与 resend 同一条遮蔽路径。 */
+async function sendDraft(ctx, draft) {
+  return shadowResend(ctx, { sessionId: draft.sessionId, messageIndex: draft.messageIndex, text: draft.text })
+}
+
+export { planShadow, pendingInboxIds }
 
 export function apply(ctx) {
   // 把当前 Host 进程的 ctx 暴露给同进程的诊断脚本（桌面端没有控制台，只能由进程内脚本代调 RPC）。
@@ -254,8 +264,6 @@ export function apply(ctx) {
             const draft = {
               id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
               sessionId: String(body.sessionId ?? ''),
-              turnStartSeq: Number(body.turnStartSeq),
-              ...Number.isSafeInteger(Number(body.cutSeq)) ? { cutSeq: Number(body.cutSeq) } : {},
               messageIndex: Number(body.messageIndex),
               text: String(body.text ?? ''),
               initial: String(body.initial ?? ''),
@@ -263,7 +271,7 @@ export function apply(ctx) {
             }
             drafts.push(draft)
             await writeDrafts(drafts)
-            await appendLog([`saveDraft ${draft.id} session=${draft.sessionId} turnStartSeq=${draft.turnStartSeq}`])
+            await appendLog([`saveDraft ${draft.id} session=${draft.sessionId} index=${draft.messageIndex}`])
             return Response.json({ ok: true, draft })
           }
           if (action === 'resolve') {
@@ -273,6 +281,11 @@ export function apply(ctx) {
           }
           if (action === 'drafts') {
             return Response.json({ ok: true, drafts: await readDrafts() })
+          }
+          if (action === 'resend') {
+            const result = await shadowResend(ctx, body)
+            await appendLog([`resend -> ${JSON.stringify(result)}`])
+            return Response.json({ ok: true, ...result })
           }
           if (action === 'send') {
             const drafts = await readDrafts()

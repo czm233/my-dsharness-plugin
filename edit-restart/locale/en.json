@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Edit and resend",
-    "description": "Edit any user message and send again: branches a new session from the history before that message and sends the edit there; the source session is archived, so the sidebar keeps only one row."
+    "description": "Edit any user message and send again: the message and everything after it is masked in the same session, then the edited text is sent — no fork, no archive, the sidebar keeps exactly one session."
   }
 }

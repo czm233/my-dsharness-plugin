@@ -13,8 +13,8 @@
  *   1. 认出用户消息（气泡列/气泡本体/操作行），助手消息不误认；
  *   2. 唯一「修改」按钮挂在最新消息的装饰落点上，落点带装饰 class；
  *   3. 切换会话后按钮迁到新会话；
- *   4. 点「修改」→ 按「第 index 条人发消息」定位 → fork 切点 = 该消息自己那一轮的 turn/start
- *      → 改过的文本作为首条消息发进分支会话 → 切到分支会话。
+ *   4. 点「修改」→ 按「第 index 条人发消息」定位 → 发送走 Host RPC『resend』（同会话遮蔽重发）
+ *      → 不 fork、不归档、不切会话；发送失败时编辑器留在原地可重试。
  */
 const fs = require('fs')
 const os = require('os')
@@ -51,11 +51,18 @@ const flushMutations = () => {
 const realSetTimeout = require('node:timers').setTimeout
 global.setTimeout = (fn, ms) => { const handle = realSetTimeout(fn, ms); handle.unref?.(); return handle }
 global.clearTimeout = () => {}
-// fetch 桩：Host 的 resolve 通道可用（返回第 2 条人发消息 = seq 15 / turn 14）
+// fetch 桩：Host 的 resolve 通道可用（返回第 2 条人发消息 = seq 15 / turn 14）；
+// resend 通道记录调用并在失败场景可切换为报错。
+const rpcCalls = { resend: [] }
+let resendBehavior = { ok: true, sent: true, shadowedCount: 3, droppedInbox: 0 }
 global.fetch = async (url, options) => {
   const body = options && options.body ? JSON.parse(options.body) : {}
   if (String(url).includes('edit-restart/rpc') && body.action === 'resolve') {
-    return { status: 200, json: async () => ({ ok: true, found: true, initial: '教我 C++', turnStartSeq: 14, cutSeq: 11, seq: 15 }) }
+    return { status: 200, json: async () => ({ ok: true, found: true, initial: '教我 C++', turnStartSeq: 14, seq: 15 }) }
+  }
+  if (String(url).includes('edit-restart/rpc') && body.action === 'resend') {
+    rpcCalls.resend.push(body)
+    return { status: 200, json: async () => resendBehavior }
   }
   if (String(url).includes('edit-restart/rpc') && body.action === 'saveDraft') {
     return { status: 200, json: async () => ({ ok: true, draft: { id: 'draft-1' } }) }
@@ -131,7 +138,7 @@ if (anchor < 0) {
   console.error('ANCHOR NOT FOUND: 模块级 "    return {" 不在了，client.js 结构变了，先更新本 harness 的注入锚点')
   process.exit(1)
 }
-lines.splice(anchor, 0, '    window.__test = { scanChat, userMessageIn, turnStartFor, cutBeforeTurn, humanMessage, isHumanMessage, editableText }')
+lines.splice(anchor, 0, '    window.__test = { scanChat, userMessageIn, turnStartFor, humanMessage, isHumanMessage, editableText }')
 const tmp = path.join(os.tmpdir(), 'edit-restart-harness.cjs')
 fs.writeFileSync(tmp, lines.join('\n'))
 require(tmp)
@@ -139,7 +146,8 @@ const plugin = global.__mod.factory(requireStub)
 const T = global.window.__test
 
 // ---- 假会话服务 ----
-const calls = { fork: [], prompt: [], opened: [], archived: [] }
+// 故意不提供 fork：遮蔽重发后 client 绝不能再 fork（谁调它谁就是没改干净）。
+const calls = { opened: [], archived: [] }
 const events = [
   { type: 'turn/start', seq: 4, data: { turn: 1 } },
   { type: 'user/message', seq: 8, surfaceOp: 'append', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '你好' }] } },
@@ -154,7 +162,6 @@ const fakeSession = {
   events: { getSnapshot: () => ({ entries: events.map((event) => ({ event })) }) },
   getSnapshot: () => ({ running: false, hasMore: false }),
   loadThrough: async () => {},
-  prompt: async (content, mode) => { calls.prompt.push({ content, mode }); return { ok: true } },
 }
 // 复刻官方 client service 形状：using 的回调参数是 reference（不是 Session），
 // 真正的 Session 只能通过 scope(id) + sessionOf(ctx) 拿到。
@@ -176,7 +183,6 @@ const sessions = {
   },
   sessionOf: (ctx) => (ctx && typeof ctx.getSnapshot === 'function' ? ctx : undefined),
   retain: () => ({ ready: Promise.resolve(), release() {} }),
-  fork: async (request) => { calls.fork.push(request); return 'sess-child' },
 }
 const ctx = {
   locale: { register() {}, bind: () => (key) => key },
@@ -235,7 +241,7 @@ async function main() {
   check('切换后触发了重新扫描', pending.length > 0)
   check('按钮迁到新会话的最新消息操作行里', actionEl.parentElement === other.second.actionsRow)
 
-  console.log('[3] 点「修改」→ 定位 → 发送 → fork 切点')
+  console.log('[3] 点「修改」→ 定位 → 同会话遮蔽重发（Host RPC）')
   const fakeEvent = { stopPropagation() {}, preventDefault() {} }
   check('「修改」按钮绑定了点击监听', typeof actionEl.fire === 'function' && actionEl.listeners.get('click')?.size > 0)
   flushMutations()
@@ -284,31 +290,26 @@ check('编辑框在流内展开，占据气泡原来的列位置', layer !== und
   textarea.onCompositionStart()
   layer.onKeyDown(enter({}))
   textarea.onCompositionEnd()
-  check('组合期间的回车不发送', calls.fork.length === 0, JSON.stringify(calls.fork))
+  check('组合期间的回车不发送', rpcCalls.resend.length === 0, JSON.stringify(rpcCalls.resend))
   layer.onKeyDown(enter({ nativeEvent: { isComposing: true } }))
-  check('原生 isComposing 的回车不发送', calls.fork.length === 0)
+  check('原生 isComposing 的回车不发送', rpcCalls.resend.length === 0)
   layer.onKeyDown(enter({ keyCode: 229, nativeEvent: { keyCode: 229 } }))
-  check('keyCode 229（输入法组合键）的回车不发送', calls.fork.length === 0)
+  check('keyCode 229（输入法组合键）的回车不发送', rpcCalls.resend.length === 0)
   layer.onKeyDown(enter({}))
-  check('刚上屏完的回车也不发送（同一下上屏）', calls.fork.length === 0)
+  check('刚上屏完的回车也不发送（同一下上屏）', rpcCalls.resend.length === 0)
   await send.onClick()
-  check('只 fork 一次', calls.fork.length === 1, JSON.stringify(calls.fork))
-  check('fork 不递增标题（归档后仍叫原来的名字）', calls.fork[0]?.increaseTitle === false, JSON.stringify(calls.fork[0]))
-  check('fork 切点 = 上一条消息之后（该轮 turn/start 之前的事件 11），不是这一轮的 turn/start(14)',
-    calls.fork[0]?.atSeq === 11, JSON.stringify(calls.fork[0]))
-  check('切点函数：turnStartFor=14, cutBeforeTurn=11',
-    T.turnStartFor(fakeSession.events.getSnapshot().entries, 15) === 14
-    && T.cutBeforeTurn(fakeSession.events.getSnapshot().entries, 14) === 11)
-  check('fork 源会话正确', calls.fork[0]?.sessionId === 'sess-2')
-  check('新文本发进分支会话', calls.prompt.length === 1 && calls.prompt[0].content[0].text === '教我 C++',
-    JSON.stringify(calls.prompt))
-  check('切到分支会话', calls.opened[0] === 'sess-child', JSON.stringify(calls.opened))
-  check('源会话被归档（列表里只留一条）', calls.archived.length === 1 && calls.archived[0].id === 'sess-2',
-    JSON.stringify(calls.archived))
+  check('只发一次 resend RPC', rpcCalls.resend.length === 1, JSON.stringify(rpcCalls.resend))
+  check('resend 带会话 id、消息序号与修改后文本',
+    rpcCalls.resend[0]?.sessionId === 'sess-2' && rpcCalls.resend[0]?.messageIndex === 1
+    && rpcCalls.resend[0]?.text === '教我 C++', JSON.stringify(rpcCalls.resend[0]))
+  check('切点函数仍可用（turnStartFor=14）',
+    T.turnStartFor(fakeSession.events.getSnapshot().entries, 15) === 14)
+  check('不 fork（会话服务没有 fork，调了就抛错）', typeof sessions.fork !== 'function')
+  check('不切会话', calls.opened.length === 0, JSON.stringify(calls.opened))
+  check('不归档（侧栏永远只有一条会话）', calls.archived.length === 0, JSON.stringify(calls.archived))
 
 console.log('[4] 连续点击 / 晚到超时 不得覆盖已打开的编辑器')
-  calls.fork.length = 0
-  calls.prompt.length = 0
+  rpcCalls.resend.length = 0
   // 先关掉当前编辑器，再连点三次
   const cancelBtn = layer.querySelector('button.dsh-edit-restart-cancel')
   await cancelBtn.onClick()
@@ -320,32 +321,30 @@ console.log('[4] 连续点击 / 晚到超时 不得覆盖已打开的编辑器')
   const stillOpen = roots[1].container.children[0]
   check('连点后编辑器仍然打开（没有被后来的错误覆盖）',
     stillOpen !== undefined && stillOpen.getAttribute('data-active') === 'true')
-  check('连点不会重复发起解析（fork 仍为 0）', calls.fork.length === 0)
+  check('连点不会重复发起解析（resend 仍为 0）', rpcCalls.resend.length === 0)
 
-  console.log('[5] 发送失败：分支不留空壳')
-  calls.fork.length = 0
-  calls.archived.length = 0
-  const originalPrompt = fakeSession.prompt
-  fakeSession.prompt = async () => ({ ok: false, error: { message: 'boom' } })
+  console.log('[5] 发送失败：编辑器留在原地，可直接重试')
+  rpcCalls.resend.length = 0
+  resendBehavior = { ok: false, error: 'boom' }
   actionEl.fire('click', fakeEvent)
   for (let tick = 0; tick < 8; tick += 1) await Promise.resolve()
   const retryLayer = roots[1].container.children[0]
   const retrySend = retryLayer && retryLayer.querySelector('button.dsh-edit-restart-send')
   check('失败场景：编辑器重新打开', retrySend !== undefined)
   if (retrySend !== undefined) await retrySend.onClick()
-  check('失败场景：只 fork 一次', calls.fork.length === 1, JSON.stringify(calls.fork))
-  check('失败场景：建出来的分支被归档（不留空壳）', calls.archived.length === 1 && calls.archived[0].id === 'sess-child',
-    JSON.stringify(calls.archived))
-  check('失败场景：源会话不归档（仍然可见、可重试）', calls.archived.every((item) => item.id !== 'sess-2'),
-    JSON.stringify(calls.archived))
+  check('失败场景：只发一次 resend RPC', rpcCalls.resend.length === 1, JSON.stringify(rpcCalls.resend))
+  check('失败场景：不归档、不切会话（遮蔽已落地也无空壳会话）',
+    calls.archived.length === 0 && calls.opened.length === 0,
+    JSON.stringify({ archived: calls.archived, opened: calls.opened }))
   const failedLayer = roots[1].container.children[0]
   check('失败场景：编辑器仍然打开（可直接重试）',
     failedLayer !== undefined && failedLayer.getAttribute('data-active') === 'true')
-  fakeSession.prompt = originalPrompt
+  // 错误提示的可见性由 React 状态驱动（桩 setState 是空操作），桩 DOM 测不了；
+  // 失败语义由「编辑器仍打开 + 只发一次 RPC + 不归档不切会话」覆盖。
+  resendBehavior = { ok: true, sent: true, shadowedCount: 3, droppedInbox: 0 }
 
   console.log('[6] 普通回车仍然发送（不误伤）')
-  calls.fork.length = 0
-  calls.archived.length = 0
+  rpcCalls.resend.length = 0
   const closeBtn = roots[1].container.children[0]
   const cancelAgain = closeBtn && closeBtn.querySelector('button.dsh-edit-restart-cancel')
   if (cancelAgain) await cancelAgain.onClick()
@@ -362,9 +361,9 @@ console.log('[4] 连续点击 / 晚到超时 不得覆盖已打开的编辑器')
     })
     for (let tick = 0; tick < 8; tick += 1) await Promise.resolve()
   }
-  check('普通回车发送（fork 一次）', calls.fork.length === 1, JSON.stringify(calls.fork))
-  check('普通回车：源会话归档', calls.archived.length === 1 && calls.archived[0].id === 'sess-2',
-    JSON.stringify(calls.archived))
+  check('普通回车发送（resend 一次）', rpcCalls.resend.length === 1, JSON.stringify(rpcCalls.resend))
+  check('普通回车：不归档、不切会话', calls.archived.length === 0 && calls.opened.length === 0,
+    JSON.stringify({ archived: calls.archived, opened: calls.opened }))
 
   if (typeof global.__cleanup === 'function') global.__cleanup()
   console.log('')

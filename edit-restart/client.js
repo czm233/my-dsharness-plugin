@@ -10,10 +10,10 @@
  * 交互：
  *   1. 用户消息的复制行旁边出现一个「修改」按钮（挂在最新一条用户消息上）；
  *   2. 点它就地展开编辑框（气泡列竖排：气泡 → 修改 → 复制 → 编辑框 → 标记）；
- *   3. 点发送：在这条消息之前（上一轮结束处）原生 fork 出新会话，再把改过的文本
- *      作为新会话第一条消息发出，切到分支会话，最后把源会话归档——列表里始终只留
- *      改完的那一条，不会越改越多（归档可恢复，不是删除）；
- *   4. 改过的那条消息在本次页面加载内保留「已修改」标记。
+ *   3. 点发送：走 Host RPC（action 'resend'）在【同一会话内】追加遮蔽标记，盖住被改消息
+ *      及其后的全部内容（与官方 /compact 同一条 surface replace 管线），再追加修改后的
+ *      新消息——不 fork、不归档、不切会话，侧栏永远只有一条；被遮内容留在日志里可审计；
+ *   4. 改完的会话原地继续跑，界面上旧消息消失、新消息出现。
  *
  * 定位方式：消息 index = 它在当前会话里的第几条用户消息（官方气泡列 *_userRow），
  * 会话记录里按同样规则数 append 的人发 user/message；对不上就明确报错，不会误改别的消息。
@@ -36,7 +36,6 @@ window.__ModuleLoader__.load({
     const ACTION_ATTR = 'data-edit-restart-action'
     const READY_ATTR = 'data-edit-restart-ready'
     const INDEX_ATTR = 'data-edit-restart-index'
-    const EDITED_ATTR = 'data-edit-restart-edited'
     const COLUMN_CLASS = `${P}-column`
 
     const zh = {
@@ -44,34 +43,30 @@ window.__ModuleLoader__.load({
       'title': '修改这条消息并重发',
       'cancel': '取消',
       'send': '发送',
-      'sending': '生成分支并发送…',
+      'sending': '正在替换并重发…',
       'needText': '内容不能为空',
       'busy': '会话正在运行，结束后再修改',
       'stale': '找不到这条消息，可能已不在当前记录里',
       'sessionUnavailable': '拿不到这个会话，请稍后重试',
       'timeout': '读取会话超时，请稍后重试',
       'close': '知道了',
-      'forkFailed': '创建分支失败：{message}',
-      'sendFailed': '发送失败：{message}',
+      'sendFailed': '重发失败：{message}',
     }
     const en = {
       'action': 'Edit',
       'title': 'Edit this message and resend',
       'cancel': 'Cancel',
       'send': 'Send',
-      'sending': 'Branching and sending…',
+      'sending': 'Replacing and resending…',
       'needText': 'Message cannot be empty',
       'busy': 'Wait for the session to finish running',
       'stale': 'This message is no longer in the session record',
       'sessionUnavailable': 'This session is not available right now',
       'timeout': 'Reading the session timed out. Try again.',
       'close': 'OK',
-      'forkFailed': 'Could not create the branch: {message}',
-      'sendFailed': 'Sending failed: {message}',
+      'sendFailed': 'Resend failed: {message}',
     }
 
-    /** `${conversation session}|${index}` → 分支会话 id（只在本次页面加载内有效）。 */
-    const editedAt = new Map()
     /** 正在重发的源会话 id。 */
     const resending = new Set()
 
@@ -181,23 +176,6 @@ window.__ModuleLoader__.load({
         if (event.type === 'turn/start') answer = event.seq
       }
       return answer
-    }
-
-    /**
-     * 分叉切点：这条消息所在轮次的 turn/start 之前那个事件的 seq。
-     * 直接把 turn/start 当切点，这一轮会被带进新会话（空的 turn/start + fork 收尾），
-     * 看起来就是"在当前这一条上分叉"；退一个事件，切点才落在上一条消息之后。
-     * 第一条消息之前没有事件时返回 undefined（没有历史可保留）。
-     */
-    function cutBeforeTurn(entries, turnStartSeq) {
-      let previous
-      for (const entry of entries) {
-        const event = eventOf(entry)
-        if (!event) continue
-        if (event.seq >= turnStartSeq) break
-        previous = event.seq
-      }
-      return previous
     }
 
     const PENCIL = 'M9.9 2.6a1.3 1.3 0 0 1 1.85 0l1.65 1.65a1.3 1.3 0 0 1 0 1.85L6.1 13.4l-3.35.7.7-3.35L9.9 2.6Z'
@@ -454,8 +432,6 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const editedKey = () => `${sessionId}|${current?.index}`
-
       /**
        * 编辑区宽度兜底：CSS 用 --dsh-chat-content-width 算宽（约 525px）；
        * 若该变量在当前装配里没有值，就按气泡列自身宽度取 70% 并给下限，
@@ -488,14 +464,9 @@ window.__ModuleLoader__.load({
           layerEl.remove()
           return
         }
-        const slot = current.slot
-        const key = editedKey()
         current = null
         layerRoot.render(null)
         layerEl.remove()
-        if (slot && slot.isConnected !== false) {
-          slot.setAttribute(EDITED_ATTR, editedAt.has(key) ? 'true' : 'false')
-        }
       }
 
       /** 在当前落点显示一张失败卡，替换掉静默失败。 */
@@ -525,11 +496,10 @@ window.__ModuleLoader__.load({
         return {
           initial: String(payload.initial ?? ''),
           turnStartSeq: payload.turnStartSeq,
-          cutSeq: Number.isSafeInteger(payload.cutSeq) ? payload.cutSeq : undefined,
         }
       }
 
-      /** 记录里第 index 条人发消息的正文与 fork 切点；会话在跑直接拒绝。 */
+      /** 记录里第 index 条人发消息的正文；会话在跑直接拒绝。 */
       async function resolveTarget(id, index) {
         try {
           const viaHost = await resolveViaHost(id, index)
@@ -560,74 +530,32 @@ window.__ModuleLoader__.load({
           if (!isHumanMessage(event)) throw new Error(t('stale'))
           const turnStartSeq = turnStartFor(entries, event.seq)
           if (!Number.isSafeInteger(turnStartSeq)) throw new Error(t('stale'))
-          return { initial: editableText(event.data.content), turnStartSeq, cutSeq: cutBeforeTurn(entries, turnStartSeq) }
+          return { initial: editableText(event.data.content), turnStartSeq }
         })
       }
 
-      const workspaceOf = () => (typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : undefined)
-
       /**
-       * 归档一条会话：默认从侧栏消失、可在「全部对话」里恢复，不是删除。
-       * 失败只记诊断不抛错——消息已经发出去了，这里再报错只会让用户以为没发成功。
-       * 典型失败：源会话还有后台任务在跑（官方归档会拒绝），此时保留它比强停工作安全。
+       * 同会话遮蔽重发：整条链路走 Host RPC（action 'resend'）。
+       * Host 追加遮蔽标记盖住被改消息及其后内容，再追加修改后的新消息——
+       * 不 fork、不归档、不切会话；成功后界面原地刷新（旧消息消失、新消息出现）。
        */
-      async function archiveSession(id) {
-        const workspace = workspaceOf()
-        if (!workspace || typeof workspace.archiveSession !== 'function') {
-          diag('archive skipped: uiWorkspace.archiveSession unavailable', id)
-          return false
-        }
-        try {
-          await workspace.archiveSession(id, {})
-          diag('archived', id)
-          return true
-        } catch (failure) {
-          diag('archive failed', { id, error: String(failure?.message ?? failure) })
-          return false
-        }
-      }
-
-      /**
-       * 原生 fork（切点 = 这条消息自己那一轮的 turn/start）→ 发改写后的文本 → 切到分支 → 归档源会话。
-       * 标题不递增：源会话被归档后，列表里这一条应当还叫原来的名字。
-       */
-      async function resend(id, index, turnStartSeq, cutSeq, text) {
+      async function resend(id, index, text) {
         if (resending.has(id)) throw new Error(t('busy'))
         resending.add(id)
         try {
-          const atSeq = Number.isSafeInteger(cutSeq) && cutSeq >= 0 ? cutSeq : turnStartSeq
-          let childId
-          try {
-            childId = await sessionsOf().fork({ sessionId: id, atSeq, increaseTitle: false })
-            diag('fork ok', { childId, atSeq, turnStartSeq })
-          } catch (failure) {
-            diag('fork failed', String(failure?.message ?? failure))
-            throw new Error(t('forkFailed').replace('{message}', String(failure?.message ?? failure)))
+          const response = await fetch('/api/edit-restart/rpc', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'resend', sessionId: id, messageIndex: index, text }),
+          })
+          const payload = await response.json().catch(() => null)
+          if (!payload || payload.ok !== true || payload.sent !== true) {
+            const message = String(payload?.error ?? `HTTP ${response.status}`)
+            diag('resend not ok', { id, index, message })
+            throw new Error(t('sendFailed').replace('{message}', message))
           }
-          editedAt.set(`${id}|${index}`, childId)
-          try {
-            const promptResult = await withSession(childId, async (session) => {
-              return await session.prompt([{ type: 'text', text }], 'queue')
-            })
-            if (!promptResult?.ok) {
-              const message = String(promptResult?.error?.message ?? promptResult?.error?.code ?? 'prompt failed')
-              diag('prompt not ok', { childId, message })
-              throw new Error(t('sendFailed').replace('{message}', message))
-            }
-            diag('prompt ok', { childId })
-          } catch (failure) {
-            // 分支建出来了却没发出去：把它归档掉，别在列表里留一个空壳。
-            await archiveSession(childId)
-            throw new Error(t('sendFailed').replace('{message}', String(failure?.message ?? failure)))
-          }
-          try {
-            workspaceOf()?.openSession?.(childId)
-          } catch (error) {
-            console.warn(LOG, 'open branch failed', error)
-          }
-          // 已经切到分支：再把源会话归档，这样一次「修改重发」在列表里只占一条。
-          await archiveSession(id)
-          return childId
+          diag('resend ok', { id, index, shadowedCount: payload.shadowedCount, droppedInbox: payload.droppedInbox })
+          return id
         } finally {
           resending.delete(id)
         }
@@ -692,7 +620,7 @@ window.__ModuleLoader__.load({
           t,
           initial: target.initial,
           onClose: () => closeEditor(),
-          onSubmit: (text) => resend(id, index, target.turnStartSeq, target.cutSeq, text),
+          onSubmit: (text) => resend(id, index, text),
         }))
         const chain = []
         let cursor = actionEl
@@ -726,7 +654,6 @@ window.__ModuleLoader__.load({
             item.row.classList.add(COLUMN_CLASS)
           }
           item.row.setAttribute(INDEX_ATTR, String(index))
-          item.row.setAttribute(EDITED_ATTR, editedAt.has(`${next}|${index}`) ? 'true' : 'false')
           // 让「修改」按钮在复制按钮旁边：同属官方操作行，复制按钮的类名也照抄一份。
           if (item !== latest) {
             const stale = item.actions.querySelector(`button[${ACTION_ATTR}]`)
@@ -780,7 +707,7 @@ window.__ModuleLoader__.load({
 
       const observer = new MutationObserver(schedule)
       observer.observe(document.body, { childList: true, subtree: true })
-      diag('boot 0.21.3', `host=${describe(document.querySelector('[data-conversation-content]'))}`, `fetch=${typeof fetch}`)
+      diag('boot 0.22.0', `host=${describe(document.querySelector('[data-conversation-content]'))}`, `fetch=${typeof fetch}`)
       scan()
 
       return () => {
