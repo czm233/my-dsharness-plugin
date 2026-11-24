@@ -1256,8 +1256,8 @@
         "zh": "修改重发"
       },
       "description": {
-        "en": "Edit any user message in place, then send: a new branch session is forked from the history before that message and the edited text is posted there; the original session stays untouched.",
-        "zh": "在任意一条用户消息旁点「修改」，改完发送：按这条消息之前的上下文分出一个新的分支会话并发出修改后的内容，原会话原样保留。"
+        "en": "Edit any user message in place, then send: the message and everything after it is masked in the same session (the same surface-replace pipeline as /compact), then the edited text is sent — no fork, no archive, the sidebar keeps exactly one session.",
+        "zh": "在任意一条用户消息旁点「修改」，改完发送：同一会话内遮蔽这条消息及其后的内容（与官方 /compact 同一条管线），再发出修改后的新消息——不新建分支、不归档，侧栏里始终只有一个会话。"
       },
       "repository": {
         "url": "https://github.com/czm233/my-dsharness-plugin",
@@ -1269,8 +1269,8 @@
           "dsh",
           "edit",
           "resend",
-          "fork",
-          "branch",
+          "rewind",
+          "mask",
           "message"
         ]
       },
@@ -1522,6 +1522,16 @@
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
             "commit": "8a17aeb1562122ecf64315bc4ec14a3a103a0011",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.22.0",
+          "publishTimestamp": 1795492029,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "28d192f7e7dfd071ce7f40d299c6a5427040c94d",
             "path": "edit-restart"
           }
         }

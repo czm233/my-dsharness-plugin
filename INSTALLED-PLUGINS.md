@@ -15,7 +15,7 @@
 | composer-usage-plus | 输入框用量明细 | 1.5.1 | ✓ 1.5.1 |
 | dsh-bark-notifications | Bark 通知 | 0.4.6 | ✓ 0.4.6 |
 | dsh-full-access-default | 新会话默认完全权限 | 1.0.2 | ✓ 1.0.2 |
-| edit-restart | 修改重发 | 0.21.3 | ✓ 0.21.3 |
+| edit-restart | 修改重发 | 0.22.0 | ✓ 0.22.0 |
 | side-chat | 侧边对话 | 0.5.0 | ✓ 0.5.0 |
 | turn-cost | 本轮费用 | 1.18.0 | ✓ 1.18.0 |
 | turn-queue | 完成队列 | 0.4.9 | ✓ 0.4.9 |
