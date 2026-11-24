@@ -2052,40 +2052,43 @@
       ]
     },
     {
-      "name": "bili-cards",
+      "name": "video-cards",
       "title": {
-        "en": "Bilibili Cards",
-        "zh": "B站卡片"
+        "en": "Video Cards",
+        "zh": "视频卡片"
       },
       "description": {
-        "en": "Renders Bilibili search results as a cover-card row at the end of the turn (no duplicated title/link list in the reply). Anonymous search, no cookies; covers are proxied by the host.",
-        "zh": "B 站卡片：模型搜索 B 站时，把封面卡片横排列在本轮回答末尾，正文不再罗列标题与链接。匿名搜索（不登录、不存 Cookie），封面由宿主代理取回。"
+        "en": "Renders the videos a turn mentions — Bilibili / YouTube / Vimeo / Dailymotion links and anonymous video-search results — as a cover-card row at the end of the reply (no duplicated title or link list). Anonymous, no cookies; covers are proxied by the host.",
+        "zh": "视频卡片：把本轮出现的视频（B站、YouTube、Vimeo、Dailymotion 的链接与搜索结果）渲染成本轮回答末尾的封面卡片，正文不再罗列标题与链接。匿名访问（不登录、不存 Cookie），封面由宿主代理取回。"
       },
       "repository": {
         "url": "https://github.com/czm233/my-dsharness-plugin",
-        "directory": "bili-cards"
+        "directory": "video-cards"
       },
       "metadata": {
         "category": "search",
         "keywords": [
           "dsh",
+          "video",
           "bilibili",
-          "b站",
-          "search",
+          "youtube",
+          "vimeo",
+          "dailymotion",
           "cards",
           "tutorial"
         ]
       },
       "versions": [
         {
-          "version": "0.1.1",
-          "commit": "7a78379",
+          "version": "0.2.0",
+          "commit": "f533321",
           "repository": {
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "directory": "bili-cards"
+            "directory": "video-cards"
           }
         }
       ]
     }
+
   ]
 }
