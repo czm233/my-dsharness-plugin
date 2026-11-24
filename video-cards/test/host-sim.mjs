@@ -20,9 +20,10 @@ assert.ok(def, 'apply registered a tool')
 assert.equal(def.name, 'video_search')
 assert.equal(def.parameters.properties.query.type, 'string')
 assert.deepEqual(def.parameters.properties.platform.enum, ['all', 'bilibili', 'youtube'])
+assert.ok(!('limit' in def.parameters.properties), 'the tool has no display quota: the source decides')
 
-/* ---------- live anonymous search (Bilibili only, 3 cards) ---------- */
-const value = await def.execute({ query: 'llm的原理', platform: 'bilibili', limit: 3 })
+/* ---------- live anonymous search (Bilibili only) ---------- */
+const value = await def.execute({ query: 'llm的原理', platform: 'bilibili' })
 assert.ok(Array.isArray(value.items) && value.items.length > 0, 'search returned cards')
 assert.equal(value.query, 'llm的原理')
 for (const item of value.items) {
@@ -124,9 +125,11 @@ const crowd = [
   ...Array.from({ length: 5 }, (_, at) => ({ platform: 'youtube', id: `yt${at}` })),
 ]
 const capped = capPerPlatform(crowd)
-assert.equal(capped.filter((seed) => seed.platform === 'bilibili').length, 12, 'bilibili keeps its own 12')
+assert.equal(capped.filter((seed) => seed.platform === 'bilibili').length, 15, 'a normal search is never truncated')
 assert.equal(capped.filter((seed) => seed.platform === 'youtube').length, 5, 'youtube is untouched by the other row')
-assert.equal(capped.length, 17, 'neither platform is starved by the other')
+assert.equal(capped.length, 20, 'neither platform is starved by the other')
+const flood = Array.from({ length: 140 }, (_, at) => ({ platform: 'bilibili', id: `BV${at}` }))
+assert.equal(capPerPlatform(flood).length, 100, 'runaway turns still stop at the guard')
 
 /* ---------- cover allowlist ---------- */
 await assert.rejects(() => coverAsDataUrl('https://example.com/a.jpg'), /cover host not allowed/)

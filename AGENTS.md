@@ -121,7 +121,7 @@
 | dsh-bark-notifications | 0.4.6 | Bark 通知;每轮真正停下或等待审批时发 Bark 推送(可选桌面横幅),子会话/目标续轮不误报,设备配置只存本机;2026-11-19 自 my-codex-skills 迁入(该目录原是 DSH 插件+Codex skill/hook 双身份,迁走 DSH 四件套 dsh/locale/cordis.patch.yml/package.json,Codex 侧 skills+hooks+.codex-plugin 仍留原仓);门禁:`node --test dsh-bark-notifications/dsh/test.mjs` |
 | business-flows | 0.4.4 | 业务流程;按工程收藏的 Markdown 笔记:回复尾部一键收藏问答原文,业务流程 tab 左列表右阅读,正文可直接编辑、追加、粘贴截图;数据存 ~/.dsh/storages/business-flows/<工程>/ |
 | turn-queue | 0.4.9 | 完成队列;对话标题栏里的会话队列:等待你回答、刚完成的会话自动入队,左栏右键可手动加入(0.4.9 起手动行降为低优先级),点一下跳回;队列为空整行隐藏 |
-| video-cards | 0.2.0 | 视频卡片;卡片由本轮出现的视频链接驱动(B站/YouTube/Vimeo/Dailymotion),web_search 引用或正文手贴的链接同样出卡;工具 video_search 匿名搜 B站+YouTube(搜索结果各自带平台徽标),b23.tv 短链自动展开,封面按平台白名单由宿主代理;不登录、不存用户 Cookie;门禁:`node video-cards/test/host-sim.mjs` + `node video-cards/test/client-sim.mjs` |
+| video-cards | 0.4.0 | 视频卡片;卡片由本轮出现的视频链接驱动(B站/YouTube/Vimeo/Dailymotion),web_search 引用或正文手贴的链接同样出卡;工具 video_search 匿名搜 B站+YouTube(搜索结果各自带平台徽标),**不带条数参数、搜索页给多少显示多少**(0.4.0 去掉 DEFAULT/MAX 配额,每平台只剩 100 张的失控保护),b23.tv 短链自动展开,封面按平台白名单由宿主代理;不登录、不存用户 Cookie;门禁:`node video-cards/test/host-sim.mjs` + `node video-cards/test/client-sim.mjs` |
 
 **已移除**: quote-selection(0.5.7,2026-11-19 删除;DSH 官方已内置划词引用,插件不再维护;源码与历史版本见 git 历史,PITFALLS #13 保留作经验记录)。
 

@@ -12,11 +12,9 @@
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const TOOL_NAME = 'video_search'
 const ROUTE = '/api/video-cards/rpc'
-const DEFAULT_LIMIT = 8
-const MAX_LIMIT = 20
-// The client draws one row per platform, so the ceiling is per platform: a mixed search can
-// never let one platform eat the other's slots.
-const MAX_CARDS_PER_PLATFORM = 12
+// Cards follow the source: whatever the search page carries is shown, never a display quota.
+// The only ceiling left is a runaway guard for pathological turns (hundreds of links).
+const MAX_CARDS_PER_PLATFORM = 100
 const COVER_WIDTH = 360
 const CACHE_TTL = 30 * 60 * 1000
 const CACHE_MAX = 120
@@ -181,7 +179,7 @@ async function anonymousCookies(force = false) {
 }
 
 /** Anonymous video search; one cookie re-prime retry covers Bilibili's 412 gate. */
-async function searchBilibili(query, limit) {
+async function searchBilibili(query) {
   const url = new URL('https://api.bilibili.com/x/web-interface/search/type')
   url.searchParams.set('search_type', 'video')
   url.searchParams.set('keyword', query)
@@ -215,7 +213,6 @@ async function searchBilibili(query, limit) {
       play: row.play,
       pic: row.pic,
     }))
-    if (items.length >= limit) break
   }
   return items
 }
@@ -299,7 +296,7 @@ function youtubeCard(renderer) {
 }
 
 /** Walk the page model and pick up every video renderer, in display order. */
-export function parseYouTubePage(html, limit = DEFAULT_LIMIT) {
+export function parseYouTubePage(html, limit = Infinity) {
   const marker = html.indexOf('ytInitialData')
   if (marker < 0) throw new Error('YouTube 页面结构变了（没有 ytInitialData）')
   const start = html.indexOf('{', marker)
@@ -330,7 +327,7 @@ export function parseYouTubePage(html, limit = DEFAULT_LIMIT) {
 }
 
 /** Anonymous YouTube search: the result page carries everything the card needs. */
-async function searchYouTube(query, limit) {
+async function searchYouTube(query) {
   const url = new URL('https://www.youtube.com/results')
   url.searchParams.set('search_query', query)
   url.searchParams.set('hl', 'en')
@@ -339,7 +336,7 @@ async function searchYouTube(query, limit) {
     signal: AbortSignal.timeout(15_000),
   })
   if (!response.ok) throw new Error(`YouTube 搜索返回 HTTP ${response.status}`)
-  return parseYouTubePage(await response.text(), limit)
+  return parseYouTubePage(await response.text())
 }
 
 /** One YouTube video by id, through the public oEmbed endpoint (title/author/cover). */
@@ -632,10 +629,6 @@ export function apply(ctx) {
           enum: ['all', 'bilibili', 'youtube'],
           description: 'Where to search; defaults to all (bilibili and youtube, interleaved).',
         },
-        limit: {
-          type: 'integer',
-          description: `How many videos to return per platform (1-${MAX_LIMIT}), defaults to ${DEFAULT_LIMIT}.`,
-        },
       },
       required: ['query'],
     },
@@ -678,19 +671,17 @@ export function apply(ctx) {
       if (text === '') throw new Error('query must be a non-empty string')
       const requested = String(args?.platform ?? 'all')
       const platform = ['all', 'bilibili', 'youtube'].includes(requested) ? requested : 'all'
-      const rawLimit = Number(args?.limit ?? DEFAULT_LIMIT)
-      const limit = Number.isSafeInteger(rawLimit) ? Math.min(Math.max(rawLimit, 1), MAX_LIMIT) : DEFAULT_LIMIT
       const targets = platform === 'all' ? ['bilibili', 'youtube'] : [platform]
-      const per = platform === 'all' ? Math.max(1, Math.ceil(limit / 2)) : limit
       const settled = await Promise.allSettled(targets.map((target) => (
-        target === 'bilibili' ? searchBilibili(text, per) : searchYouTube(text, per)
+        target === 'bilibili' ? searchBilibili(text) : searchYouTube(text)
       )))
       const lists = settled.map((result) => (result.status === 'fulfilled' ? result.value : []))
       const failures = settled
         .map((result, at) => (result.status === 'rejected' ? `${targets[at]}：${String(result.reason?.message ?? result.reason).slice(0, 80)}` : ''))
         .filter((message) => message !== '')
       const items = []
-      for (let index = 0; index < per; index += 1) {
+      const longest = Math.max(0, ...lists.map((list) => list.length))
+      for (let index = 0; index < longest; index += 1) {
         for (const list of lists) if (list[index] !== undefined) items.push(list[index])
       }
       if (items.length === 0) {
