@@ -25,6 +25,8 @@ window.__ModuleLoader__.load({
       'youtube': 'YouTube',
       'vimeo': 'Vimeo',
       'dailymotion': 'Dailymotion',
+      'peertube': 'PeerTube',
+      'archive': 'Archive.org',
     }
     const en = {
       'search': 'Video search',
@@ -34,6 +36,8 @@ window.__ModuleLoader__.load({
       'youtube': 'YouTube',
       'vimeo': 'Vimeo',
       'dailymotion': 'Dailymotion',
+      'peertube': 'PeerTube',
+      'archive': 'Archive.org',
     }
 
     /** Fill `{name}` placeholders without shipping a formatter dependency. */
@@ -133,6 +137,7 @@ window.__ModuleLoader__.load({
       if (item.platform === 'youtube') return `https://www.youtube.com/watch?v=${item.id}`
       if (item.platform === 'vimeo') return `https://vimeo.com/${item.id}`
       if (item.platform === 'dailymotion') return `https://www.dailymotion.com/video/${item.id}`
+      if (item.platform === 'archive') return `https://archive.org/details/${item.id}`
       return ''
     }
 

@@ -25,6 +25,23 @@ const COVERS = {
   youtube: { hosts: /^(i\.ytimg\.com|img\.youtube\.com|yt3\.ggpht\.com)$/i, referer: 'https://www.youtube.com/' },
   vimeo: { hosts: /(^|\.)vimeocdn\.com$/i, referer: 'https://vimeo.com/' },
   dailymotion: { hosts: /(^|\.)dmcdn\.net$/i, referer: 'https://www.dailymotion.com/' },
+  archive: { hosts: /(^|\.)archive\.org$/i, referer: 'https://archive.org/' },
+}
+
+// PeerTube is federated: covers live on whichever instance serves the video. An instance is
+// trusted only after it showed up in a search result, never straight from a user URL.
+const peerTubeHosts = new Set()
+
+/** Remember a PeerTube instance host so its own covers pass the allowlist. */
+function allowPeerTubeHost(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl ?? ''))
+    if (parsed.protocol !== 'https:') return
+    if (!/^[a-z0-9.-]+$/i.test(parsed.hostname)) return
+    peerTubeHosts.add(parsed.hostname)
+  } catch {
+    // Not a URL: nothing to remember.
+  }
 }
 
 /** Canonical page for a card whose host-side URL was stripped from the model payload. */
@@ -33,6 +50,7 @@ export function platformUrl(platform, id) {
   if (platform === 'youtube') return `https://www.youtube.com/watch?v=${id}`
   if (platform === 'vimeo') return `https://vimeo.com/${id}`
   if (platform === 'dailymotion') return `https://www.dailymotion.com/video/${id}`
+  if (platform === 'archive') return `https://archive.org/details/${id}`
   return ''
 }
 
@@ -80,7 +98,7 @@ function card(platform, id, fields) {
     duration: String(fields?.duration ?? ''),
     play: Number.isFinite(Number(fields?.play)) ? Number(fields.play) : 0,
     pic: httpsImage(fields?.pic ?? ''),
-    url: platformUrl(platform, id),
+    url: typeof fields?.url === 'string' && fields.url !== '' ? fields.url : platformUrl(platform, id),
   }
 }
 
@@ -339,6 +357,106 @@ async function searchYouTube(query) {
   return parseYouTubePage(await response.text())
 }
 
+/* ------------------------------------------------------ dailymotion / peertube / archive */
+
+/** Dailymotion's public read API needs no key and no login. */
+async function searchDailymotion(query) {
+  const url = new URL('https://api.dailymotion.com/videos')
+  url.searchParams.set('search', query)
+  url.searchParams.set('limit', '20')
+  url.searchParams.set('sort', 'relevance')
+  url.searchParams.set('fields', 'id,title,owner.screenname,duration,thumbnail_360_url,views_total')
+  const response = await fetch(url, {
+    headers: { 'User-Agent': UA, Accept: 'application/json' },
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (!response.ok) throw new Error(`Dailymotion 搜索返回 HTTP ${response.status}`)
+  const body = await response.json()
+  const rows = Array.isArray(body?.list) ? body.list : []
+  return rows.map((row) => card('dailymotion', String(row?.id ?? ''), {
+    title: row?.title,
+    author: row?.['owner.screenname'],
+    duration: clock(row?.duration),
+    play: row?.views_total,
+    pic: row?.thumbnail_360_url,
+  })).filter((item) => item.id !== '')
+}
+
+/** PeerTube through SepiaSearch, the federation's own global index: no key, any instance. */
+async function searchPeerTube(query) {
+  const url = new URL('https://sepiasearch.org/api/v1/search/videos')
+  url.searchParams.set('search', query)
+  url.searchParams.set('count', '20')
+  const response = await fetch(url, {
+    headers: { 'User-Agent': UA, Accept: 'application/json' },
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (!response.ok) throw new Error(`PeerTube 搜索返回 HTTP ${response.status}`)
+  const body = await response.json()
+  const rows = Array.isArray(body?.data) ? body.data : []
+  const seen = new Set()
+  const items = []
+  for (const row of rows) {
+    const page = typeof row?.url === 'string' ? row.url : ''
+    if (page === '' || seen.has(page)) continue
+    seen.add(page)
+    const item = card('peertube', String(row?.shortUUID ?? row?.uuid ?? page), {
+      title: row?.name,
+      author: row?.channel?.displayName ?? row?.account?.displayName,
+      duration: clock(row?.duration),
+      play: row?.views,
+      pic: row?.thumbnailUrl,
+      url: page,
+    })
+    allowPeerTubeHost(page)
+    allowPeerTubeHost(item.pic)
+    items.push(item)
+  }
+  return items
+}
+
+/** Archive.org's advanced search is open: lectures, conference recordings, old media. */
+async function searchArchive(query) {
+  const url = new URL('https://archive.org/advancedsearch.php')
+  url.searchParams.set('q', `${query} AND mediatype:(movies)`)
+  for (const field of ['identifier', 'title', 'creator', 'downloads']) url.searchParams.append('fl[]', field)
+  url.searchParams.set('sort[]', 'downloads desc')
+  url.searchParams.set('rows', '20')
+  url.searchParams.set('page', '1')
+  url.searchParams.set('output', 'json')
+  const response = await fetch(url, {
+    headers: { 'User-Agent': UA, Accept: 'application/json' },
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (!response.ok) throw new Error(`Archive.org 搜索返回 HTTP ${response.status}`)
+  const body = await response.json()
+  const rows = Array.isArray(body?.response?.docs) ? body.response.docs : []
+  const items = []
+  for (const row of rows) {
+    const id = String(row?.identifier ?? '')
+    if (id === '') continue
+    const creator = Array.isArray(row?.creator) ? row.creator[0] : row?.creator
+    items.push(card('archive', id, {
+      title: row?.title,
+      author: creator,
+      duration: '',
+      play: row?.downloads,
+      pic: `https://archive.org/services/img/${encodeURIComponent(id)}`,
+    }))
+  }
+  return items
+}
+
+/** Every anonymous searcher the tool can hit; `platform: all` walks this whole list. */
+const SEARCHERS = {
+  bilibili: searchBilibili,
+  youtube: searchYouTube,
+  dailymotion: searchDailymotion,
+  peertube: searchPeerTube,
+  archive: searchArchive,
+}
+const SEARCH_PLATFORMS = Object.keys(SEARCHERS)
+
 /** One YouTube video by id, through the public oEmbed endpoint (title/author/cover). */
 async function resolveYouTube(id) {
   const target = `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`
@@ -533,13 +651,14 @@ export async function coverAsDataUrl(rawUrl) {
   }
   if (parsed.protocol !== 'https:') throw new Error('cover url must be https')
   const platform = Object.keys(COVERS).find((name) => COVERS[name].hosts.test(parsed.hostname))
+    ?? (peerTubeHosts.has(parsed.hostname) ? 'peertube' : undefined)
   if (platform === undefined) throw new Error(`cover host not allowed: ${parsed.hostname}`)
   const cached = cacheGet(coverCache, parsed.href)
   if (cached !== undefined) return cached
   // Bilibili's CDN accepts a resize suffix; a small webp keeps the RPC payload short.
   if (platform === 'bilibili') parsed.pathname = `${parsed.pathname.replace(/@.*$/, '')}@${COVER_WIDTH}w.webp`
   const response = await fetch(parsed, {
-    headers: { 'User-Agent': UA, Referer: COVERS[platform].referer },
+    headers: { 'User-Agent': UA, Referer: COVERS[platform]?.referer ?? `https://${parsed.hostname}/` },
     signal: AbortSignal.timeout(12_000),
   })
   if (!response.ok) throw new Error(`cover HTTP ${response.status}`)
@@ -600,8 +719,9 @@ function serve(ctx) {
 
 const TOOL_DESCRIPTION = 'Search Chinese and global video sites anonymously and return video cards. '
   + 'Platforms: bilibili (B站, best for Chinese tutorials), youtube (best for English talks and courses), '
-  + 'all (both, interleaved). Use it whenever the user asks for tutorials, courses, learning resources, '
-  + 'walkthroughs, or any question where a video explanation would help — especially alongside a web search. '
+  + 'dailymotion, peertube (the federated, mostly self-hosted video network) and archive (Internet Archive: '
+  + 'lectures, conference recordings, older media), or all (every searcher, interleaved). Use it whenever the '
+  + 'user asks for tutorials, courses, learning resources, ' + 'walkthroughs, or any question where a video explanation would help — especially alongside a web search. '
   + 'The host renders every result, plus any video link in your reply, as a cover-card row at the END of this '
   + 'turn: title, author, duration and a clickable link are already on screen. Therefore the reply text must NOT '
   + 'repeat the list — no numbered titles, no per-video recap, no URLs. Write only what the cards cannot show '
@@ -626,7 +746,7 @@ export function apply(ctx) {
         },
         platform: {
           type: 'string',
-          enum: ['all', 'bilibili', 'youtube'],
+          enum: ['all', 'bilibili', 'youtube', 'dailymotion', 'peertube', 'archive'],
           description: 'Where to search; defaults to all (bilibili and youtube, interleaved).',
         },
       },
@@ -670,11 +790,9 @@ export function apply(ctx) {
       const text = String(args?.query ?? '').trim()
       if (text === '') throw new Error('query must be a non-empty string')
       const requested = String(args?.platform ?? 'all')
-      const platform = ['all', 'bilibili', 'youtube'].includes(requested) ? requested : 'all'
-      const targets = platform === 'all' ? ['bilibili', 'youtube'] : [platform]
-      const settled = await Promise.allSettled(targets.map((target) => (
-        target === 'bilibili' ? searchBilibili(text) : searchYouTube(text)
-      )))
+      const platform = SEARCH_PLATFORMS.includes(requested) ? requested : 'all'
+      const targets = platform === 'all' ? SEARCH_PLATFORMS : [platform]
+      const settled = await Promise.allSettled(targets.map((target) => SEARCHERS[target](text)))
       const lists = settled.map((result) => (result.status === 'fulfilled' ? result.value : []))
       const failures = settled
         .map((result, at) => (result.status === 'rejected' ? `${targets[at]}：${String(result.reason?.message ?? result.reason).slice(0, 80)}` : ''))
