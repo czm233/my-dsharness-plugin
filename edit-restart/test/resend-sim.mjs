@@ -9,7 +9,13 @@
  *
  * 用法：node edit-restart/test/resend-sim.mjs
  */
-import { shadowResend } from '../host.js'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+// 隔离诊断日志：shadowResend 会往 storageDir()/client.log 写一行，不能污染本机真实日志。
+process.env.DSH_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'edit-restart-resend-sim-'))
+const { shadowResend } = await import('../host.js')
 
 const failures = []
 const check = (label, condition, detail) => {
