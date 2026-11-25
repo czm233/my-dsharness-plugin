@@ -2086,6 +2086,14 @@
             "url": "https://github.com/czm233/my-dsharness-plugin",
             "directory": "video-cards"
           }
+        },
+        {
+          "version": "0.5.4",
+          "commit": "d8403e4",
+          "repository": {
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "directory": "video-cards"
+          }
         }
       ]
     }
