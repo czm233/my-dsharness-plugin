@@ -1,6 +1,6 @@
 {
   "name": "@local/video-cards",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "private": true,
   "type": "module",
   "description": "视频卡片：把本轮出现的视频（B站、YouTube、Vimeo、Dailymotion）渲染成本轮回答末尾的封面卡片；不登录、不存 Cookie。",
