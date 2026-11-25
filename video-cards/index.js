@@ -359,10 +359,34 @@ async function searchYouTube(query) {
 
 /* ------------------------------------------------------ dailymotion / peertube / archive */
 
+/**
+ * Dailymotion scores by how many words of the query a title/tag hits, with common words
+ * weighing the same as the topic word: feeding it the whole sentence lets 「零基础/教程」
+ * fill every slot with unrelated teaching channels (measured 20/20 irrelevant). So this
+ * adapter sends only the first word — the topic one — and keeps a title check behind it.
+ */
+function dailymotionTerm(query) {
+  const first = String(query ?? '').trim().split(/\s+/).filter((part) => part !== '')[0]
+  return first ?? ''
+}
+
+/** Latin terms must appear whole; a Chinese term counts when any 2-char slice shows up. */
+function titleMentions(title, term) {
+  const haystack = String(title ?? '').toLowerCase()
+  const needle = String(term ?? '').toLowerCase()
+  if (needle === '') return true
+  if (/^[\x20-\x7e]+$/.test(needle) || needle.length < 2) return haystack.includes(needle)
+  for (let at = 0; at + 2 <= needle.length; at += 1) {
+    if (haystack.includes(needle.slice(at, at + 2))) return true
+  }
+  return false
+}
+
 /** Dailymotion's public read API needs no key and no login. */
 async function searchDailymotion(query) {
+  const term = dailymotionTerm(query)
   const url = new URL('https://api.dailymotion.com/videos')
-  url.searchParams.set('search', query)
+  url.searchParams.set('search', term === '' ? query : term)
   url.searchParams.set('limit', '20')
   url.searchParams.set('sort', 'relevance')
   url.searchParams.set('fields', 'id,title,owner.screenname,duration,thumbnail_360_url,views_total')
@@ -373,7 +397,7 @@ async function searchDailymotion(query) {
   if (!response.ok) throw new Error(`Dailymotion 搜索返回 HTTP ${response.status}`)
   const body = await response.json()
   const rows = Array.isArray(body?.list) ? body.list : []
-  return rows.map((row) => card('dailymotion', String(row?.id ?? ''), {
+  return rows.filter((row) => titleMentions(row?.title, term)).map((row) => card('dailymotion', String(row?.id ?? ''), {
     title: row?.title,
     author: row?.['owner.screenname'],
     duration: clock(row?.duration),
