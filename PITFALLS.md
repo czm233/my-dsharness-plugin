@@ -565,3 +565,12 @@ strings "/Applications/DeepSeek Harness.app/Contents/Resources/app.asar" | grep 
 - **定位**：插件的落盘诊断日志（`~/.dsh/storages/auto-expand-thinking/client.log`）里 `flow=`（空串）+ `tails=[9]` vs `highest=190` 两个数字对不上，一眼锁定；`clicked=0` 从某时刻起再没变过。没有这份日志就只能盲猜。
 - **解法**：会话级标识改用会话外壳 body 的 `data-conversation-session`（属性值就是 sessionId，dsh-client-ui-conversation 渲染）；水位 Map 按会话分键，壳元素断连即清水位防重挂泄漏。
 - **教训/门禁**：① 对官方 DOM 属性的依赖必须写清「属性→宿主元素→语义」三元组，升级后失效时先从 asar 抽真实 bundle 核对宿主（PITFALLS #3 的 strings 法要配对正确遍历：walk 从 `header` 起步，从 `header.files` 起步会 0 文件、得出假阴性）；② 带数字状态的跨会话逻辑，水位必须带会话身份，且要有一条「数字对不上」就能从日志看出的诊断线；③ 涉及跨会话行为的 sim 用例必须有「长会话→短会话切换」一条。
+
+## 33. 长会话按「DOM 里第几条」定位会改错消息；直接 `session.append` 不会开新轮（2026-11-25，edit-restart 0.22.0→0.22.1）
+
+- **现象**：在长会话里点最后一条消息的「修改」并发送，界面却从**很早的一条**开始遮蔽，后面几轮对话（含用户消息）整段消失；再点「修改」报「目标消息已不在当前上下文里」。
+- **根因一（改错目标）**：0.22.0 用 `*_userRow` 在 DOM 里的序号当「第几条用户消息」，Host 再按事件顺序数第 N 条。Chat 对长会话有虚拟列表（turn rail + 分组虚拟化），DOM 里只挂可见的几行；实测表面 12 条人发消息时 DOM 只有 6 行。于是「最后一条」的 DOM 序号 5 被当成事件里的第 6 条（seq 357），把 357 之后的 106 个表面节点全遮了。表面 replace 之后事件序号还会漂移（被遮的旧事件仍在日志里），序号方案从此必然错位。
+- **根因二（不发新轮）**：0.22.0 把修改后的消息直接 `session.append('user/message', ...)`。`source.kind='user'` 只影响渲染，**不会唤醒 driver**——宿主只认 `agent.followup()/steer()`（followup = 排进 next-turn + `wakeDriver`）。结果新消息躺在日志里没有回合响应。
+- **解法**：客户端从官方 Chat 节点包装层取 `data-chat-node-key`（`conversationContextKey('input-message', 事件 data.id)` = `13:input-message<uuid>`），把消息 id 传给 Host；Host 在表面事件里按 id 找人发消息，并用 `surface.nodes` 校验它仍在表面上。新消息改用 `agent.followup({id, role:'user', content, source:{kind:'user'}})`。没有节点键的乐观回显不挂按钮（fail closed）。
+- **门禁**：`node edit-restart/test/resend-sim.mjs`（假 agent/session，断言只用 followup、只遮目标）；`shadow-boundary.mjs` 增加「表面 replace 后按 id 定位」用例；`layout-harness.cjs` 的假 DOM 补 `data-chat-node-key`。
+- **教训**：对官方渲染结构取定位信息时，优先取节点身份（id/key），不要取可见顺序；「写日志」和「唤醒执行器」是两件事，append 事件不等于投递消息。
