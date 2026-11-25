@@ -9,7 +9,7 @@
  *
  * 用法：node edit-restart/test/shadow-boundary.mjs
  */
-import { planShadow, pendingInboxIds, humanMessageById, resolveSurfaceTarget } from '../host.js'
+import { planShadow, pendingInboxIds, humanMessageById, resolveSurfaceTarget, laterHumansOf } from '../host.js'
 
 const failures = []
 const check = (label, condition, detail) => {
@@ -114,6 +114,27 @@ console.log('[7] 目标按消息 id 定位：表面 replace 之后序号漂移�
   check('空 id 拒绝', (() => { try { resolveSurfaceTarget(events, surfaceAfter, '') } catch { return true } return false })())
   const lastPlan = planShadow(surfaceAfter, target.seq)
   check('只遮新消息自己（不会误伤历史）', JSON.stringify(lastPlan.shadowedSeqs) === '[772]', JSON.stringify(lastPlan))
+}
+
+console.log('[8] 旧消息确认：数目标之后还有几条人发消息')
+{
+  const human = (seq, id, text) => ({
+    type: 'user/message', seq, surfaceOp: 'append',
+    data: { id, source: { kind: 'user' }, content: [{ type: 'text', text }] },
+  })
+  const surface = [
+    human(8, 'a', '第一条'),
+    { type: 'assistant/message', seq: 9, data: {} },
+    { type: 'tool/result', seq: 10, data: {} },
+    human(15, 'b', '第二条'),
+    { type: 'assistant/message', seq: 16, data: {} },
+    human(20, 'c', '第三条'),
+  ]
+  check('第一条之后还有 2 条人发消息', laterHumansOf(surface, surface[0]) === 2, String(laterHumansOf(surface, surface[0])))
+  check('第二条之后还有 1 条', laterHumansOf(surface, surface[3]) === 1)
+  check('最后一条之后是 0（不需要确认）', laterHumansOf(surface, surface[5]) === 0)
+  check('不在数组里的目标返回 null（客户端按未知处理）', laterHumansOf(surface, { seq: 999 }) === null)
+  check('空输入不崩溃', laterHumansOf(undefined, surface[0]) === null)
 }
 
 console.log('')

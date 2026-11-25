@@ -4,12 +4,12 @@
  * 官方 Chat 不对外提供「用户消息操作行」的挂载点，所以这里走 DOM 装饰的路子，
  * 但严格守住两条底线（PITFALLS #6）：
  *   1. 只给「当前会话」的气泡列容器加 class / 属性，绝不往 Chat 里插陌生节点；
- *   2. 「修改」按钮、编辑框、「已修改」标记都由应用内的独立 React 根渲染，再搬进目标列，
- *      搬的永远只有自己渲染出来的节点。
+ *   2. 编辑框由应用内的独立 React 根渲染；「修改」按钮是纯 DOM 小按钮，都只搬自己渲染的节点。
  *
  * 交互：
- *   1. 用户消息的复制行旁边出现一个「修改」按钮（挂在最新一条用户消息上）；
+ *   1. 每条用户消息的复制行旁边都有「修改」按钮；
  *   2. 点它就地展开编辑框（气泡列竖排：气泡 → 修改 → 复制 → 编辑框 → 标记）；
+ *      改旧消息时，发送前会提示「这条之后还有 N 条消息会一起隐藏」，并要求再确认一次；
  *   3. 点发送：走 Host RPC（action 'resend'）在【同一会话内】追加遮蔽标记，盖住被改消息
  *      及其后的全部内容（与官方 /compact 同一条 surface replace 管线），再追加修改后的
  *      新消息——不 fork、不归档、不切会话，侧栏永远只有一条；被遮内容留在日志里可审计；
@@ -56,6 +56,10 @@ window.__ModuleLoader__.load({
       'timeout': '读取会话超时，请稍后重试',
       'close': '知道了',
       'sendFailed': '重发失败：{message}',
+      'warning': '这条之后还有 {count} 条消息，发送后会一起隐藏，且不可撤销。',
+      'warningUnknown': '发送会隐藏这条之后的全部内容，且不可撤销。',
+      'confirm': '确认重发',
+      'back': '返回',
     }
     const en = {
       'action': 'Edit',
@@ -70,6 +74,10 @@ window.__ModuleLoader__.load({
       'timeout': 'Reading the session timed out. Try again.',
       'close': 'OK',
       'sendFailed': 'Resend failed: {message}',
+      'warning': '{count} message(s) after this one will be hidden too. This cannot be undone.',
+      'warningUnknown': 'Sending hides everything after this message. This cannot be undone.',
+      'confirm': 'Resend anyway',
+      'back': 'Back',
     }
 
     /** 正在重发的源会话 id。 */
@@ -221,6 +229,8 @@ window.__ModuleLoader__.load({
   border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-tertiary);font:inherit;line-height:0;}`,
       `.${P}-action:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);}`,
       `.${P}-action svg{width:calc(15px + var(--dsh-content-font-delta,0px));height:calc(15px + var(--dsh-content-font-delta,0px));display:block;}`,
+      // 旧消息发送前的一次确认：这条之后的内容会一起被遮掉
+      `.${P}-warn{font-size:12px;line-height:18px;color:var(--dsw-alias-state-warning-primary,#e0a33e);}`,
     ].join('\n')
 
     /** 失败提示卡：让"点不动"变成看得见的一句话（不写进 Chat，只借同一个装饰落点）。 */
@@ -233,20 +243,40 @@ window.__ModuleLoader__.load({
     }
 
     // ---- 「修改」按钮 ----
-    /** 只画铅笔图标：真正的 <button> 由 apply 里创建，样式与点击都不经过 React。 */
-    function PencilGlyph() {
-      return h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
-        h('path', { d: PENCIL, stroke: 'currentColor', strokeWidth: 1.3, strokeLinejoin: 'round' }))
+    /** 铅笔图标：每条消息一个按钮，按钮与图标都是纯 DOM，不额外占 React 根。 */
+    function pencilSvg() {
+      const NS = 'http://www.w3.org/2000/svg'
+      const svg = document.createElementNS(NS, 'svg')
+      svg.setAttribute('width', '15')
+      svg.setAttribute('height', '15')
+      svg.setAttribute('viewBox', '0 0 16 16')
+      svg.setAttribute('fill', 'none')
+      svg.setAttribute('aria-hidden', 'true')
+      const path = document.createElementNS(NS, 'path')
+      path.setAttribute('d', PENCIL)
+      path.setAttribute('stroke', 'currentColor')
+      path.setAttribute('stroke-width', '1.3')
+      path.setAttribute('stroke-linejoin', 'round')
+      svg.appendChild(path)
+      return svg
     }
 
     /** 编辑框：回车发送（direct），或点「保存草稿」交给 Host（save）。 */
     function MessageLayer(props) {
-      const { t, initial, onClose, onSubmit } = props
+      const { t, initial, laterHumans, onClose, onSubmit } = props
       const [text, setText] = React.useState(initial)
       const [error, setError] = React.useState('')
       const [busy, setBusy] = React.useState(false)
+      // 旧消息 = 发送会遮掉这条之后的内容：先给警告，再要一次明确确认（不可撤销）。
+      const [confirming, setConfirming] = React.useState(false)
       const boxRef = React.useRef(null)
       const closedRef = React.useRef(false)
+      const gated = laterHumans === null || laterHumans > 0
+      const warning = laterHumans === null
+        ? t('warningUnknown')
+        : laterHumans > 0
+          ? t('warning').replace('{count}', String(laterHumans))
+          : ''
 
       // 输入区随内容长高（不多出滚动条），并自动聚焦到末尾
       const autosize = () => {
@@ -275,6 +305,10 @@ window.__ModuleLoader__.load({
         const next = text.trim()
         if (next === '') {
           setError(t('needText'))
+          return
+        }
+        if (gated && !confirming) {
+          setConfirming(true)
           return
         }
         setBusy(true)
@@ -329,12 +363,24 @@ window.__ModuleLoader__.load({
             compositionEndAt.current = Date.now()
           },
         }),
+        warning !== '' ? h('div', { className: `${P}-warn` }, warning) : null,
         h('div', { className: `${P}-bar` },
           error !== '' ? h('span', { className: `${P}-note` }, error)
             : busy ? h('span', { className: `${P}-hint` }, t('sending')) : null,
-          h('button', { type: 'button', className: `${P}-cancel`, disabled: busy, onClick: cancel }, t('cancel')),
-          h('button', { type: 'button', className: `${P}-send`, disabled: busy, onClick: submit },
-            busy ? t('sending') : t('send'))))
+          h('button', {
+            type: 'button',
+            className: `${P}-cancel`,
+            'data-edit-restart-mode': confirming ? 'back' : 'cancel',
+            disabled: busy,
+            onClick: confirming ? () => setConfirming(false) : cancel,
+          }, confirming ? t('back') : t('cancel')),
+          h('button', {
+            type: 'button',
+            className: `${P}-send`,
+            'data-edit-restart-mode': confirming ? 'confirm' : 'send',
+            disabled: busy,
+            onClick: submit,
+          }, busy ? t('sending') : confirming ? t('confirm') : t('send'))))
     }
 
     // ---- 诊断：桌面端没有控制台，客户端把面包屑 POST 到 Host 落盘（~/.dsh/storages/edit-restart/client.log） ----
@@ -368,25 +414,18 @@ window.__ModuleLoader__.load({
       styleEl.textContent = CSS
       document.head.appendChild(styleEl)
 
-      // 三个固定 React 根：修改按钮、编辑框、已修改标记（同一时刻只开一个编辑框）。
+      // 编辑框只有一个 React 根（同一时刻只开一个编辑框）；「修改」按钮每条消息一个，纯 DOM。
       // 装饰落点就是官方气泡列（_userRow）：气泡本体与操作行都在它里面。
       const slotOf = (hit) => hit.row
 
-      const actionEl = document.createElement('button')
-      actionEl.type = 'button'
-      actionEl.setAttribute(ACTION_ATTR, '')
-      actionEl.setAttribute('aria-label', t('action'))
-      actionEl.title = t('action')
       const layerEl = document.createElement('div')
       layerEl.setAttribute(LAYER_HOST_ATTR, '')
-      const actionRoot = createRoot(actionEl)
       const layerRoot = createRoot(layerEl)
 
       let host = null // 当前内容区
       let sessionId = null // 当前会话
       let current = null // 打开中的编辑框：{ slot, messageId }
       let frame = 0
-      let actionReady = false
 
       const sessionsOf = () => {
         const service = typeof ctx.get === 'function' ? ctx.get('sessions') : undefined
@@ -497,7 +536,10 @@ window.__ModuleLoader__.load({
         const payload = await response.json().catch(() => null)
         if (!payload || payload.ok !== true) throw new Error(String(payload?.error ?? `HTTP ${response.status}`))
         if (payload.found !== true) throw new Error(t('stale'))
-        return { initial: String(payload.initial ?? '') }
+        return {
+          initial: String(payload.initial ?? ''),
+          laterHumans: Number.isSafeInteger(payload.laterHumans) ? payload.laterHumans : null,
+        }
       }
 
       /** 按消息 id 取正文；会话在跑直接拒绝。 */
@@ -529,7 +571,8 @@ window.__ModuleLoader__.load({
             }
           }
           if (!isHumanMessage(event)) throw new Error(t('stale'))
-          return { initial: editableText(event.data.content) }
+          // 客户端窗口不一定覆盖完整表面：算不准这条之后还有几条，按「未知」处理（发送前必须确认）。
+          return { initial: editableText(event.data.content), laterHumans: null }
         })
       }
 
@@ -613,22 +656,54 @@ window.__ModuleLoader__.load({
         layerEl.style.position = 'static'
         layerEl.style.width = ''
         applyEditorWidth(layerEl, slot)
-        const actionsRow = hit ? hit.actions : null
-        if (actionsRow && actionEl.parentElement !== actionsRow) actionsRow.appendChild(actionEl)
         layerRoot.render(h(MessageLayer, {
           t,
           initial: target.initial,
+          laterHumans: target.laterHumans ?? null,
           onClose: () => closeEditor(),
           onSubmit: (text) => resend(id, messageId, text),
         }))
         const chain = []
-        let cursor = actionEl
+        let cursor = actionEls.get(slot) ?? slot
         for (let hop = 0; cursor && hop < 4; hop += 1, cursor = cursor.parentElement) chain.push(describe(cursor))
         diag('editor rendered', {
           bubble: describe(liveBubble),
           width: layerEl.style.width,
           buttonChain: chain.join(' < '),
         })
+      }
+
+      /** 每条用户消息一个「修改」按钮（挂在官方操作行、复制按钮旁边）。 */
+      const actionEls = new Map() // row -> button
+      function actionFor(item) {
+        let button = actionEls.get(item.row)
+        if (!button) {
+          button = document.createElement('button')
+          button.type = 'button'
+          button.setAttribute(ACTION_ATTR, '')
+          button.setAttribute('aria-label', t('action'))
+          button.title = t('action')
+          button.appendChild(pencilSvg())
+          button.addEventListener('click', (event) => {
+            event.stopPropagation()
+            event.preventDefault()
+            let row = button.parentElement
+            while (row && !hasClassLike(row, '_userRow')) row = row.parentElement
+            if (row === null) return
+            const messageId = row.getAttribute(TARGET_ATTR)
+            diag('click', { row: describe(row), messageId })
+            if (messageId === null) return
+            openEditor(row, messageId).catch((error) => {
+              console.warn(LOG, 'open editor failed', error)
+              diag('open editor failed (visible)', String(error?.message ?? error))
+              showError(row, String(error?.message ?? error))
+            })
+          })
+          actionEls.set(item.row, button)
+        }
+        const wanted = item.copyClass ? `${item.copyClass} ${P}-action` : `${P}-action`
+        if (button.className !== wanted) button.className = wanted
+        return button
       }
 
       /** 枚举当前会话的用户消息，把「修改」按钮挂进官方操作行（复制按钮旁边）。 */
@@ -644,14 +719,15 @@ window.__ModuleLoader__.load({
         }
         if (contentHost === null || next === null || editable.length === 0) {
           if (current !== null) closeEditor()
-          actionEl.remove()
+          for (const button of actionEls.values()) button.remove()
+          actionEls.clear()
           hits.clear()
           return
         }
         contentHost.setAttribute(HOST_ATTR, '')
         host = contentHost
-        const latest = editable[editable.length - 1].item
         hits.clear()
+        const liveRows = new Set()
         for (const { item, messageId } of editable) {
           hits.set(item.row, item)
           if (!item.row.hasAttribute(READY_ATTR)) {
@@ -659,41 +735,22 @@ window.__ModuleLoader__.load({
             item.row.classList.add(COLUMN_CLASS)
           }
           item.row.setAttribute(TARGET_ATTR, messageId)
-          // 让「修改」按钮在复制按钮旁边：同属官方操作行，复制按钮的类名也照抄一份。
-          if (item !== latest) {
-            const stale = item.actions.querySelector(`button[${ACTION_ATTR}]`)
-            if (stale) stale.remove()
+          const button = actionFor(item)
+          if (button.parentElement !== item.actions) item.actions.appendChild(button)
+          liveRows.add(item.row)
+        }
+        // 行被 React 换掉或滚出虚拟列表：连同按钮一起清理
+        for (const [row, button] of actionEls) {
+          if (!liveRows.has(row)) {
+            button.remove()
+            actionEls.delete(row)
           }
         }
         if (sessionId !== next) {
           if (current !== null) closeEditor()
           sessionId = next
         }
-        report(`scan session=${next} users=${items.length} editable=${editable.length} actionRow=${describe(latest.actions)}`)
-        // 按钮只保留一个，挂进最新一条消息的官方操作行
-        if (actionEl.parentElement !== latest.actions) latest.actions.appendChild(actionEl)
-        // 与复制按钮同一套类名（哈希前缀随版本变，所以直接照抄它的 class）
-        const wanted = latest.copyClass ? `${latest.copyClass} ${P}-action` : `${P}-action`
-        if (actionEl.className !== wanted) actionEl.className = wanted
-        if (!actionReady) {
-          actionReady = true
-          actionRoot.render(h(PencilGlyph))
-          actionEl.addEventListener('click', (event) => {
-            event.stopPropagation()
-            event.preventDefault()
-            let row = actionEl.parentElement
-            while (row && !hasClassLike(row, '_userRow')) row = row.parentElement
-            if (row === null) return
-            const messageId = row.getAttribute(TARGET_ATTR)
-            diag('click', { row: describe(row), messageId })
-            if (messageId === null) return
-            openEditor(row, messageId).catch((error) => {
-              console.warn(LOG, 'open editor failed', error)
-              diag('open editor failed (visible)', String(error?.message ?? error))
-              showError(row, String(error?.message ?? error))
-            })
-          })
-        }
+        report(`scan session=${next} users=${items.length} editable=${editable.length}`)
         if (current !== null && current.slot.isConnected === false) closeEditor()
       }
 
@@ -714,16 +771,15 @@ window.__ModuleLoader__.load({
 
       const observer = new MutationObserver(schedule)
       observer.observe(document.body, { childList: true, subtree: true })
-      diag('boot 0.22.1', `host=${describe(document.querySelector('[data-conversation-content]'))}`, `fetch=${typeof fetch}`)
+      diag('boot 0.22.2', `host=${describe(document.querySelector('[data-conversation-content]'))}`, `fetch=${typeof fetch}`)
       scan()
 
       return () => {
         observer.disconnect()
         if (frame !== 0) window.cancelAnimationFrame(frame)
-        actionReady = false
-        actionRoot.unmount()
         layerRoot.unmount()
-        actionEl.remove()
+        for (const button of actionEls.values()) button.remove()
+        actionEls.clear()
         layerEl.remove()
         styleEl.remove()
         if (host !== null) host.removeAttribute(HOST_ATTR)

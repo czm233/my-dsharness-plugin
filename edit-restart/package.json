@@ -1,9 +1,9 @@
 {
   "name": "@local/edit-restart",
-  "version": "0.22.1",
+  "version": "0.22.2",
   "private": true,
   "type": "module",
-  "description": "修改重发：在任意用户消息上点「修改」，改完发送后在同一会话内追加遮蔽标记盖住被改消息及其后内容，再发出修改后的新消息（不 fork、不归档、不切会话）。",
+  "description": "修改重发：每条用户消息旁都能点「修改」，改完发送后在同一会话内追加遮蔽标记盖住被改消息及其后内容，再发出修改后的新消息（不 fork、不归档、不切会话）；改旧消息前有破坏性确认。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

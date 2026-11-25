@@ -58,7 +58,11 @@ let resendBehavior = { ok: true, sent: true, shadowedCount: 3, droppedInbox: 0 }
 global.fetch = async (url, options) => {
   const body = options && options.body ? JSON.parse(options.body) : {}
   if (String(url).includes('edit-restart/rpc') && body.action === 'resolve') {
-    return { status: 200, json: async () => ({ ok: true, found: true, initial: '教我 C++', turnStartSeq: 14, seq: 15 }) }
+    const first = body.messageId === 'flow-1'
+    return {
+      status: 200,
+      json: async () => ({ ok: true, found: true, initial: first ? '你好' : '教我 C++', laterHumans: first ? 1 : 0, seq: first ? 8 : 15 }),
+    }
   }
   if (String(url).includes('edit-restart/rpc') && body.action === 'resend') {
     rpcCalls.resend.push(body)
@@ -70,9 +74,29 @@ global.fetch = async (url, options) => {
   return { status: 200, json: async () => ({ ok: true }) }
 }
 
+// 最小状态支持：setState 会重画当前根，够测「旧消息发送前二次确认」这类两段式交互。
+let paintRoot = null
+let renderContext = null
+let hookStore = new WeakMap() // component fn -> { values: [], next: 0 }
 const React = {
   createElement: (tag, props, ...children) => ({ tag, props: props || {}, children: children.flat(9) }),
-  useState: (value) => [typeof value === 'function' ? value() : value, () => {}],
+  useState: (initial) => {
+    const context = renderContext
+    if (!context) return [typeof initial === 'function' ? initial() : initial, () => {}]
+    const index = context.store.next
+    context.store.next += 1
+    if (!(index in context.store.values)) {
+      context.store.values[index] = typeof initial === 'function' ? initial() : initial
+    }
+    const set = (next) => {
+      const current = context.store.values[index]
+      const value = typeof next === 'function' ? next(current) : next
+      if (Object.is(value, current)) return
+      context.store.values[index] = value
+      if (context.root !== null) paint(context.root)
+    }
+    return [context.store.values[index], set]
+  },
   useRef: (value) => ({ current: value }),
   useEffect() {},
   useLayoutEffect() {},
@@ -84,9 +108,32 @@ const React = {
 
 /** 最小渲染器：把根上渲染的元素建成 DOM；事件处理器写到节点上供测试调用。 */
 const roots = []
+function paint(root) {
+  const previousRoot = paintRoot
+  paintRoot = root
+  root.container.children = []
+  const node = toDom(root.element)
+  if (node) root.container.appendChild(node)
+  paintRoot = previousRoot
+}
 function toDom(element) {
   if (element === null || element === undefined || typeof element !== 'object' || element.tag === undefined) return null
-  if (typeof element.tag === 'function') return toDom(element.tag({ ...element.props, children: element.children }))
+  if (typeof element.tag === 'function') {
+    const component = element.tag
+    let store = hookStore.get(component)
+    if (store === undefined) {
+      store = { values: [], next: 0 }
+      hookStore.set(component, store)
+    }
+    store.next = 0
+    const previous = renderContext
+    renderContext = { store, root: paintRoot }
+    try {
+      return toDom(component({ ...element.props, children: element.children }))
+    } finally {
+      renderContext = previous
+    }
+  }
   if (element.tag === 'Fragment') return null
   const node = document.createElement(element.tag)
   for (const [key, value] of Object.entries(element.props)) {
@@ -110,13 +157,18 @@ const reactDomClient = {
   createRoot(container) {
     const root = {
       container,
+      element: null,
       render(element) {
-        container.children = []
-        if (element === null) return
-        const node = toDom(Array.isArray(element) ? element[0] : element)
-        if (node) container.appendChild(node)
+        if (element === null) {
+          container.children = []
+          root.element = null
+          hookStore = new WeakMap()
+          return
+        }
+        root.element = Array.isArray(element) ? element[0] : element
+        paint(root)
       },
-      unmount() { container.children = [] },
+      unmount() { container.children = []; root.element = null; hookStore = new WeakMap() },
     }
     roots.push(root)
     return root
@@ -219,13 +271,18 @@ async function main() {
     && scanned[0].actions === tree.first.actionsRow
     && scanned[1].bubble === tree.second.bubble)
 
-  const actionEl = roots[0].container
-  check('「修改」按钮进的是官方操作行（复制按钮旁边）', actionEl.parentElement === tree.second.actionsRow,
-    `parent=${actionEl.parentElement && actionEl.parentElement.getAttribute('class')}`)
+  const buttonOf = (row) => row.actionsRow.querySelector('[data-edit-restart-action]')
+  const firstAction = buttonOf(tree.first)
+  const secondAction = buttonOf(tree.second)
+  check('每条用户消息各有一个「修改」按钮', firstAction !== null && secondAction !== null,
+    `${firstAction === null ? 'first=null' : ''} ${secondAction === null ? 'second=null' : ''}`)
+  check('「修改」按钮进的是各自官方操作行（复制按钮旁边）',
+    firstAction !== null && firstAction.parentElement === tree.first.actionsRow
+    && secondAction !== null && secondAction.parentElement === tree.second.actionsRow)
   const copyClass = tree.second.copyButton.getAttribute('class')
   check('「修改」按钮带上复制按钮的类名（并附兜底类）',
-    actionEl.className === `${copyClass} dsh-edit-restart-action`,
-    `${actionEl.className} vs ${copyClass}`)
+    secondAction.className === `${copyClass} dsh-edit-restart-action`,
+    `${secondAction.className} vs ${copyClass}`)
   check('落点带装饰 class', tree.second.column.classList.contains('dsh-edit-restart-column'))
   check('两条用户消息的气泡列都打上了 ready 标记',
     tree.content.querySelectorAll('[data-edit-restart-ready]').length === 2)
@@ -239,17 +296,19 @@ async function main() {
   rafQueue = []
   for (const fn of pending) fn()
   check('切换后触发了重新扫描', pending.length > 0)
-  check('按钮迁到新会话的最新消息操作行里', actionEl.parentElement === other.second.actionsRow)
+  const otherSecond = buttonOf(other.second)
+  check('新会话的每条消息也各有一个按钮', buttonOf(other.first) !== null && otherSecond !== null)
+  check('旧会话的按钮随会话切走被清理', buttonOf(tree.first) === null && buttonOf(tree.second) === null)
 
   console.log('[3] 点「修改」→ 定位 → 同会话遮蔽重发（Host RPC）')
   const fakeEvent = { stopPropagation() {}, preventDefault() {} }
-  check('「修改」按钮绑定了点击监听', typeof actionEl.fire === 'function' && actionEl.listeners.get('click')?.size > 0)
+  check('「修改」按钮绑定了点击监听', otherSecond !== null && otherSecond.listeners.get('click')?.size > 0)
   flushMutations()
-  actionEl.fire('click', fakeEvent)
+  otherSecond.fire('click', fakeEvent)
   for (let tick = 0; tick < 6; tick += 1) await Promise.resolve()
   for (let tick = 0; tick < 6; tick += 1) await Promise.resolve()
 
-  const layerRoot = roots[1].container
+  const layerRoot = roots[0].container
   const layer = layerRoot.children[0]
 check('编辑框在流内展开，占据气泡原来的列位置', layer !== undefined
     && layer.getAttribute('data-active') === 'true'
@@ -262,19 +321,20 @@ check('编辑框在流内展开，占据气泡原来的列位置', layer !== und
     /dsh-chat-content-width/.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'client.js'), 'utf8')))
   check('编辑期间原气泡被输入区替换（display:none）', other.second.bubble.style.display === 'none')
   check('「修改」按钮位置不动（仍在操作行，没被编辑器里的按钮骗走）',
-    actionEl.parentElement === other.second.actionsRow)
-  check('编辑器没有被误当成操作行', !actionEl.parentElement.hasAttribute('data-edit-restart-layer'))
+    otherSecond.parentElement === other.second.actionsRow)
+  check('编辑器没有被误当成操作行', !otherSecond.parentElement.hasAttribute('data-edit-restart-layer'))
   // 编辑期间再触发一次扫描：必须仍把按钮留在官方操作行（容器层也算"自己的节点"）
   flushMutations()
   const pendingScan = rafQueue
   rafQueue = []
   for (const fn of pendingScan) fn()
-  check('编辑期间重扫后按钮仍在操作行', actionEl.parentElement === other.second.actionsRow,
-    `parent=${actionEl.parentElement && (actionEl.parentElement.getAttribute('class') || actionEl.parentElement.tagName)}`)
+  const rescannedButton = buttonOf(other.second)
+  check('编辑期间重扫后按钮仍在操作行', rescannedButton !== null && rescannedButton.parentElement === other.second.actionsRow,
+    `parent=${rescannedButton && (rescannedButton.getAttribute('class') || rescannedButton.tagName)}`)
   const rescan = T.scanChat(other.content)
   check('重扫时操作行仍是官方 _actions 而不是编辑器',
     rescan.length === 2 && rescan[1].actions === other.second.actionsRow)
-  check('「修改」按钮仍在官方操作行里', actionEl.parentElement === other.second.actionsRow)
+  check('「修改」按钮仍在官方操作行里', buttonOf(other.second) !== null && buttonOf(other.second).parentElement === other.second.actionsRow)
   const textarea = layer && layer.querySelector('textarea')
   check('编辑框回填的是第 2 条人发消息的正文', textarea !== undefined && textarea.value === '教我 C++',
     JSON.stringify(textarea && textarea.value))
@@ -315,11 +375,11 @@ console.log('[4] 连续点击 / 晚到超时 不得覆盖已打开的编辑器')
   const cancelBtn = layer.querySelector('button.dsh-edit-restart-cancel')
   await cancelBtn.onClick()
   const fire = (times) => {
-    for (let i = 0; i < times; i += 1) actionEl.fire('click', fakeEvent)
+    for (let i = 0; i < times; i += 1) buttonOf(other.second)?.fire('click', fakeEvent)
   }
   fire(3)
   for (let tick = 0; tick < 8; tick += 1) await Promise.resolve()
-  const stillOpen = roots[1].container.children[0]
+  const stillOpen = roots[0].container.children[0]
   check('连点后编辑器仍然打开（没有被后来的错误覆盖）',
     stillOpen !== undefined && stillOpen.getAttribute('data-active') === 'true')
   check('连点不会重复发起解析（resend 仍为 0）', rpcCalls.resend.length === 0)
@@ -327,9 +387,9 @@ console.log('[4] 连续点击 / 晚到超时 不得覆盖已打开的编辑器')
   console.log('[5] 发送失败：编辑器留在原地，可直接重试')
   rpcCalls.resend.length = 0
   resendBehavior = { ok: false, error: 'boom' }
-  actionEl.fire('click', fakeEvent)
+  buttonOf(other.second)?.fire('click', fakeEvent)
   for (let tick = 0; tick < 8; tick += 1) await Promise.resolve()
-  const retryLayer = roots[1].container.children[0]
+  const retryLayer = roots[0].container.children[0]
   const retrySend = retryLayer && retryLayer.querySelector('button.dsh-edit-restart-send')
   check('失败场景：编辑器重新打开', retrySend !== undefined)
   if (retrySend !== undefined) await retrySend.onClick()
@@ -337,7 +397,7 @@ console.log('[4] 连续点击 / 晚到超时 不得覆盖已打开的编辑器')
   check('失败场景：不归档、不切会话（遮蔽已落地也无空壳会话）',
     calls.archived.length === 0 && calls.opened.length === 0,
     JSON.stringify({ archived: calls.archived, opened: calls.opened }))
-  const failedLayer = roots[1].container.children[0]
+  const failedLayer = roots[0].container.children[0]
   check('失败场景：编辑器仍然打开（可直接重试）',
     failedLayer !== undefined && failedLayer.getAttribute('data-active') === 'true')
   // 错误提示的可见性由 React 状态驱动（桩 setState 是空操作），桩 DOM 测不了；
@@ -346,12 +406,12 @@ console.log('[4] 连续点击 / 晚到超时 不得覆盖已打开的编辑器')
 
   console.log('[6] 普通回车仍然发送（不误伤）')
   rpcCalls.resend.length = 0
-  const closeBtn = roots[1].container.children[0]
+  const closeBtn = roots[0].container.children[0]
   const cancelAgain = closeBtn && closeBtn.querySelector('button.dsh-edit-restart-cancel')
   if (cancelAgain) await cancelAgain.onClick()
-  actionEl.fire('click', fakeEvent)
+  buttonOf(other.second)?.fire('click', fakeEvent)
   for (let tick = 0; tick < 8; tick += 1) await Promise.resolve()
-  const plainLayer = roots[1].container.children[0]
+  const plainLayer = roots[0].container.children[0]
   const plainBox = plainLayer && plainLayer.querySelector('textarea')
   check('普通回车场景：编辑器打开', plainBox !== undefined)
   if (plainBox !== undefined) {
@@ -365,6 +425,45 @@ console.log('[4] 连续点击 / 晚到超时 不得覆盖已打开的编辑器')
   check('普通回车发送（resend 一次）', rpcCalls.resend.length === 1, JSON.stringify(rpcCalls.resend))
   check('普通回车：不归档、不切会话', calls.archived.length === 0 && calls.opened.length === 0,
     JSON.stringify({ archived: calls.archived, opened: calls.opened }))
+
+  console.log('[7] 旧消息：每条都能改，发送前必须确认（后面全遮）')
+  rpcCalls.resend.length = 0
+  const firstBtn = buttonOf(other.first)
+  check('第一条消息也有「修改」按钮', firstBtn !== null)
+  if (firstBtn !== null) firstBtn.fire('click', fakeEvent)
+  for (let tick = 0; tick < 10; tick += 1) await Promise.resolve()
+  const oldLayer = roots[0].container.children[0]
+  const oldBox = oldLayer && oldLayer.querySelector('textarea')
+  check('编辑框回填的是第一条的正文', oldBox !== undefined && oldBox.value === '你好',
+    JSON.stringify(oldBox && oldBox.value))
+  check('旧消息编辑器显示破坏性警告', oldLayer !== undefined
+    && oldLayer.querySelector('.dsh-edit-restart-warn') !== null)
+  const firstSend = oldLayer && oldLayer.querySelector('button.dsh-edit-restart-send')
+  check('旧消息有发送按钮', firstSend !== undefined)
+  if (firstSend !== undefined) await firstSend.onClick()
+  check('第一次点发送只进入确认态，不发 RPC', rpcCalls.resend.length === 0,
+    JSON.stringify(rpcCalls.resend))
+  const confirmLayer = roots[0].container.children[0]
+  const confirmSend = confirmLayer && confirmLayer.querySelector('button.dsh-edit-restart-send')
+  const backBtn = confirmLayer && confirmLayer.querySelector('button.dsh-edit-restart-cancel')
+  check('确认态出现「确认重发」与「返回」',
+    confirmSend !== null && confirmSend.getAttribute('data-edit-restart-mode') === 'confirm'
+    && backBtn !== null && backBtn.getAttribute('data-edit-restart-mode') === 'back',
+    `${confirmSend && confirmSend.getAttribute('data-edit-restart-mode')} / ${backBtn && backBtn.getAttribute('data-edit-restart-mode')}`)
+  if (backBtn !== undefined) await backBtn.onClick()
+  const backLayer = roots[0].container.children[0]
+  const backSend = backLayer && backLayer.querySelector('button.dsh-edit-restart-send')
+  check('返回后回到普通发送态且仍未发 RPC',
+    backSend !== null && backSend.getAttribute('data-edit-restart-mode') === 'send' && rpcCalls.resend.length === 0,
+    JSON.stringify({ mode: backSend && backSend.getAttribute('data-edit-restart-mode'), calls: rpcCalls.resend.length }))
+  if (backSend !== undefined) await backSend.onClick()
+  const finalLayer = roots[0].container.children[0]
+  const finalSend = finalLayer && finalLayer.querySelector('button.dsh-edit-restart-send')
+  if (finalSend !== undefined) await finalSend.onClick()
+  check('确认后才发出旧消息的 resend', rpcCalls.resend.length === 1, JSON.stringify(rpcCalls.resend))
+  check('旧消息 resend 带的是它自己的 id',
+    rpcCalls.resend[0]?.messageId === 'flow-1' && rpcCalls.resend[0]?.sessionId === 'sess-2',
+    JSON.stringify(rpcCalls.resend[0]))
 
   if (typeof global.__cleanup === 'function') global.__cleanup()
   console.log('')

@@ -136,6 +136,14 @@ function humanMessageById(events, messageId) {
     .find((event) => isHumanMessage(event) && String(event.data?.id ?? '') === messageId)
 }
 
+/** 从目标之后还有几条人发消息（用于客户端发旧消息前的破坏性确认）。 */
+function laterHumansOf(events, target) {
+  const list = Array.isArray(events) ? events : []
+  const at = list.indexOf(target)
+  if (at < 0) return null
+  return list.slice(at + 1).filter(isHumanMessage).length
+}
+
 /** 目标必须仍在当前表面上（被压缩/遮蔽的消息不能再改）。 */
 function resolveSurfaceTarget(events, surfaceNodes, messageId) {
   if (typeof messageId !== 'string' || messageId === '') throw new Error('messageId is required')
@@ -156,12 +164,15 @@ async function resolveMessage(ctx, request) {
   if (messageId === '') throw new Error('messageId is required')
   const query = typeof ctx.get === 'function' ? ctx.get('sessionQuery') : undefined
   if (!query || typeof query.readSession !== 'function') throw new Error('sessionQuery is unavailable')
-  const snapshot = typeof query.readSurface === 'function'
-    ? await query.readSurface(sessionId)
-    : await query.readSession(sessionId)
-  const target = humanMessageById(snapshot?.events, messageId)
+  const onSurface = typeof query.readSurface === 'function'
+  const snapshot = onSurface ? await query.readSurface(sessionId) : await query.readSession(sessionId)
+  const events = Array.isArray(snapshot?.events) ? snapshot.events : []
+  const target = humanMessageById(events, messageId)
   if (!target) return { found: false }
-  return { found: true, initial: messageText(target), seq: target.seq }
+  // 从目标到表面末尾会被整段 replace：告诉客户端这条之后还有几条人发消息，用来做破坏性确认。
+  // readSession 在旧宿主上拿不到当前表面，返回 null 让客户端按「未知，必须确认」处理。
+  const laterHumans = onSurface ? laterHumansOf(events, target) : null
+  return { found: true, initial: messageText(target), seq: target.seq, laterHumans }
 }
 
 /** 在 Host 进程里找 live agent（限定当前 profile 的注册表）。 */
@@ -235,7 +246,7 @@ async function sendDraft(ctx, draft) {
   return shadowResend(ctx, { sessionId: draft.sessionId, messageId: draft.messageId, text: draft.text })
 }
 
-export { planShadow, pendingInboxIds, humanMessageById, resolveSurfaceTarget, shadowResend }
+export { planShadow, pendingInboxIds, humanMessageById, resolveSurfaceTarget, shadowResend, laterHumansOf }
 
 export function apply(ctx) {
   // 把当前 Host 进程的 ctx 暴露给同进程的诊断脚本（桌面端没有控制台，只能由进程内脚本代调 RPC）。
