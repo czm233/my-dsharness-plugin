@@ -231,6 +231,10 @@ window.__ModuleLoader__.load({
       `.${P}-action svg{width:calc(15px + var(--dsh-content-font-delta,0px));height:calc(15px + var(--dsh-content-font-delta,0px));display:block;}`,
       // 旧消息发送前的一次确认：这条之后的内容会一起被遮掉
       `.${P}-warn{font-size:12px;line-height:18px;color:var(--dsw-alias-state-warning-primary,#e0a33e);}`,
+      // 官方对「后面还跟着用户消息」的行把操作行藏到悬停才亮（opacity:0）：
+      // 「修改」就在操作行里，于是只有最新一条看得见、点得到。我们装饰过的行直接常亮，
+      // 时间 / 复制 / 修改对每条消息都一致可用。
+      `[${READY_ATTR}] div:has(> [${ACTION_ATTR}]){opacity:1 !important;transition:none;}`,
     ].join('\n')
 
     /** 失败提示卡：让"点不动"变成看得见的一句话（不写进 Chat，只借同一个装饰落点）。 */
@@ -684,13 +688,18 @@ window.__ModuleLoader__.load({
           button.setAttribute('aria-label', t('action'))
           button.title = t('action')
           button.appendChild(pencilSvg())
-          button.addEventListener('click', (event) => {
-            event.stopPropagation()
-            event.preventDefault()
+          /**
+           * 按下即认：官方悬停 / 重画时可能整行换节点，click 要求同一节点上按下并抬起，
+           * 按钮被换掉就会吞掉点击（表现是「点了没反应」）。pointerdown 一按下就到手。
+           */
+          const fire = (event) => {
+            event?.stopPropagation?.()
+            event?.preventDefault?.()
             let row = button.parentElement
             while (row && !hasClassLike(row, '_userRow')) row = row.parentElement
             if (row === null) return
-            const messageId = row.getAttribute(TARGET_ATTR)
+            // 行被 React 整个换过时属性会丢：按官方节点键再解析一次，别静默点空。
+            const messageId = row.getAttribute(TARGET_ATTR) ?? messageIdOf(row)
             diag('click', { row: describe(row), messageId })
             if (messageId === null) return
             openEditor(row, messageId).catch((error) => {
@@ -698,7 +707,12 @@ window.__ModuleLoader__.load({
               diag('open editor failed (visible)', String(error?.message ?? error))
               showError(row, String(error?.message ?? error))
             })
+          }
+          button.addEventListener('pointerdown', (event) => {
+            if (event.button !== undefined && event.button !== 0) return
+            fire(event)
           })
+          button.addEventListener('click', fire) // 键盘回车/空格只派发 click
           actionEls.set(item.row, button)
         }
         const wanted = item.copyClass ? `${item.copyClass} ${P}-action` : `${P}-action`
@@ -771,7 +785,7 @@ window.__ModuleLoader__.load({
 
       const observer = new MutationObserver(schedule)
       observer.observe(document.body, { childList: true, subtree: true })
-      diag('boot 0.22.2', `host=${describe(document.querySelector('[data-conversation-content]'))}`, `fetch=${typeof fetch}`)
+      diag('boot 0.22.3', `host=${describe(document.querySelector('[data-conversation-content]'))}`, `fetch=${typeof fetch}`)
       scan()
 
       return () => {
