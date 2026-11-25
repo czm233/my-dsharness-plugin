@@ -472,14 +472,13 @@ async function searchArchive(query) {
 }
 
 /**
- * Dailymotion 搜索暂时停用（2026-11-25）：公开接口按"命中几个词"计分，主题词和通用词同权，
- * 中文查询成列跑偏（实测整句 20/20 无关，真结果被挤到第 21 位）。搜索函数与链接解析都保留，
- * 恢复时把 searchDailymotion 放回下表、并在工具枚举里加回 'dailymotion' 即可。
+ * 搜索渠道暂时收窄到 B站 + YouTube（2026-11-25）。Dailymotion 因按"命中几个词"计分、中文查询成列
+ * 跑偏而停用；PeerTube 实测内容也不对（钢琴、葡萄酒）。两个搜索函数与链接解析都保留，恢复时把
+ * 对应条目放回下表、并在工具枚举里加回平台名即可。
  */
 const SEARCHERS = {
   bilibili: searchBilibili,
   youtube: searchYouTube,
-  peertube: searchPeerTube,
   archive: searchArchive,
 }
 const SEARCH_PLATFORMS = Object.keys(SEARCHERS)
@@ -745,9 +744,9 @@ function serve(ctx) {
 /* ---------------------------------------------------------------------- tool */
 
 const TOOL_DESCRIPTION = 'Search Chinese and global video sites anonymously and return video cards. '
-  + 'Platforms: bilibili (B站, best for Chinese tutorials), youtube (best for English talks and courses), '
-  + 'peertube (the federated, mostly self-hosted video network) and archive (Internet Archive: '
-  + 'lectures, conference recordings, older media), or all (every searcher, interleaved). Use it whenever the '
+  + 'Platforms: bilibili (B站, best for Chinese tutorials), youtube (best for English talks and courses) '
+  + 'and archive (Internet Archive: lectures, conference recordings, older media), or all (every searcher, '
+  + 'interleaved). Use it whenever the '
   + 'user asks for tutorials, courses, learning resources, ' + 'walkthroughs, or any question where a video explanation would help — especially alongside a web search. '
   + 'The host renders every result, plus any video link in your reply, as a cover-card row at the END of this '
   + 'turn: title, author, duration and a clickable link are already on screen. Therefore the reply text must NOT '
@@ -773,8 +772,8 @@ export function apply(ctx) {
         },
         platform: {
           type: 'string',
-          enum: ['all', 'bilibili', 'youtube', 'peertube', 'archive'],
-          description: 'Where to search; defaults to all (bilibili and youtube, interleaved).',
+          enum: ['all', 'bilibili', 'youtube', 'archive'],
+          description: 'Where to search; defaults to all (bilibili and youtube, interleaved, plus archive).',
         },
       },
       required: ['query'],

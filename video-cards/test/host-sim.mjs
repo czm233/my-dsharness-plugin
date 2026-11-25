@@ -19,7 +19,7 @@ apply(ctx)
 assert.ok(def, 'apply registered a tool')
 assert.equal(def.name, 'video_search')
 assert.equal(def.parameters.properties.query.type, 'string')
-assert.deepEqual(def.parameters.properties.platform.enum, ['all', 'bilibili', 'youtube', 'peertube', 'archive'])
+assert.deepEqual(def.parameters.properties.platform.enum, ['all', 'bilibili', 'youtube', 'archive'])
 assert.ok(!('limit' in def.parameters.properties), 'the tool has no display quota: the source decides')
 
 /* ---------- live anonymous search (Bilibili only) ---------- */
@@ -36,8 +36,8 @@ for (const item of value.items) {
   assert.match(item.pic, /^https:\/\/i\d\.hdslb\.com\//)
 }
 
-/* ---------- live anonymous search: peertube / archive (dailymotion 搜索停用) ---------- */
-for (const platform of ['peertube', 'archive']) {
+/* ---------- live anonymous search: archive (dailymotion / peertube 搜索停用) ---------- */
+for (const platform of ['archive']) {
   const hit = await def.execute({ query: 'rag tutorial', platform })
   assert.ok(hit.items.length > 0, `${platform} returned cards`)
   for (const item of hit.items) {
