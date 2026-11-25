@@ -41,11 +41,22 @@ EnhancedEventTarget，跨进程合成可信点击行不通。因此界面上只�
 ## 装机前门禁
 
 ```bash
-node edit-restart/test/shadow-boundary.mjs   # 遮蔽范围 / 排队消息丢弃的边界
+node edit-restart/test/shadow-boundary.mjs   # 遮蔽范围 / 消息 id 定位 / 排队消息丢弃的边界
+node edit-restart/test/resend-sim.mjs        # 遮蔽重发主流程（id 定位 + followup 开新轮）
 node edit-restart/test/layout-harness.cjs    # 真实 client.js 的识别、装饰与交互链路
 ```
 
+## 定位方式（0.22.1）
+
+「修改」按钮的目标取官方 Chat 节点包装层的 `data-chat-node-key`
+（`13:input-message<事件 data.id>`），**不按 DOM 序号数消息**：长会话的
+Chat 虚拟列表只会挂可见的几行，DOM 序号与事件顺序对不上；遮蔽重发之后事件序号也会漂移。
+按 id 定位后，改的就是眼前这条气泡；被遮掉的消息会被明确拒绝。
+
 ## 历史
+
+0.22.1 修复「改的明明是最新一条，却改到旧消息并把后面几轮全遮掉」：定位从 DOM 序号
+改成官方节点 id。
 
 0.21.x 及以前走「原生 fork 新分支 + 归档源会话」：每次修改都产生一个新会话（源会话
 归档进「全部对话」），切点计算（turn/start 前一事件、排队消息往后推）在 git 历史里。

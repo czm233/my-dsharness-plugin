@@ -9,7 +9,7 @@
  *
  * 用法：node edit-restart/test/shadow-boundary.mjs
  */
-import { planShadow, pendingInboxIds } from '../host.js'
+import { planShadow, pendingInboxIds, humanMessageById, resolveSurfaceTarget } from '../host.js'
 
 const failures = []
 const check = (label, condition, detail) => {
@@ -72,6 +72,48 @@ console.log('[6] 排队消息：next-turn 与 next-step 都收集，发送前丢
   check('空队列返回空数组', pendingInboxIds({ nextTurn: [], nextStep: [] }).length === 0)
   check('缺队列字段不崩溃', pendingInboxIds({}).length === 0)
   check('缺 inbox 不崩溃', pendingInboxIds(undefined).length === 0)
+}
+
+console.log('[7] 目标按消息 id 定位：表面 replace 之后序号漂移，id 不漂移')
+{
+  const human = (seq, id, text) => ({
+    type: 'user/message',
+    seq,
+    data: { id, source: { kind: 'user' }, content: [{ type: 'text', text }] },
+    surfaceOp: 'append',
+  })
+  // 真实事故现场（2026-11-25）：用户在很长的会话里改了最后一条，DOM 只挂了 6 行，
+  // 老逻辑拿 DOM 序号 5 去数事件，改到的是第 6 条旧消息并把后面 6 轮全遮了。
+  const events = [
+    human(8, 'a', '第一条'),
+    human(80, 'b', '第二条'),
+    human(185, 'c', '第三条'),
+    human(222, 'd', '第四条'),
+    human(291, 'e', '第五条'),
+    human(357, 'f', '流程图太细'),
+    human(367, 'g', 'Skill 怎么写'),
+    human(474, 'h', '按这个写 skill'),
+    human(691, 'i', '少儿编程机构'),
+    human(722, 'j', 'SPI 缺信息'),
+    human(752, 'k', '画一下流程图'),
+    human(762, 'l', '改成等 SPI 返回'),
+    human(772, 'm', '改成等 SPI 返回（改）'),
+  ]
+  // 772 是上一次（错的）遮蔽重发写进去的新消息，遮蔽从 357 开始。
+  const surfaceAfter = [8, 80, 185, 222, 291, 771, 772]
+  const target = resolveSurfaceTarget(events, surfaceAfter, 'm')
+  check('能按 id 找到新消息', target.seq === 772, String(target.seq))
+  check('按 id 找不受事件顺序影响', humanMessageById(events, 'l').seq === 762, String(humanMessageById(events, 'l')?.seq))
+  check('同样的正文也能唯一定位（内容重复不影响）', humanMessageById(events, 'm').seq === 772)
+  let shadowed = null
+  try { resolveSurfaceTarget(events, surfaceAfter, 'l') } catch (error) { shadowed = error }
+  check('被遮掉的消息拒绝编辑', shadowed !== null && /已不在当前上下文/.test(shadowed.message), String(shadowed))
+  let missing = null
+  try { resolveSurfaceTarget(events, surfaceAfter, 'zzz') } catch (error) { missing = error }
+  check('不存在的 id 拒绝', missing !== null && /找不到这条消息/.test(missing.message), String(missing))
+  check('空 id 拒绝', (() => { try { resolveSurfaceTarget(events, surfaceAfter, '') } catch { return true } return false })())
+  const lastPlan = planShadow(surfaceAfter, target.seq)
+  check('只遮新消息自己（不会误伤历史）', JSON.stringify(lastPlan.shadowedSeqs) === '[772]', JSON.stringify(lastPlan))
 }
 
 console.log('')

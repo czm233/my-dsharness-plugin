@@ -15,8 +15,10 @@
  *      新消息——不 fork、不归档、不切会话，侧栏永远只有一条；被遮内容留在日志里可审计；
  *   4. 改完的会话原地继续跑，界面上旧消息消失、新消息出现。
  *
- * 定位方式：消息 index = 它在当前会话里的第几条用户消息（官方气泡列 *_userRow），
- * 会话记录里按同样规则数 append 的人发 user/message；对不上就明确报错，不会误改别的消息。
+ * 定位方式：消息 id 取自官方 Chat 节点包装层的 data-chat-node-key
+ * （`13:input-message<id>`，id 就是 user/message 事件的 data.id）。DOM 序号只代表
+ * 「当前挂载了第几条」，会话一长就会被虚拟列表裁掉；表面被 replace 之后事件顺序也会漂移，
+ * 所以定位只用 id，不用序号。
  */
 
 window.__ModuleLoader__.load({
@@ -35,7 +37,10 @@ window.__ModuleLoader__.load({
     const LAYER_HOST_ATTR = 'data-edit-restart-layer-host'
     const ACTION_ATTR = 'data-edit-restart-action'
     const READY_ATTR = 'data-edit-restart-ready'
-    const INDEX_ATTR = 'data-edit-restart-index'
+    const TARGET_ATTR = 'data-edit-restart-message'
+    const CHAT_NODE_KEY_ATTR = 'data-chat-node-key'
+    // 官方 conversationContextKey(kind, id) = `${kind.length}:${kind}${id}`；人发消息 kind = input-message
+    const INPUT_NODE_KEY = /^\d+:input-message(.+)$/
     const COLUMN_CLASS = `${P}-column`
 
     const zh = {
@@ -154,28 +159,28 @@ window.__ModuleLoader__.load({
       return undefined
     }
 
-    /** 第 index 条人发消息（只数 append 的人发消息，与 Chat 渲染的口径一致）。 */
-    function humanMessage(entries, index) {
-      let seen = 0
+    /**
+     * 这条气泡列对应的官方消息 id。id 来自 Chat 节点包装层的 data-chat-node-key，
+     * 不依赖「DOM 里当前挂了第几条」——长会话的虚拟列表只挂可见的几行。
+     * 乐观回显等没有官方节点键的气泡返回 null，调用方不得给它挂修改按钮。
+     */
+    function messageIdOf(row) {
+      if (!row || typeof row.closest !== 'function') return null
+      const wrapper = row.closest(`[${CHAT_NODE_KEY_ATTR}]`)
+      const key = wrapper === null ? null : wrapper.getAttribute(CHAT_NODE_KEY_ATTR)
+      const match = typeof key === 'string' ? INPUT_NODE_KEY.exec(key) : null
+      return match ? match[1] : null
+    }
+
+    /** 记录里按消息 id 找人发消息（与挂载顺序、事件先后序号都无关）。 */
+    function humanMessageById(entries, messageId) {
+      if (typeof messageId !== 'string' || messageId === '') return undefined
       for (const entry of entries) {
         const event = eventOf(entry)
         if (!isHumanMessage(event)) continue
-        if (seen === index) return event
-        seen += 1
+        if (String(event.data?.id ?? '') === messageId) return event
       }
       return undefined
-    }
-
-    /** 这条消息所属轮次的 turn/start seq（它开出来的那一轮）。 */
-    function turnStartFor(entries, messageSeq) {
-      let answer
-      for (const entry of entries) {
-        const event = eventOf(entry)
-        if (!event) continue
-        if (event.seq > messageSeq) break
-        if (event.type === 'turn/start') answer = event.seq
-      }
-      return answer
     }
 
     const PENCIL = 'M9.9 2.6a1.3 1.3 0 0 1 1.85 0l1.65 1.65a1.3 1.3 0 0 1 0 1.85L6.1 13.4l-3.35.7.7-3.35L9.9 2.6Z'
@@ -379,7 +384,7 @@ window.__ModuleLoader__.load({
 
       let host = null // 当前内容区
       let sessionId = null // 当前会话
-      let current = null // 打开中的编辑框：{ slot, index }
+      let current = null // 打开中的编辑框：{ slot, messageId }
       let frame = 0
       let actionReady = false
 
@@ -475,35 +480,31 @@ window.__ModuleLoader__.load({
         if (current !== null && current.error !== true) return // 已有编辑器开着，别拿错误卡盖掉它
         const hit = hits.get(slot)
         const bubble = hit ? hit.bubble : null
-        current = { slot, index: Number(slot.getAttribute(INDEX_ATTR)), error: true, bubble }
+        current = { slot, messageId: slot.getAttribute(TARGET_ATTR), error: true, bubble }
         if (layerEl.parentElement !== slot) slot.appendChild(layerEl)
         layerEl.style.position = 'static'
         layerEl.style.width = '100%'
         layerRoot.render(h(ErrorCard, { t, message, onClose: () => closeEditor() }))
       }
 
-      /** 先问 Host 要这条消息（Host 只读日志，不依赖 client 的会话绑定）。 */
-      async function resolveViaHost(id, index) {
+      /** 先问 Host 要这条消息（Host 从当前表面按 id 解析，不依赖 client 的会话绑定）。 */
+      async function resolveViaHost(id, messageId) {
         const response = await fetch('/api/edit-restart/rpc', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ action: 'resolve', sessionId: id, messageIndex: index }),
+          body: JSON.stringify({ action: 'resolve', sessionId: id, messageId }),
         })
         const payload = await response.json().catch(() => null)
         if (!payload || payload.ok !== true) throw new Error(String(payload?.error ?? `HTTP ${response.status}`))
         if (payload.found !== true) throw new Error(t('stale'))
-        if (!Number.isSafeInteger(payload.turnStartSeq)) throw new Error(t('stale'))
-        return {
-          initial: String(payload.initial ?? ''),
-          turnStartSeq: payload.turnStartSeq,
-        }
+        return { initial: String(payload.initial ?? '') }
       }
 
-      /** 记录里第 index 条人发消息的正文；会话在跑直接拒绝。 */
-      async function resolveTarget(id, index) {
+      /** 按消息 id 取正文；会话在跑直接拒绝。 */
+      async function resolveTarget(id, messageId) {
         try {
-          const viaHost = await resolveViaHost(id, index)
-          diag('resolve via host ok', { turnStartSeq: viaHost.turnStartSeq })
+          const viaHost = await resolveViaHost(id, messageId)
+          diag('resolve via host ok', { messageId })
           return viaHost
         } catch (hostFailure) {
           diag('resolve via host failed, falling back', String(hostFailure?.message ?? hostFailure))
@@ -512,7 +513,7 @@ window.__ModuleLoader__.load({
           const snapshot = typeof session.getSnapshot === 'function' ? session.getSnapshot() : null
           if (snapshot && snapshot.running === true) throw new Error(t('busy'))
           let entries = entriesOf(session)
-          let event = humanMessage(entries, index)
+          let event = humanMessageById(entries, messageId)
           if (!isHumanMessage(event) && typeof session.loadThrough === 'function') {
             // 窗口没覆盖到这条消息：按已有起始 seq 往前翻页，最多 40 页。
             for (let page = 0; page < 40 && !isHumanMessage(event); page += 1) {
@@ -524,13 +525,11 @@ window.__ModuleLoader__.load({
                 break
               }
               entries = entriesOf(session)
-              event = humanMessage(entries, index)
+              event = humanMessageById(entries, messageId)
             }
           }
           if (!isHumanMessage(event)) throw new Error(t('stale'))
-          const turnStartSeq = turnStartFor(entries, event.seq)
-          if (!Number.isSafeInteger(turnStartSeq)) throw new Error(t('stale'))
-          return { initial: editableText(event.data.content), turnStartSeq }
+          return { initial: editableText(event.data.content) }
         })
       }
 
@@ -539,22 +538,22 @@ window.__ModuleLoader__.load({
        * Host 追加遮蔽标记盖住被改消息及其后内容，再追加修改后的新消息——
        * 不 fork、不归档、不切会话；成功后界面原地刷新（旧消息消失、新消息出现）。
        */
-      async function resend(id, index, text) {
+      async function resend(id, messageId, text) {
         if (resending.has(id)) throw new Error(t('busy'))
         resending.add(id)
         try {
           const response = await fetch('/api/edit-restart/rpc', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ action: 'resend', sessionId: id, messageIndex: index, text }),
+            body: JSON.stringify({ action: 'resend', sessionId: id, messageId, text }),
           })
           const payload = await response.json().catch(() => null)
           if (!payload || payload.ok !== true || payload.sent !== true) {
             const message = String(payload?.error ?? `HTTP ${response.status}`)
-            diag('resend not ok', { id, index, message })
+            diag('resend not ok', { id, messageId, message })
             throw new Error(t('sendFailed').replace('{message}', message))
           }
-          diag('resend ok', { id, index, shadowedCount: payload.shadowedCount, droppedInbox: payload.droppedInbox })
+          diag('resend ok', { id, messageId, shadowedCount: payload.shadowedCount, droppedInbox: payload.droppedInbox })
           return id
         } finally {
           resending.delete(id)
@@ -568,7 +567,7 @@ window.__ModuleLoader__.load({
       let attemptSeq = 0
       let pendingSlot = null
 
-      async function openEditor(slot, index) {
+      async function openEditor(slot, messageId) {
         if (sessionId === null || slot === null) return
         if (current !== null && current.slot === slot) return
         if (pendingSlot === slot) return // 同一位置已有请求在飞，不重复发起
@@ -581,7 +580,7 @@ window.__ModuleLoader__.load({
         let target
         try {
           target = await Promise.race([
-            resolveTarget(id, index),
+            resolveTarget(id, messageId),
             new Promise((_resolve, reject) => {
               timer = setTimeout(() => reject(new Error(t('timeout'))), 20000)
             }),
@@ -597,12 +596,12 @@ window.__ModuleLoader__.load({
         }
         // 解析期间用户又点了别处：放弃这次结果，避免覆盖新状态。
         if (attempt !== attemptSeq) return
-        diag('resolveTarget ok', { turnStartSeq: target.turnStartSeq })
+        diag('resolveTarget ok', { messageId })
         closeEditor()
         // 关键：从实时 DOM 里重新找气泡本体（React 可能已经换过节点，缓存的 hits 会指向已卸载的旧节点）
         const liveBubble = Array.from(slot.children).find((child) => hasClassLike(child, '_userStack')
           && child.querySelector('button') === null) ?? null
-        current = { slot, index, bubble: liveBubble, bubbleDisplay: liveBubble ? liveBubble.style.display : '' }
+        current = { slot, messageId, bubble: liveBubble, bubbleDisplay: liveBubble ? liveBubble.style.display : '' }
         if (liveBubble) {
           // 宽度交给 CSS（与气泡同一套公式），所以行内其它元素只受"同一行右对齐"影响，不会横向乱跑。
           liveBubble.style.display = 'none'
@@ -620,7 +619,7 @@ window.__ModuleLoader__.load({
           t,
           initial: target.initial,
           onClose: () => closeEditor(),
-          onSubmit: (text) => resend(id, index, text),
+          onSubmit: (text) => resend(id, messageId, text),
         }))
         const chain = []
         let cursor = actionEl
@@ -637,7 +636,13 @@ window.__ModuleLoader__.load({
         const contentHost = document.querySelector('[data-conversation-content]')
         const next = contentHost === null ? null : sessionIdOfHost(contentHost)
         const items = contentHost === null ? [] : scanChat(contentHost)
-        if (contentHost === null || next === null || items.length === 0) {
+        // 只有能拿到官方消息 id 的气泡才可编辑：乐观回显没有节点键，按序号猜会改错消息。
+        const editable = []
+        for (const item of items) {
+          const messageId = messageIdOf(item.row)
+          if (messageId !== null) editable.push({ item, messageId })
+        }
+        if (contentHost === null || next === null || editable.length === 0) {
           if (current !== null) closeEditor()
           actionEl.remove()
           hits.clear()
@@ -645,26 +650,26 @@ window.__ModuleLoader__.load({
         }
         contentHost.setAttribute(HOST_ATTR, '')
         host = contentHost
-        const latest = items[items.length - 1]
+        const latest = editable[editable.length - 1].item
         hits.clear()
-        items.forEach((item, index) => {
+        for (const { item, messageId } of editable) {
           hits.set(item.row, item)
           if (!item.row.hasAttribute(READY_ATTR)) {
             item.row.setAttribute(READY_ATTR, '')
             item.row.classList.add(COLUMN_CLASS)
           }
-          item.row.setAttribute(INDEX_ATTR, String(index))
+          item.row.setAttribute(TARGET_ATTR, messageId)
           // 让「修改」按钮在复制按钮旁边：同属官方操作行，复制按钮的类名也照抄一份。
           if (item !== latest) {
             const stale = item.actions.querySelector(`button[${ACTION_ATTR}]`)
             if (stale) stale.remove()
           }
-        })
+        }
         if (sessionId !== next) {
           if (current !== null) closeEditor()
           sessionId = next
         }
-        report(`scan session=${next} users=${items.length} actionRow=${describe(latest.actions)}`)
+        report(`scan session=${next} users=${items.length} editable=${editable.length} actionRow=${describe(latest.actions)}`)
         // 按钮只保留一个，挂进最新一条消息的官方操作行
         if (actionEl.parentElement !== latest.actions) latest.actions.appendChild(actionEl)
         // 与复制按钮同一套类名（哈希前缀随版本变，所以直接照抄它的 class）
@@ -679,8 +684,10 @@ window.__ModuleLoader__.load({
             let row = actionEl.parentElement
             while (row && !hasClassLike(row, '_userRow')) row = row.parentElement
             if (row === null) return
-            diag('click', { row: describe(row), index: row.getAttribute(INDEX_ATTR) })
-            openEditor(row, Number(row.getAttribute(INDEX_ATTR))).catch((error) => {
+            const messageId = row.getAttribute(TARGET_ATTR)
+            diag('click', { row: describe(row), messageId })
+            if (messageId === null) return
+            openEditor(row, messageId).catch((error) => {
               console.warn(LOG, 'open editor failed', error)
               diag('open editor failed (visible)', String(error?.message ?? error))
               showError(row, String(error?.message ?? error))
@@ -707,7 +714,7 @@ window.__ModuleLoader__.load({
 
       const observer = new MutationObserver(schedule)
       observer.observe(document.body, { childList: true, subtree: true })
-      diag('boot 0.22.0', `host=${describe(document.querySelector('[data-conversation-content]'))}`, `fetch=${typeof fetch}`)
+      diag('boot 0.22.1', `host=${describe(document.querySelector('[data-conversation-content]'))}`, `fetch=${typeof fetch}`)
       scan()
 
       return () => {

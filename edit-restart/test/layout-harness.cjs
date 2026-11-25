@@ -138,7 +138,7 @@ if (anchor < 0) {
   console.error('ANCHOR NOT FOUND: 模块级 "    return {" 不在了，client.js 结构变了，先更新本 harness 的注入锚点')
   process.exit(1)
 }
-lines.splice(anchor, 0, '    window.__test = { scanChat, userMessageIn, turnStartFor, humanMessage, isHumanMessage, editableText }')
+lines.splice(anchor, 0, '    window.__test = { scanChat, userMessageIn, messageIdOf, humanMessageById, isHumanMessage, editableText }')
 const tmp = path.join(os.tmpdir(), 'edit-restart-harness.cjs')
 fs.writeFileSync(tmp, lines.join('\n'))
 require(tmp)
@@ -150,12 +150,12 @@ const T = global.window.__test
 const calls = { opened: [], archived: [] }
 const events = [
   { type: 'turn/start', seq: 4, data: { turn: 1 } },
-  { type: 'user/message', seq: 8, surfaceOp: 'append', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '你好' }] } },
+  { type: 'user/message', seq: 8, surfaceOp: 'append', data: { id: 'flow-1', source: { kind: 'user' }, content: [{ type: 'text', text: '你好' }] } },
   { type: 'user/message', seq: 9, surfaceOp: 'append', data: { source: { kind: 'context' }, content: [{ type: 'text', text: '注入上下文' }] } },
   { type: 'assistant/message', seq: 10, data: { turn: 1, step: 1, message: { role: 'assistant', content: [] } } },
   { type: 'turn/end', seq: 11, data: { turn: 1, reason: { kind: 'completed' } } },
   { type: 'turn/start', seq: 14, data: { turn: 2 } },
-  { type: 'user/message', seq: 15, surfaceOp: 'append', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '教我 C++' }] } },
+  { type: 'user/message', seq: 15, surfaceOp: 'append', data: { id: 'flow-2', source: { kind: 'user' }, content: [{ type: 'text', text: '教我 C++' }] } },
   { type: 'assistant/message', seq: 16, data: { turn: 2, step: 1, message: { role: 'assistant', content: [] } } },
 ]
 const fakeSession = {
@@ -299,11 +299,12 @@ check('编辑框在流内展开，占据气泡原来的列位置', layer !== und
   check('刚上屏完的回车也不发送（同一下上屏）', rpcCalls.resend.length === 0)
   await send.onClick()
   check('只发一次 resend RPC', rpcCalls.resend.length === 1, JSON.stringify(rpcCalls.resend))
-  check('resend 带会话 id、消息序号与修改后文本',
-    rpcCalls.resend[0]?.sessionId === 'sess-2' && rpcCalls.resend[0]?.messageIndex === 1
+  check('resend 带会话 id、消息 id 与修改后文本',
+    rpcCalls.resend[0]?.sessionId === 'sess-2' && rpcCalls.resend[0]?.messageId === 'flow-2'
     && rpcCalls.resend[0]?.text === '教我 C++', JSON.stringify(rpcCalls.resend[0]))
-  check('切点函数仍可用（turnStartFor=14）',
-    T.turnStartFor(fakeSession.events.getSnapshot().entries, 15) === 14)
+  check('消息 id 从官方节点键解析，且记录里按 id 找到同一条消息',
+    T.messageIdOf(other.second.row) === 'flow-2'
+    && T.humanMessageById(fakeSession.events.getSnapshot().entries, 'flow-2')?.seq === 15)
   check('不 fork（会话服务没有 fork，调了就抛错）', typeof sessions.fork !== 'function')
   check('不切会话', calls.opened.length === 0, JSON.stringify(calls.opened))
   check('不归档（侧栏永远只有一条会话）', calls.archived.length === 0, JSON.stringify(calls.archived))

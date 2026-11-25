@@ -140,6 +140,9 @@ function makeUserRow(flowKey, parent) {
   const row = new Node('div')
   row.setAttribute('data-chat-flow-key', flowKey)
   row.setAttribute('data-chat-flow-kind', 'user')
+  // 官方 Chat 节点包装层：conversationContextKey('input-message', <事件 data.id>)。
+  // client 只认这里拿到的消息 id，不按 DOM 序号定位。
+  row.setAttribute('data-chat-node-key', `13:input-message${flowKey}`)
   // 气泡列：官方 _userRow（竖排 flex、右对齐）
   const column = new Node('div')
   column.setAttribute('class', 'AbCdEf_userRow')

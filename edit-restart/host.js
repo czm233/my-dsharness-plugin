@@ -4,9 +4,9 @@
  *   POST /api/edit-restart/rpc   { action, ... }
  *     { action: 'log', lines }                  → 追加诊断到 ~/.dsh/storages/edit-restart/client.log
  *     { action: 'clear' }                       → 清空诊断日志
- *     { action: 'resolve', sessionId, messageIndex }
- *                                               → 按第 index 条人发消息解析正文（编辑框回填用）
- *     { action: 'resend', sessionId, messageIndex, text }
+ *     { action: 'resolve', sessionId, messageId }
+ *                                               → 按消息 id 从当前表面解析正文（编辑框回填用）
+ *     { action: 'resend', sessionId, messageId, text }
  *                                               → 同会话遮蔽重发：追加遮蔽标记盖住被改消息及其后内容，
  *                                                 再追加修改后的新消息（不 fork、不归档、不切会话）
  *     { action: 'saveDraft', ... }              → 保存一份待发送草稿（客户端无法可靠使用 prompt 时由 AI 代为发出）
@@ -117,34 +117,51 @@ function pendingInboxIds(inbox) {
   return dropped
 }
 
-/** 从表面规划出遮蔽范围并按「第 index 条人类消息」解析正文。 */
-async function resolveMessage(ctx, request) {
-  const sessionId = String(request.sessionId ?? '')
-  const index = Number(request.messageIndex)
-  if (sessionId === '') throw new Error('sessionId is required')
-  if (!Number.isSafeInteger(index) || index < 0) throw new Error('messageIndex must be a non-negative integer')
-  const query = typeof ctx.get === 'function' ? ctx.get('sessionQuery') : undefined
-  if (!query || typeof query.readSession !== 'function') throw new Error('sessionQuery is unavailable')
-  const snapshot = await query.readSession(sessionId)
-  const events = snapshot?.events ?? []
-  let seen = 0
-  let target = null
-  let turnStartSeq = null
-  for (const event of events) {
-    if (event?.type === 'turn/start') turnStartSeq = event.seq
-    if (!isHumanMessage(event)) continue
-    if (seen === index) {
-      target = event
-      break
-    }
-    seen += 1
-  }
-  if (target === null) return { found: false, humans: seen }
-  const text = (Array.isArray(target.data.content) ? target.data.content : [])
+/** 人发消息正文（附件用占位符表达，编辑器不复制二进制）。 */
+function messageText(event) {
+  return (Array.isArray(event?.data?.content) ? event.data.content : [])
     .map((block) => (block?.type === 'text' ? block.text : block?.type === 'image' ? '[图片]' : block?.type === 'file' ? `[文件 ${block.file?.name ?? ''}]` : ''))
     .filter((part) => part !== '')
     .join('\n\n')
-  return { found: true, initial: text, turnStartSeq, seq: target.seq, humans: seen + 1 }
+}
+
+/**
+ * 按消息 id 在给定事件里找人发消息。id 来自官方 Chat 节点键
+ * （`13:input-message<id>`，见 client 的 messageIdOf），与 DOM 序号和事件顺序都无关：
+ * 表面被 replace 过之后，事件的先后序号会漂移，id 不会。
+ */
+function humanMessageById(events, messageId) {
+  if (typeof messageId !== 'string' || messageId === '') return undefined
+  return (Array.isArray(events) ? events : [])
+    .find((event) => isHumanMessage(event) && String(event.data?.id ?? '') === messageId)
+}
+
+/** 目标必须仍在当前表面上（被压缩/遮蔽的消息不能再改）。 */
+function resolveSurfaceTarget(events, surfaceNodes, messageId) {
+  if (typeof messageId !== 'string' || messageId === '') throw new Error('messageId is required')
+  const target = humanMessageById(events, messageId)
+  if (!target) throw new Error('找不到这条消息，可能已不在当前记录里')
+  const surface = new Set(Array.isArray(surfaceNodes) ? surfaceNodes : [])
+  if (!surface.has(target.seq)) {
+    throw new Error(`目标消息（seq ${target.seq}）已不在当前上下文里，可能已被压缩遮蔽`)
+  }
+  return target
+}
+
+/** 从当前表面按消息 id 解析正文（Host 只读日志，不依赖 client 的会话绑定）。 */
+async function resolveMessage(ctx, request) {
+  const sessionId = String(request.sessionId ?? '')
+  const messageId = String(request.messageId ?? '')
+  if (sessionId === '') throw new Error('sessionId is required')
+  if (messageId === '') throw new Error('messageId is required')
+  const query = typeof ctx.get === 'function' ? ctx.get('sessionQuery') : undefined
+  if (!query || typeof query.readSession !== 'function') throw new Error('sessionQuery is unavailable')
+  const snapshot = typeof query.readSurface === 'function'
+    ? await query.readSurface(sessionId)
+    : await query.readSession(sessionId)
+  const target = humanMessageById(snapshot?.events, messageId)
+  if (!target) return { found: false }
+  return { found: true, initial: messageText(target), seq: target.seq }
 }
 
 /** 在 Host 进程里找 live agent（限定当前 profile 的注册表）。 */
@@ -154,40 +171,31 @@ function liveAgent(ctx, sessionId) {
   return agents.get(sessionId) ?? null
 }
 
-/** 从 live session 的记录里找第 index 条人发消息。 */
-function humanMessageAt(session, index) {
-  const events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : []
-  let seen = 0
-  for (const event of events) {
-    if (!isHumanMessage(event)) continue
-    if (seen === index) return event
-    seen += 1
-  }
-  return undefined
-}
-
 /**
  * 同会话遮蔽重发（核心）：不 fork、不归档、不切会话。
  *   1. 会话必须空闲（运行中拒绝——遮蔽会中断运行中的轮，宁可让用户等它跑完）；
- *   2. 按表面规划遮蔽范围（目标消息 → 最后一个表面节点）；
+ *   2. 按「该消息是不是还在当前表面上」定位目标，再规划遮蔽范围（目标 → 最后一个表面节点）；
  *   3. 丢弃排队未消费的消息（它们属于被作废的「之后」）；
- *   4. append 遮蔽标记（盖住目标及其后）→ append 修改后的新消息（触发新轮）。
+ *   4. append 遮蔽标记（盖住目标及其后）→ agent.followup(修改后的消息)（唤醒 driver，由宿主开新轮）。
  * 标记不可撤销（append-only）：失败时遮蔽已落地，只能在当前状态上重试——
  * 这是与 fork 方案的本质取舍，换来的是侧栏永远只有一条会话。
  */
 async function shadowResend(ctx, request) {
   const sessionId = String(request.sessionId ?? '')
-  const index = Number(request.messageIndex)
+  const messageId = String(request.messageId ?? '')
   const text = String(request.text ?? '').trim()
   if (sessionId === '') throw new Error('sessionId is required')
-  if (!Number.isSafeInteger(index) || index < 0) throw new Error('messageIndex must be a non-negative integer')
+  if (messageId === '') throw new Error('messageId is required')
   if (text === '') throw new Error('内容不能为空')
   const agent = liveAgent(ctx, sessionId)
   if (!agent || !agent.session) throw new Error(`会话 ${sessionId} 不在本进程里（请打开这个会话再修改）`)
   if (agent.status !== undefined && agent.status !== 'idle') throw new Error('会话正在运行，结束后再修改')
   const session = agent.session
-  const target = humanMessageAt(session, index)
-  if (!target) throw new Error('找不到这条消息，可能已不在当前记录里')
+  const target = resolveSurfaceTarget(
+    typeof session.snapshotEvents === 'function' ? session.snapshotEvents() : [],
+    session.surface?.nodes,
+    messageId,
+  )
   const plan = planShadow(session.surface?.nodes, target.seq)
   const dropped = pendingInboxIds(agent.inbox)
   for (const item of dropped) {
@@ -206,24 +214,28 @@ async function shadowResend(ctx, request) {
     surfaceOp: { op: 'replace', startSeq: plan.startSeq, endSeq: plan.endSeq },
     sourceEventSeqs: [...plan.shadowedSeqs],
   })
-  // 修改后的新消息（user 源：触发新轮，界面上是真正的用户气泡）
-  session.append('user/message', {
+  // 修改后的新消息走 agent.followup：它把消息排进 next-turn 并唤醒 driver，
+  // 由宿主在自己的回合里 append 成正常的 append 用户消息并触发新轮。
+  // （直接 session.append 只会留下一条没人接的消息——宿主不会因为日志多了条用户消息就自动开轮。）
+  const message = {
     id: randomUUID(),
     role: 'user',
     content: [{ type: 'text', text }],
     source: { kind: 'user' },
-  }, { surfaceOp: 'append' })
-  await appendLog([`resend session=${sessionId} index=${index} shadowed=${plan.shadowedSeqs.length}`
+  }
+  if (typeof agent.followup !== 'function') throw new Error('当前宿主没有 agent.followup，无法发出修改后的消息')
+  agent.followup(message)
+  await appendLog([`resend session=${sessionId} message=${messageId} shadowed=${plan.shadowedSeqs.length}`
     + ` range=${plan.startSeq}..${plan.endSeq} droppedInbox=${dropped.length}`])
   return { sent: true, shadowedCount: plan.shadowedSeqs.length, droppedInbox: dropped.length }
 }
 
 /** 草稿发送：与 resend 同一条遮蔽路径。 */
 async function sendDraft(ctx, draft) {
-  return shadowResend(ctx, { sessionId: draft.sessionId, messageIndex: draft.messageIndex, text: draft.text })
+  return shadowResend(ctx, { sessionId: draft.sessionId, messageId: draft.messageId, text: draft.text })
 }
 
-export { planShadow, pendingInboxIds }
+export { planShadow, pendingInboxIds, humanMessageById, resolveSurfaceTarget, shadowResend }
 
 export function apply(ctx) {
   // 把当前 Host 进程的 ctx 暴露给同进程的诊断脚本（桌面端没有控制台，只能由进程内脚本代调 RPC）。
@@ -264,19 +276,19 @@ export function apply(ctx) {
             const draft = {
               id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
               sessionId: String(body.sessionId ?? ''),
-              messageIndex: Number(body.messageIndex),
+              messageId: String(body.messageId ?? ''),
               text: String(body.text ?? ''),
               initial: String(body.initial ?? ''),
               createdAt: Date.now(),
             }
             drafts.push(draft)
             await writeDrafts(drafts)
-            await appendLog([`saveDraft ${draft.id} session=${draft.sessionId} index=${draft.messageIndex}`])
+            await appendLog([`saveDraft ${draft.id} session=${draft.sessionId} message=${draft.messageId}`])
             return Response.json({ ok: true, draft })
           }
           if (action === 'resolve') {
             const resolved = await resolveMessage(ctx, body)
-            await appendLog([`resolve ${body.sessionId}#${body.messageIndex} -> ${JSON.stringify(resolved).slice(0, 160)}`])
+            await appendLog([`resolve ${body.sessionId}#${body.messageId} -> ${JSON.stringify(resolved).slice(0, 160)}`])
             return Response.json({ ok: true, ...resolved })
           }
           if (action === 'drafts') {
