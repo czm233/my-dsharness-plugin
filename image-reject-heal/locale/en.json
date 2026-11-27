@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Image reject recovery",
-    "description": "Patch, not a feature: when a gateway rejects an image the harness has no recovery path — the turn fails and every later request keeps being rejected for that same image. This masks the affected segment, leaves one hint and retries once. Uninstall it once the harness handles this itself."
+    "title": "Patch · Image reject recovery",
+    "description": "When a gateway rejects an image the harness has no recovery path — the turn fails and every later request keeps being rejected for that same image. This masks the affected segment, leaves one hint and retries once. Uninstall it once the harness handles this itself."
   }
 }
