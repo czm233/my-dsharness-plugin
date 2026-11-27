@@ -1,6 +1,6 @@
 {
   "name": "@local/image-reject-heal",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "图片被拒自愈：模型请求因图片被网关拒绝（400 且错误文本提到图片）时，把最近一张图所在的那段上下文遮蔽到末尾、留一行提示并自动重发一次，不再让整条会话被一张图拖死。",
