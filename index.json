@@ -2133,6 +2133,16 @@
             "commit": "87b78a6a125d2c999923757a8fba7aa865e54d9d",
             "path": "image-reject-heal"
           }
+        },
+        {
+          "version": "0.1.1",
+          "publishTimestamp": 1795747812,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "a5af7ca1eb153caebebe826bf3d3b7e61ca3192d",
+            "path": "image-reject-heal"
+          }
         }
       ]
     }
