@@ -22,7 +22,7 @@ import path from 'node:path'
 export const name = 'image-reject-heal'
 
 /** 给用户看的那行提示（同时是遮蔽标记的正文，模型也会看到）。 */
-export const HINT_TEXT = '图片被网关判定不当，这一段已从上下文移除（原图仍在会话记录里）；重发时先别带图。'
+export const HINT_TEXT = '图片被网关判定不当：含图的那段上下文已移除（原图仍在会话记录里）；继续时先别带图。'
 
 /** 标记的 source.kind：非 user 源不触发新轮（与 edit-restart 同一做法）。 */
 const MARKER_SOURCE_KIND = 'image-reject-heal'
@@ -75,17 +75,31 @@ export function planHeal(nodes, eventAt, derive) {
     }
   }
   if (imagePos < 0) return null
+  let startPos = -1
   for (let i = imagePos; i >= 0; i -= 1) {
     if (!isHumanMessage(eventAt(list[i]))) continue
-    const shadowed = list.slice(i)
-    return {
-      startSeq: shadowed[0],
-      endSeq: shadowed[shadowed.length - 1],
-      shadowed,
-      imageSeq: list[imagePos],
-    }
+    startPos = i
+    break
   }
-  return null
+  if (startPos < 0) return null
+  // 遮蔽到末尾会把"你刚发的那句"一起吃掉（实测：回你"图片还没传进来"）。
+  // 本轮最新那条人发消息若在图之后、自己不带图，就把它留在标记后面——只丢毒图所在的那段。
+  let endPos = list.length - 1
+  for (let i = list.length - 1; i > imagePos; i -= 1) {
+    const event = eventAt(list[i])
+    if (!isHumanMessage(event)) continue
+    if (hasLiveImage(derive(event))) break
+    endPos = i - 1
+    break
+  }
+  if (endPos < startPos) endPos = list.length - 1
+  const shadowed = list.slice(startPos, endPos + 1)
+  return {
+    startSeq: shadowed[0],
+    endSeq: shadowed[shadowed.length - 1],
+    shadowed,
+    imageSeq: list[imagePos],
+  }
 }
 
 function logFile() {

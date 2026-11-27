@@ -209,3 +209,39 @@ test('planHeal：没有图返回 null', () => {
   )
   assert.equal(plan, null)
 })
+test('图在旧轮、本轮又有新消息：留下本轮那句，只切到它之前', async () => {
+  const events = [
+    human(1, text('更早的对话')),
+    assistant(2),
+    human(3, [...text('看这张'), ...image()]), // 带毒图的那一轮
+    assistant(4),
+    toolResult(5, [...text('截图'), ...image()]), // 最近一张图（旧轮）
+    assistant(6),
+    human(7, text('继续问个别的')), // 本轮刚发的那句，不带图
+  ]
+  const session = fakeSession(events)
+  const { ctx, listeners } = fakeCtx()
+  apply(ctx)
+  const { result } = await fire(listeners[0], session, { code: 'INVALID_REQUEST', message: GATEWAY_400 }, 9)
+  assert.deepEqual(result, { kind: 'retry' })
+  const [append] = session.appends
+  assert.equal(append.opts.surfaceOp.startSeq, 3)
+  assert.equal(append.opts.surfaceOp.endSeq, 6, '切到本轮消息之前，留下的那句还在表面上')
+  assert.deepEqual(append.opts.sourceEventSeqs, [3, 4, 5, 6])
+})
+
+test('本轮那句话本身就是毒图：连它一起切掉', async () => {
+  const events = [
+    human(1, text('更早的对话')),
+    assistant(2),
+    human(3, [...text('看这张'), ...image()]),
+  ]
+  const session = fakeSession(events)
+  const { ctx, listeners } = fakeCtx()
+  apply(ctx)
+  const { result } = await fire(listeners[0], session, { code: 'INVALID_REQUEST', message: GATEWAY_400 })
+  assert.deepEqual(result, { kind: 'retry' })
+  const [append] = session.appends
+  assert.equal(append.opts.surfaceOp.startSeq, 3)
+  assert.equal(append.opts.surfaceOp.endSeq, 3)
+})
