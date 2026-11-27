@@ -10,7 +10,7 @@
  */
 
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -106,6 +106,23 @@ function firstPayload(options, text) {
   return parts.join('\n\n')
 }
 
+
+/** 宿主侧诊断日志：用户报「没反应」时先看这里，不依赖界面。 */
+const LOG_DIR = join(homedir(), '.dsh', 'storages', 'agy-provider')
+const LOG_FILE = join(LOG_DIR, 'runtime.log')
+
+function logLine(line) {
+  try {
+    mkdirSync(LOG_DIR, { recursive: true })
+    try {
+      if (statSync(LOG_FILE).size > 2_000_000) writeFileSync(LOG_FILE, '')
+    } catch { /* 文件还不存在 */ }
+    appendFileSync(LOG_FILE, `${new Date().toISOString()} ${line}\n`)
+  } catch {
+    /* 日志失败不能影响主流程 */
+  }
+}
+
 function permissionArgs(mode) {
   if (mode === 'skip') return ['--dangerously-skip-permissions']
   if (mode === 'plan') return ['--mode', 'plan']
@@ -198,6 +215,7 @@ class AgySessionRuntime {
     this.turn += 1
     this.busy = true
     this.touch()
+    logLine(`turn session=${this.key} n=${this.turn} chars=${text.length}`)
     this.child.stdin.write(JSON.stringify({ event: 'user', message: { content: text } }) + '\n')
     return true
   }
@@ -263,6 +281,7 @@ export class AgyAdapter {
   forget(key, runtime, reason) {
     if (this.sessions.get(key) === runtime) this.sessions.delete(key)
     if (reason !== undefined) {
+      logLine(`dispose session=${key} reason=${reason} turn=${runtime.turn}`)
       this.logger?.info?.(`${LOG} 会话 ${key.slice(0, 8)} 的 agy 进程结束（${reason}）`)
     }
   }
@@ -289,6 +308,7 @@ export class AgyAdapter {
     if (runtime === undefined) {
       runtime = new AgySessionRuntime(key, this, model)
       this.sessions.set(key, runtime)
+      logLine(`spawn session=${key} model=${model || 'default'}`)
       this.logger?.info?.(`${LOG} 会话 ${key.slice(0, 8)} 启动 agy（model=${model || '默认'}）`)
     }
     return runtime
@@ -409,6 +429,7 @@ export class AgyAdapter {
             failure = { code: 'PROVIDER_ERROR', message: `${LOG} agy 状态 ${result.status}${result.error ? `: ${result.error}` : ''}` }
           }
           const raw = result.usage ?? {}
+          logLine(`result session=${runtime.key} status=${result.status} in=${raw.input_tokens ?? '?'} out=${raw.output_tokens ?? '?'}`)
           if (typeof raw.input_tokens === 'number') {
             usage = {
               inputTokens: raw.input_tokens ?? 0,
