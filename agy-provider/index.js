@@ -10,7 +10,7 @@
  */
 
 import { spawn } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -124,6 +124,36 @@ function logLine(line) {
 }
 
 
+
+/** DSH 会话 ↔ agy 会话（conversation_id）绑定表，落在磁盘上，进程回收/重启都不丢。 */
+const BIND_FILE = join(homedir(), '.dsh', 'storages', 'agy-provider', 'bindings.json')
+const BIND_TTL_MS = 60 * 24 * 3600 * 1000
+
+function loadBindings() {
+  try {
+    const raw = JSON.parse(readFileSync(BIND_FILE, 'utf8'))
+    const now = Date.now()
+    const clean = {}
+    for (const [key, value] of Object.entries(raw ?? {})) {
+      if (typeof value?.conversationId !== 'string' || value.conversationId.length === 0) continue
+      if (typeof value.updatedAt === 'number' && now - value.updatedAt > BIND_TTL_MS) continue
+      clean[key] = value
+    }
+    return clean
+  } catch {
+    return {}
+  }
+}
+
+function saveBindings(map) {
+  try {
+    mkdirSync(join(homedir(), '.dsh', 'storages', 'agy-provider'), { recursive: true })
+    writeFileSync(BIND_FILE, JSON.stringify(map, null, 2))
+  } catch {
+    /* 写盘失败不影响对话 */
+  }
+}
+
 /** 只等到 deadline：agy 不吭声也不能把一轮挂死。 */
 function withTimeout(promise, ms) {
   let timer
@@ -143,8 +173,10 @@ function permissionArgs(mode) {
 
 /** 一个会话对应的常驻 agy 进程。 */
 class AgySessionRuntime {
-  constructor(key, adapter, model) {
+  constructor(key, adapter, model, resumeId = '') {
     this.key = key
+    this.resumeId = resumeId
+    this.respawnedFresh = false
     this.adapter = adapter
     this.model = model
     this.child = null
@@ -170,6 +202,7 @@ class AgySessionRuntime {
       '--disable-slash-commands',
     ]
     if (this.model.length > 0) args.push('--model', this.model)
+    if (this.resumeId.length > 0) args.push('--conversation', this.resumeId)
     args.push(...permissionArgs(this.adapter.config.permissionMode ?? 'skip'))
 
     this.child = spawn(this.adapter.bin, args, {
@@ -177,7 +210,18 @@ class AgySessionRuntime {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: process.env,
     })
+    const wasResumed = this.resumeId.length > 0
+    this.conversationWasResumed = wasResumed
     this.child.on('exit', () => {
+      // 续旧会话失败（agy 报错退出且没给 init）：丢掉绑定、换新会话重开一次
+      if (this.closed === false && this.conversationId === '' && wasResumed && this.respawnedFresh === false) {
+        this.respawnedFresh = true
+        this.adapter.dropBinding(this.key, 'resume-failed')
+        this.resumeId = ''
+        logLine(`resume failed session=${this.key} → 新开 agy 会话`)
+        this.spawn()
+        return
+      }
       this.closed = true
       this.push({ event: 'exit' })
     })
@@ -203,6 +247,9 @@ class AgySessionRuntime {
   push(event) {
     if (event.event === 'init' && typeof event.conversation_id === 'string') {
       this.conversationId = event.conversation_id
+      this.resumeId = event.conversation_id
+      this.adapter.rememberConversation(this.key, this.conversationId, this.model)
+      logLine(`init session=${this.key} conversation=${this.conversationId} resumed=${this.conversationWasResumed === true}`)
     }
     if (event.event === 'result' || event.event === 'exit') {
       this.busy = false
@@ -312,6 +359,7 @@ export class AgyAdapter {
     this.workspaceRoot = config.workspaceRoot || process.cwd()
     this.idleTimeoutMs = Number(config.idleTimeoutMs ?? DEFAULT_IDLE_MS)
     this.sessions = new Map()
+    this.bindings = loadBindings()
     this.models = []
     this.modelsAt = 0
     this.turnTimeoutMs = Number(config.timeoutMs ?? 900_000)
@@ -323,6 +371,23 @@ export class AgyAdapter {
 
   providerRetryPolicy() {
     return undefined
+  }
+
+  rememberConversation(key, conversationId, model) {
+    const previous = this.bindings[key]
+    if (previous?.conversationId === conversationId) {
+      this.bindings[key] = { conversationId, model, updatedAt: Date.now() }
+      return
+    }
+    this.bindings[key] = { conversationId, model, updatedAt: Date.now() }
+    saveBindings(this.bindings)
+  }
+
+  dropBinding(key, reason) {
+    if (this.bindings[key] === undefined) return
+    delete this.bindings[key]
+    saveBindings(this.bindings)
+    logLine(`drop binding session=${key} reason=${reason}`)
   }
 
   forget(key, runtime, reason) {
@@ -340,8 +405,12 @@ export class AgyAdapter {
 
   killSession(sessionId) {
     const runtime = this.sessions.get(sessionId)
-    if (runtime === undefined) return false
+    if (runtime === undefined) {
+      this.dropBinding(sessionId, 'manual')
+      return false
+    }
     runtime.dispose('manual')
+    this.dropBinding(sessionId, 'manual')
     return true
   }
 
@@ -353,9 +422,10 @@ export class AgyAdapter {
       runtime = undefined
     }
     if (runtime === undefined) {
-      runtime = new AgySessionRuntime(key, this, model)
+      const resumeId = this.bindings[key]?.conversationId ?? ''
+      runtime = new AgySessionRuntime(key, this, model, resumeId)
       this.sessions.set(key, runtime)
-      logLine(`spawn session=${key} model=${model || 'default'}`)
+      logLine(`spawn session=${key} model=${model || 'default'} resume=${runtime.resumeId || 'new'}`)
       this.logger?.info?.(`${LOG} 会话 ${key.slice(0, 8)} 启动 agy（model=${model || '默认'}）`)
     }
     return runtime

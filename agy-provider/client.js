@@ -130,7 +130,7 @@ window.__ModuleLoader__.load({
               h('span', { key: 'k', className: 'apKey' }, '空闲'),
               h('span', { key: 'v' }, formatIdle(entry.idleSeconds)),
             ]),
-            h('button', { key: 'kill', type: 'button', className: 'apKill', onClick: kill }, '结束这个 agy 进程'),
+            h('button', { key: 'kill', type: 'button', className: 'apKill', onClick: kill }, '结束并清空上下文'),
           ]) : null,
         ])
       }
