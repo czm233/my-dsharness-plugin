@@ -574,3 +574,11 @@ strings "/Applications/DeepSeek Harness.app/Contents/Resources/app.asar" | grep 
 - **解法**：客户端从官方 Chat 节点包装层取 `data-chat-node-key`（`conversationContextKey('input-message', 事件 data.id)` = `13:input-message<uuid>`），把消息 id 传给 Host；Host 在表面事件里按 id 找人发消息，并用 `surface.nodes` 校验它仍在表面上。新消息改用 `agent.followup({id, role:'user', content, source:{kind:'user'}})`。没有节点键的乐观回显不挂按钮（fail closed）。
 - **门禁**：`node edit-restart/test/resend-sim.mjs`（假 agent/session，断言只用 followup、只遮目标）；`shadow-boundary.mjs` 增加「表面 replace 后按 id 定位」用例；`layout-harness.cjs` 的假 DOM 补 `data-chat-node-key`。
 - **教训**：对官方渲染结构取定位信息时，优先取节点身份（id/key），不要取可见顺序；「写日志」和「唤醒执行器」是两件事，append 事件不等于投递消息。
+
+## 34. 图片被网关判不当：内核只报错不收拾，之后每句都带着那张图被拒（2026-11-27，补丁 image-reject-heal 0.1.2）
+
+- **现象**：会话里只要出现过一张被网关判「不当」的图，此后**任何**消息都返回同一个 400（`data_inspection_failed: Input image data may contain inappropriate content`），换词、发一句「继续」也一样；用户以为「我没发图了怎么还报」。
+- **根因**：请求 = 会话表面全量重放，那张图一直躺在历史里；内核把 4xx 归为 `INVALID_REQUEST`，不在自动重试名单（`EMPTY_RESPONSE/RATE_LIMIT/SERVER/TIMEOUT/TRANSPORT`），于是整轮失败、不重试、不改历史，下一轮再带同一张图。内核唯一的「删图重发」通道 `dsh-compaction-image-offload` 只认路由报的 `IMAGE_OFFLOAD_REQUIRED` + `offloadImages` 数量（超预算），内容审核这种没有数量信息的 400 接不上。
+- **兜底（本仓补丁）**：`image-reject-heal` 在 `ctx.on('agent/request-error')` 上判 `INVALID_REQUEST` + 错误文本含 image/图片，找表面上最近一张未被省略的图，**从它所在的人发消息**切到末尾（不能切在 `tool/result` 中间，否则留下无配对结果的 `tool_call`，反而制造新 400），append 一条 `surfaceOp:replace` 遮蔽标记（`source.kind='image-reject-heal'`，正文即给用户看的提示），返回 `{kind:'retry'}` 重发一次，每轮上限 2 次。0.1.2 起遮蔽止于「本轮新发且不带图的那条消息」之前——0.1.1 遮蔽到末尾，把用户刚打的字一起吃掉，模型回了句「图片还没传进来」。
+- **内核修好后要删什么**：整个 `image-reject-heal` 目录 + profile 登记 + `index.json` 条目；判断标准是内核能对「审核类 400」自己做出口（比如把这类失败映射成可省略的语义，或允许从错误恢复点标记消息）。
+- **门禁**：`node --test image-reject-heal/test/sim.mjs`（11 例：切点只落在人发消息、表面无图不动手、纯文字 400/5xx 不动手、每轮上限、本轮消息保留/带图一起切、已省略图不计）。
