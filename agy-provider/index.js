@@ -147,6 +147,8 @@ class AgySessionRuntime {
     this.lastUsed = Date.now()
     this.startedAt = Date.now()
     this.idleTimer = null
+    this.locked = false
+    this.lockQueue = []
     this.spawn()
   }
 
@@ -218,6 +220,32 @@ class AgySessionRuntime {
     logLine(`turn session=${this.key} n=${this.turn} chars=${text.length}`)
     this.child.stdin.write(JSON.stringify({ event: 'user', message: { content: text } }) + '\n')
     return true
+  }
+
+  /** 同一会话的 agy 进程一次只能跑一轮：并发请求排队，避免两轮 stdin 串在一起。 */
+  lock(signal) {
+    if (this.locked === false) {
+      this.locked = true
+      return Promise.resolve(true)
+    }
+    return new Promise((resolve) => {
+      const waiter = { resolve }
+      this.lockQueue.push(waiter)
+      signal?.addEventListener?.('abort', () => {
+        const at = this.lockQueue.indexOf(waiter)
+        if (at >= 0) this.lockQueue.splice(at, 1)
+        resolve(false)
+      }, { once: true })
+    })
+  }
+
+  unlock() {
+    const next = this.lockQueue.shift()
+    if (next === undefined) {
+      this.locked = false
+      return
+    }
+    next.resolve(true)
   }
 
   touch() {
@@ -360,8 +388,108 @@ export class AgyAdapter {
     return { model: resolved, stream: (options) => this.stream(options) }
   }
 
+  /** 一次性请求：单独起一个 agy 进程跑完丢弃，用于带 purpose 的辅助调用。 */
+  async *streamOneShot(options) {
+    const model = String(options.model ?? '')
+    const text = lastUserText(options.messages)
+    if (text.length === 0) {
+      yield { type: 'finish', reason: { kind: 'error', failure: { code: 'EMPTY_INPUT', message: '没有可发送的用户消息' } } }
+      return
+    }
+
+    const args = ['-p', text, '--output-format', 'stream-json', ...permissionArgs(this.permissionMode)]
+    if (model.length > 0) args.push('--model', model)
+    logLine(`oneshot purpose=${String(options.purpose)} chars=${text.length} model=${model || 'default'}`)
+
+    const child = spawn(this.bin, args, {
+      cwd: this.workspaceRoot,
+      env: process.env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let stderr = ''
+    child.stderr?.on('data', (chunk) => { stderr = (stderr + String(chunk)).slice(-2000) })
+
+    let open = null
+    let blockIndex = 0
+    let usage
+    let failure
+    let done = false
+
+    const closeBlock = function* () {
+      if (open === null) return
+      const current = open
+      open = null
+      yield { type: 'block-end', index: current.index, block: { type: 'text', text: current.text } }
+    }
+    const pushText = function* (chunk) {
+      if (chunk.length === 0) return
+      if (open === null) {
+        open = { index: blockIndex, text: '' }
+        blockIndex += 1
+        yield { type: 'block-start', index: open.index, blockType: 'text' }
+      }
+      open.text += chunk
+      yield { type: 'text-delta', index: open.index, text: chunk }
+    }
+
+    const onAbort = () => { try { child.kill('SIGTERM') } catch { /* 已经退出 */ } }
+    options.signal?.addEventListener?.('abort', onAbort, { once: true })
+
+    try {
+      const lines = createInterface({ input: child.stdout })
+      for await (const line of lines) {
+        if (line.trim().length === 0) continue
+        let event
+        try { event = JSON.parse(line) } catch { continue }
+        if (event.event === 'step_update') {
+          const step = event.step_update ?? {}
+          if (step.step_type === 'agent_response' && typeof step.text_delta === 'string') {
+            yield* pushText(step.text_delta)
+          }
+        } else if (event.event === 'result') {
+          const result = event.result ?? {}
+          if (result.status !== 'SUCCESS') {
+            failure = { code: 'PROVIDER_ERROR', message: `${LOG} agy 状态 ${result.status}${result.error ? `: ${result.error}` : ''}` }
+          }
+          const raw = result.usage ?? {}
+          if (typeof raw.input_tokens === 'number') {
+            usage = {
+              inputTokens: raw.input_tokens,
+              outputTokens: raw.output_tokens ?? 0,
+              totalTokens: raw.total_tokens ?? (raw.input_tokens + (raw.output_tokens ?? 0)),
+              ...(typeof raw.cache_read_tokens === 'number' ? { cacheReadTokens: raw.cache_read_tokens } : {}),
+            }
+          }
+          done = true
+          break
+        }
+      }
+      yield* closeBlock()
+      if (done === false && failure === undefined) {
+        failure = { code: 'PROVIDER_ERROR', message: `${LOG} agy 没给出结果：${stderr.slice(-300)}` }
+      }
+    } finally {
+      options.signal?.removeEventListener?.('abort', onAbort)
+      try { child.kill('SIGTERM') } catch { /* 已经退出 */ }
+    }
+
+    if (usage !== undefined) yield { type: 'usage', usage }
+    if (failure !== undefined) {
+      yield { type: 'finish', reason: { kind: 'error', failure } }
+      return
+    }
+    yield { type: 'finish', reason: options.signal?.aborted === true ? { kind: 'aborted' } : { kind: 'stop' } }
+  }
+
   /** 一轮请求：把用户消息写进该会话的 agy 进程，读回这一轮的事件。 */
   async *stream(options) {
+    // 辅助请求（标题生成、摘要等，带 purpose）不进会话进程：一次性跑完就退出，
+    // 既不污染 agy 的对话记忆，也不会和主回合抢同一个 stdin。
+    if (options.purpose !== undefined) {
+      yield* this.streamOneShot(options)
+      return
+    }
+
     const model = String(options.model ?? '')
     const sessionId = String(options.sessionId ?? '')
     const runtime = this.runtimeFor(sessionId, model)
@@ -401,6 +529,15 @@ export class AgyAdapter {
 
     const onAbort = () => runtime.dispose('aborted')
     options.signal?.addEventListener?.('abort', onAbort, { once: true })
+
+    // 并发请求排队：拿到锁之前不往 stdin 写任何东西
+    const granted = await runtime.lock(options.signal)
+    if (granted === false) {
+      options.signal?.removeEventListener?.('abort', onAbort)
+      yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: '请求已取消（排队中）' } } }
+      return
+    }
+    logLine(`begin session=${runtime.key} turn=${runtime.turn + 1} chars=${payload.length} queued=${runtime.lockQueue.length}`)
 
     try {
       runtime.write(payload)
@@ -460,6 +597,7 @@ export class AgyAdapter {
       yield { type: 'finish', reason: { kind: 'stop' } }
     } finally {
       options.signal?.removeEventListener?.('abort', onAbort)
+      runtime.unlock()
     }
   }
 }
