@@ -2104,8 +2104,8 @@
         "zh": "图片被拒自愈"
       },
       "description": {
-        "en": "When a gateway rejects an image (HTTP 400 mentioning image data), mask the segment containing the newest image, leave one hint, and retry once — instead of failing every later turn in that session.",
-        "zh": "网关判定图片不当导致 400 时，把最近一张图所在的那段上下文遮蔽掉、留一行提示并自动重发一次，避免整条会话被一张图拖死。"
+        "en": "Patch, not a feature: the harness has no recovery path when a gateway rejects an image (the turn fails and every later request repeats it). Mask the affected segment, leave one hint, retry once. Remove once the harness handles it.",
+        "zh": "补丁：DSH 内核在请求因图片被网关拒绝时没有自愈出口（整轮失败，之后每句都带着那张图再被拒）。遮蔽含图那段、留一行提示并重试一次；内核能处理之后应卸载。"
       },
       "repository": {
         "url": "https://github.com/czm233/my-dsharness-plugin",
@@ -2151,6 +2151,16 @@
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
             "commit": "449e0265b738ad2275f60ff1edc7de5d1b051528",
+            "path": "image-reject-heal"
+          }
+        },
+        {
+          "version": "0.1.3",
+          "publishTimestamp": 1795750120,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "575a63b",
             "path": "image-reject-heal"
           }
         }
