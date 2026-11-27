@@ -2096,6 +2096,45 @@
           }
         }
       ]
+    },
+    {
+      "name": "image-reject-heal",
+      "title": {
+        "en": "Image Reject Recovery",
+        "zh": "图片被拒自愈"
+      },
+      "description": {
+        "en": "When a gateway rejects an image (HTTP 400 mentioning image data), mask the segment containing the newest image, leave one hint, and retry once — instead of failing every later turn in that session.",
+        "zh": "网关判定图片不当导致 400 时，把最近一张图所在的那段上下文遮蔽掉、留一行提示并自动重发一次，避免整条会话被一张图拖死。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "image-reject-heal"
+      },
+      "metadata": {
+        "category": "reliability",
+        "keywords": [
+          "dsh",
+          "image",
+          "moderation",
+          "400",
+          "recovery",
+          "mask",
+          "retry"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1795747724,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "87b78a6a125d2c999923757a8fba7aa865e54d9d",
+            "path": "image-reject-heal"
+          }
+        }
+      ]
     }
   ]
 }
