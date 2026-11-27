@@ -100,6 +100,16 @@
             "commit": "6b256d38906f0b9c29f1f8870911b9d60433d720",
             "path": "agy-provider"
           }
+        },
+        {
+          "version": "0.4.0",
+          "publishTimestamp": 1795758422,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "f4cfac76fa6b1cb3da3b7857346e1ad526a9b8b1",
+            "path": "agy-provider"
+          }
         }
       ]
     },
