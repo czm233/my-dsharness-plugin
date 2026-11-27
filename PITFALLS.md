@@ -582,3 +582,11 @@ strings "/Applications/DeepSeek Harness.app/Contents/Resources/app.asar" | grep 
 - **兜底（本仓补丁）**：`image-reject-heal` 在 `ctx.on('agent/request-error')` 上判 `INVALID_REQUEST` + 错误文本含 image/图片，找表面上最近一张未被省略的图，**从它所在的人发消息**切到末尾（不能切在 `tool/result` 中间，否则留下无配对结果的 `tool_call`，反而制造新 400），append 一条 `surfaceOp:replace` 遮蔽标记（`source.kind='image-reject-heal'`，正文即给用户看的提示），返回 `{kind:'retry'}` 重发一次，每轮上限 2 次。0.1.2 起遮蔽止于「本轮新发且不带图的那条消息」之前——0.1.1 遮蔽到末尾，把用户刚打的字一起吃掉，模型回了句「图片还没传进来」。
 - **内核修好后要删什么**：整个 `image-reject-heal` 目录 + profile 登记 + `index.json` 条目；判断标准是内核能对「审核类 400」自己做出口（比如把这类失败映射成可省略的语义，或允许从错误恢复点标记消息）。
 - **门禁**：`node --test image-reject-heal/test/sim.mjs`（11 例：切点只落在人发消息、表面无图不动手、纯文字 400/5xx 不动手、每轮上限、本轮消息保留/带图一起切、已省略图不计）。
+
+## 35. 热重载后 HTTP 路由还是旧的：`register()` 返回 disposer，不接就会「同名撞车 + 旧处理器继续生效」（2026-11-27，agy-provider 0.2.0）
+
+- **现象**：改完宿主代码 `remove+install` 后，`/__agy-provider/state` 仍返回旧版结构（少了新增的 `providers` 字段），插件列表显示 active、端口也正常，看不出问题；再装一次仍然如此。
+- **根因**：`webServer.register(route)` 对同名 path 的重复注册会抛错，插件重载时新代码的注册失败；而旧路由没有被摘掉（注册时没保留 disposer），于是请求一直打到第一次注册的那个 handler——它还闭包着**旧的 adapter 实例**，导致 `/state` 永远看不到新实例里的会话。
+- **解法**：① 注册时接住返回的 disposer，并在 `ctx.effect(() => () => disposer())` 里清理，让重载能真正换掉路由；② handler 不要闭包 adapter，改读 `globalThis.__<plugin>Adapter`，新实例在 `apply()` 里覆盖它；③ 已经被旧代码占住 path 的，改一次 path（本次 `/state` → `/v2/state`）绕开，重启后自然收敛。
+- **门禁**：`curl /__agy-provider/v2/state` 必须同时返回 `providers`（含 `agy`）与实时 `sessions`；只验证「插件 active」不算装上。
+- **教训**：宿主插件的「热重载」只重跑 `apply()`，**不会**替你还原它之前对共享服务做的副作用；凡是注册类调用，必须把撤销手柄留好，否则每次重载都在原地叠加一层旧逻辑。

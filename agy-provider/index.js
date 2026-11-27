@@ -104,6 +104,7 @@ class AgySessionRuntime {
     this.stderr = ''
     this.conversationId = ''
     this.turn = 0
+    this.busy = false
     this.lastUsed = Date.now()
     this.startedAt = Date.now()
     this.idleTimer = null
@@ -151,6 +152,10 @@ class AgySessionRuntime {
     if (event.event === 'init' && typeof event.conversation_id === 'string') {
       this.conversationId = event.conversation_id
     }
+    if (event.event === 'result' || event.event === 'exit') {
+      this.busy = false
+      this.touch()
+    }
     if (this.waiter !== null) {
       const resolve = this.waiter
       this.waiter = null
@@ -169,6 +174,7 @@ class AgySessionRuntime {
   write(text) {
     if (this.closed || this.child === null) return false
     this.turn += 1
+    this.busy = true
     this.touch()
     this.child.stdin.write(JSON.stringify({ event: 'user', message: { content: text } }) + '\n')
     return true
@@ -178,6 +184,11 @@ class AgySessionRuntime {
     this.lastUsed = Date.now()
     if (this.idleTimer !== null) clearTimeout(this.idleTimer)
     this.idleTimer = setTimeout(() => {
+      if (this.busy) {
+        // 一轮还没结束：顺延，别把正在干活的进程杀掉
+        this.touch()
+        return
+      }
       this.dispose('idle')
     }, this.adapter.idleTimeoutMs)
     this.idleTimer.unref?.()
