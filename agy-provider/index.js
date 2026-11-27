@@ -433,37 +433,55 @@ export function apply(ctx, config = {}) {
   const adapter = new AgyAdapter(config, ctx.logger)
   const provider = config.provider ?? 'agy'
   ctx.llm.registerAdapter([provider], adapter)
+  globalThis.__agyProviderAdapter = adapter
   ctx.logger?.info?.(`${LOG} provider "${provider}" 已注册（agy: ${adapter.bin}，会话级常驻）`)
 
   if (typeof ctx.inject === 'function') {
     ctx.inject(['webServer'], (host) => {
       const server = host?.webServer ?? ctx.webServer
       if (typeof server?.register !== 'function') return
-      server.register({
+
+      const stateRoute = server.register({
         kind: 'exact',
-        path: '/__agy-provider/state',
+        path: '/__agy-provider/v2/state',
         handler: (req, res) => {
           if (!isSameOrigin(req)) return sendJson(res, 403, { error: 'forbidden' })
-          sendJson(res, 200, { sessions: adapter.listSessions() })
+          const current = globalThis.__agyProviderAdapter
+          let providers = []
+          try {
+            providers = ctx.llm.listProviders?.() ?? []
+          } catch {
+            /* 诊断用，拿不到就算了 */
+          }
+          sendJson(res, 200, { providers, sessions: current?.listSessions?.() ?? [] })
         },
       })
-      server.register({
+      const killRoute = server.register({
         kind: 'exact',
-        path: '/__agy-provider/kill',
+        path: '/__agy-provider/v2/kill',
         handler: (req, res) => {
           if (!isSameOrigin(req)) return sendJson(res, 403, { error: 'forbidden' })
           if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' })
           let body = ''
           req.on('data', (chunk) => { body += String(chunk) })
           req.on('end', () => {
+            const current = globalThis.__agyProviderAdapter
             let sessionId = ''
             try { sessionId = String(JSON.parse(body || '{}').sessionId ?? '') } catch { /* ignore */ }
             if (sessionId.length === 0) return sendJson(res, 400, { error: 'sessionId required' })
-            const killed = adapter.killSession(sessionId)
+            const killed = current?.killSession?.(sessionId) ?? false
             sendJson(res, killed ? 200 : 404, { ok: killed })
           })
         },
       })
+
+      // 热重载时必须把旧路由摘掉，否则同名 path 再次注册会撞车、旧处理器继续生效。
+      if (typeof ctx.effect === 'function') {
+        ctx.effect(() => () => {
+          try { stateRoute?.() } catch { /* ignore */ }
+          try { killRoute?.() } catch { /* ignore */ }
+        }, 'agy-provider: routes')
+      }
     })
   }
 }

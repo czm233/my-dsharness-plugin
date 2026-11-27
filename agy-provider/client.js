@@ -9,8 +9,8 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
 
-    const STATE_URL = '/__agy-provider/state'
-    const KILL_URL = '/__agy-provider/kill'
+    const STATE_URL = '/__agy-provider/v2/state'
+    const KILL_URL = '/__agy-provider/v2/kill'
     const POLL_MS = 2000
 
     const CSS = `
