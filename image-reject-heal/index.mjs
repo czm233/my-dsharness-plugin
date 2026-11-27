@@ -112,6 +112,8 @@ export async function log(line) {
 }
 
 export function apply(ctx) {
+  // 心跳：确认 Host 半被组合进进程（桌面端没有控制台，只能靠这份文件对时）。
+  log('host loaded').catch(() => {})
   /** 每轮自愈计数：WeakMap<session, Map<turn, count>>，不阻塞再起轮次。 */
   const heals = new WeakMap()
   const healCount = (session, turn) => heals.get(session)?.get(turn) ?? 0
