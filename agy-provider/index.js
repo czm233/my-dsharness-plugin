@@ -84,6 +84,28 @@ function lastUserText(messages) {
   return ''
 }
 
+
+/** 新进程的第一轮：把 DSH 已有历史摊平成一段，避免切渠道/重启进程后上下文断层。 */
+function firstPayload(options, text) {
+  const system = typeof options.systemPrompt === 'string' ? options.systemPrompt.trim() : ''
+  const history = []
+  for (const message of options.messages ?? []) {
+    const body = (message.content ?? []).map(blockText).filter(Boolean).join('\n').trim()
+    if (body.length === 0) continue
+    const role = message.role === 'assistant' ? 'ASSISTANT' : message.role === 'user' ? 'USER' : 'NOTE'
+    history.push(`${role}: ${body}`)
+  }
+  // 最后一条就是本次要回答的用户消息，从历史里摘掉，避免重复
+  if (history.length > 0) history.pop()
+
+  const parts = []
+  if (system.length > 0) parts.push(`<system>\n${system}\n</system>`)
+  if (history.length > 0) parts.push(`<history>\n${history.join('\n\n')}\n</history>`)
+  parts.push(text)
+  if (history.length > 0) parts.push('（以上是这次会话之前的内容，直接接着做，不要复述格式。）')
+  return parts.join('\n\n')
+}
+
 function permissionArgs(mode) {
   if (mode === 'skip') return ['--dangerously-skip-permissions']
   if (mode === 'plan') return ['--mode', 'plan']
@@ -324,17 +346,14 @@ export class AgyAdapter {
     const sessionId = String(options.sessionId ?? '')
     const runtime = this.runtimeFor(sessionId, model)
     const text = lastUserText(options.messages)
-    const system = typeof options.systemPrompt === 'string' ? options.systemPrompt.trim() : ''
 
     if (text.length === 0) {
       yield { type: 'finish', reason: { kind: 'error', failure: { code: 'EMPTY_INPUT', message: '没有可发送的用户消息' } } }
       return
     }
 
-    // 新进程的第一轮带上 DSH 的系统提示，之后不再重复。
-    const payload = runtime.turn === 0 && system.length > 0
-      ? `<system>\n${system}\n</system>\n\n${text}`
-      : text
+    // 新进程的第一轮：带上系统提示和已有历史（切渠道/进程重启后不至于断片）；之后只发新消息。
+    const payload = runtime.turn === 0 ? firstPayload(options, text) : text
 
     let blockIndex = 0
     let open = null
