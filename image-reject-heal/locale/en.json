@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Image reject recovery",
+    "description": "When a gateway rejects an image (400 mentioning image data), mask the segment containing the newest image, leave one hint, and retry once — instead of failing every later turn."
+  }
+}
