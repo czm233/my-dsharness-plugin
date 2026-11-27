@@ -56,6 +56,44 @@
   },
   "plugins": [
     {
+      "name": "agy-provider",
+      "title": {
+        "en": "agy Provider",
+        "zh": "agy 供应商"
+      },
+      "description": {
+        "en": "Register the local Antigravity CLI (agy) as a DeepSeek Harness channel. One long-lived agy process per session keeps its own conversation memory; idle for 30 minutes is reaped, a model switch restarts it, and the header shows a pill to inspect or end that process.",
+        "zh": "把本机 Antigravity CLI（agy）注册成 DSH 的渠道：一个会话对应一个常驻 agy 进程，上文由 agy 自己记住；空闲 30 分钟回收、换模型会重启进程，对话标题栏的胶囊能看进程状态并手动结束。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "agy-provider"
+      },
+      "metadata": {
+        "category": "provider",
+        "keywords": [
+          "dsh",
+          "agy",
+          "antigravity",
+          "cli",
+          "provider",
+          "channel"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1795751684,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "fae4194c81da40e28d6a02f6fab5d01683e95982",
+            "path": "agy-provider"
+          }
+        }
+      ]
+    },
+    {
       "name": "composer-usage-plus",
       "title": {
         "en": "Composer Usage Plus",
