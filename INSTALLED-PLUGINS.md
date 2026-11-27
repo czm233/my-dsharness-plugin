@@ -8,7 +8,7 @@
 
 | 插件 | 中文名 | 本机版本 | index.json 登记 |
 |---|---|---|---|
-| agy-provider | agy 供应商 | 0.6.0 | ✓ 0.6.0 |
+| agy-provider | agy 供应商 | 0.6.1 | ✓ 0.6.1 |
 | agent-workflow-board | 流程画布 | 2.19.0 | ✓ 2.19.0 |
 | video-cards | 视频卡片 | 0.5.4 | ✓ 0.5.4 |
 | auto-expand-thinking | 思考自动展开 | 1.5.0 | ✓ 1.5.0 |
