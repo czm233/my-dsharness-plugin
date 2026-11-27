@@ -398,6 +398,16 @@ export class AgyAdapter {
     }
   }
 
+  /** 已绑定但当前没有进程的会话（休眠中，可随时恢复）。 */
+  listBindings() {
+    return Object.entries(this.bindings).map(([sessionId, value]) => ({
+      sessionId,
+      conversationId: value.conversationId,
+      model: value.model ?? '',
+      updatedAt: value.updatedAt ?? 0,
+    }))
+  }
+
   /** 供 HTTP 路由与界面使用。 */
   listSessions() {
     return [...this.sessions.values()].map((runtime) => runtime.info())
@@ -872,7 +882,11 @@ export function apply(ctx, config = {}) {
           } catch {
             /* 诊断用，拿不到就算了 */
           }
-          sendJson(res, 200, { providers, sessions: current?.listSessions?.() ?? [] })
+          sendJson(res, 200, {
+            providers,
+            sessions: current?.listSessions?.() ?? [],
+            bindings: current?.listBindings?.() ?? [],
+          })
         },
       })
       const killRoute = server.register({
