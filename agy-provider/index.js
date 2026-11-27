@@ -74,12 +74,29 @@ function blockText(block) {
 }
 
 /** 只取最后一条用户消息的正文。 */
+/** DSH 会往请求里塞合成的 user 消息（时间戳快照、系统提醒等），它们不是人要说的话。 */
+const SYNTHETIC_PREFIXES = [
+  'Time sampled while preparing turn',
+  'Current runtime context.',
+  '<system-reminder>',
+  'The following workspace instructions may be relevant',
+]
+
+function isSyntheticUserMessage(message) {
+  const kind = message?.source?.kind
+  if (typeof kind === 'string' && kind !== 'user') return true
+  const text = (message.content ?? []).map(blockText).filter(Boolean).join('\n').trimStart()
+  return SYNTHETIC_PREFIXES.some((prefix) => text.startsWith(prefix))
+}
+
 function lastUserText(messages) {
   const list = Array.isArray(messages) ? messages : []
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const message = list[i]
     if (message?.role !== 'user') continue
-    return (message.content ?? []).map(blockText).filter(Boolean).join('\n').trim()
+    if (isSyntheticUserMessage(message)) continue
+    const text = (message.content ?? []).map(blockText).filter(Boolean).join('\n').trim()
+    if (text.length > 0) return text
   }
   return ''
 }
@@ -90,6 +107,7 @@ function firstPayload(options, text) {
   const system = typeof options.systemPrompt === 'string' ? options.systemPrompt.trim() : ''
   const history = []
   for (const message of options.messages ?? []) {
+    if (isSyntheticUserMessage(message)) continue
     const body = (message.content ?? []).map(blockText).filter(Boolean).join('\n').trim()
     if (body.length === 0) continue
     const role = message.role === 'assistant' ? 'ASSISTANT' : message.role === 'user' ? 'USER' : 'NOTE'
