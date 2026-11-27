@@ -123,6 +123,17 @@ function logLine(line) {
   }
 }
 
+
+/** 只等到 deadline：agy 不吭声也不能把一轮挂死。 */
+function withTimeout(promise, ms) {
+  let timer
+  const guard = new Promise((resolve) => {
+    timer = setTimeout(() => resolve({ event: 'timeout' }), Math.max(0, ms))
+    timer.unref?.()
+  })
+  return Promise.race([promise, guard]).finally(() => clearTimeout(timer))
+}
+
 function permissionArgs(mode) {
   if (mode === 'skip') return ['--dangerously-skip-permissions']
   if (mode === 'plan') return ['--mode', 'plan']
@@ -266,7 +277,15 @@ class AgySessionRuntime {
     if (this.idleTimer !== null) clearTimeout(this.idleTimer)
     this.idleTimer = null
     this.closed = true
+    // 关键：先把还在 await next() 的那一轮唤醒，否则请求会永久挂着、停止也无效
+    if (this.waiter !== null) {
+      const resolve = this.waiter
+      this.waiter = null
+      resolve({ event: 'exit', reason })
+    }
     try { this.child?.kill('SIGTERM') } catch { /* ignore */ }
+    const hard = setTimeout(() => { try { this.child?.kill('SIGKILL') } catch { /* ignore */ } }, 1500)
+    hard.unref?.()
     this.adapter.forget(this.key, this, reason)
   }
 
@@ -544,9 +563,18 @@ export class AgyAdapter {
       const deadline = Date.now() + this.turnTimeoutMs
 
       while (finished === false) {
-        const event = await runtime.next()
+        const event = await withTimeout(runtime.next(), deadline - Date.now())
         if (event.event === 'exit') {
+          if (options.signal?.aborted === true || event.reason === 'aborted') {
+            finished = true
+            break
+          }
           failure = { code: 'PROVIDER_ERROR', message: `${LOG} agy 进程结束：${(runtime.stderr || event.error || '').slice(-300)}` }
+          break
+        }
+        if (event.event === 'timeout') {
+          runtime.dispose('timeout')
+          failure = { code: 'TIMEOUT', message: `${LOG} 这一轮超过 ${Math.round(this.turnTimeoutMs / 1000)} 秒没有结果` }
           break
         }
         if (event.event === 'step_update') {
