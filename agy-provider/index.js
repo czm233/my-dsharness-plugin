@@ -1,12 +1,12 @@
 /**
  * agy-provider —— 把本机 Antigravity CLI（agy）注册成 DSH 的模型供应商。
  *
- * 一个 DSH 模型请求 = 一次 `agy --print --output-format stream-json` 进程：
- * agy 用它自己的工具在 workspace 里干活，我们只把它的 step_update 事件
- * 翻译成 DSH 的 StreamChunk（文本增量 / 用量 / 结束）。
+ * 会话绑定：一个 DSH 会话对应一个常驻 agy 进程（--input-format stream-json），
+ * 每轮把用户消息写进它的 stdin，读回这一轮的 stream-json 事件。agy 自己记得上文，
+ * 所以我们**只发最新一条用户消息**，不再重放历史。
  *
- * 重要限制（有意为之）：DSH 的 tool-call 协议这里不发。模型看到的是纯文本，
- * 工具调用发生在 agy 进程内部，所以 DSH 不会去执行 agy 已经执行过的工具。
+ * 生命周期：进程跟着会话走；空闲 idleTimeoutMs（默认 30 分钟）回收；
+ * 会话删掉/手动结束由 /__agy-provider/kill 触发；模型切换会重启进程（上下文丢失）。
  */
 
 import { spawn } from 'node:child_process'
@@ -19,6 +19,7 @@ export const name = 'agy-provider'
 export const inject = ['llm']
 
 const LOG = '[agy-provider]'
+const DEFAULT_IDLE_MS = 30 * 60 * 1000
 const AGY_CANDIDATES = [
   join(homedir(), '.local', 'bin', 'agy'),
   '/opt/homebrew/bin/agy',
@@ -26,7 +27,6 @@ const AGY_CANDIDATES = [
   join(homedir(), 'bin', 'agy'),
 ]
 
-/** 已知模型的上下文窗口；未知模型给保守值。 */
 const CONTEXT_WINDOWS = [
   [/^gemini-4/, 1_000_000],
   [/^gemini-3/, 1_000_000],
@@ -52,59 +52,156 @@ function findAgy(configured) {
   throw new Error(`${LOG} 找不到 agy；请安装 Antigravity CLI 或设置 agyPath`)
 }
 
-/** 把一个 content block 摊平成文本。 */
 function blockText(block) {
   if (block === null || typeof block !== 'object') return ''
   switch (block.type) {
     case 'text':
+      return typeof block.text === 'string' ? block.text : ''
     case 'reasoning':
     case 'thinking':
-      return typeof block.text === 'string' ? block.text : ''
+      return ''
     case 'tool-call':
-      return `[调用工具 ${block.name ?? '?'}] ${block.arguments ?? ''}`
+      return `[工具 ${block.name ?? '?'}]`
     case 'tool-result':
-      return `[工具结果] ${typeof block.text === 'string' ? block.text : JSON.stringify(block.content ?? '')}`
+      return `[工具结果] ${typeof block.text === 'string' ? block.text : ''}`
     case 'image':
       return '[图片]'
     case 'file':
-      return `[文件 ${block.name ?? block.path ?? ''}]`
+      return `[文件 ${block.name ?? ''}]`
     default:
       return ''
   }
 }
 
-/**
- * 把 DSH 的 system + 消息历史压成一段 agy 的输入。
- * agy 每轮是独立进程，所以历史要整段带上（不改 agy 那边的会话状态）。
- */
-function buildPrompt(options) {
-  const parts = []
-  const system = typeof options.systemPrompt === 'string' ? options.systemPrompt.trim() : ''
-  if (system.length > 0) parts.push(`<system>\n${system}\n</system>`)
-
-  const turns = []
-  for (const message of options.messages ?? []) {
-    const text = (message.content ?? []).map(blockText).filter((t) => t.length > 0).join('\n')
-    if (text.length === 0) continue
-    const role = message.role === 'assistant' ? 'ASSISTANT' : message.role === 'system' ? 'SYSTEM' : 'USER'
-    turns.push(`${role}:\n${text}`)
+/** 只取最后一条用户消息的正文。 */
+function lastUserText(messages) {
+  const list = Array.isArray(messages) ? messages : []
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const message = list[i]
+    if (message?.role !== 'user') continue
+    return (message.content ?? []).map(blockText).filter(Boolean).join('\n').trim()
   }
-  if (turns.length > 0) parts.push(`<conversation>\n${turns.join('\n\n')}\n</conversation>`)
-
-  parts.push('以上是对话记录。请直接接着完成最后一条 USER 消息要求的任务，不要复述记录格式，只给出结果。')
-  return parts.join('\n\n')
+  return ''
 }
 
 function permissionArgs(mode) {
-  switch (mode) {
-    case 'skip':
-      return ['--dangerously-skip-permissions']
-    case 'plan':
-      return ['--mode', 'plan']
-    case 'accept-edits':
-      return ['--mode', 'accept-edits']
-    default:
-      return []
+  if (mode === 'skip') return ['--dangerously-skip-permissions']
+  if (mode === 'plan') return ['--mode', 'plan']
+  if (mode === 'accept-edits') return ['--mode', 'accept-edits']
+  return []
+}
+
+/** 一个会话对应的常驻 agy 进程。 */
+class AgySessionRuntime {
+  constructor(key, adapter, model) {
+    this.key = key
+    this.adapter = adapter
+    this.model = model
+    this.child = null
+    this.events = []
+    this.waiter = null
+    this.closed = false
+    this.stderr = ''
+    this.conversationId = ''
+    this.turn = 0
+    this.lastUsed = Date.now()
+    this.startedAt = Date.now()
+    this.idleTimer = null
+    this.spawn()
+  }
+
+  spawn() {
+    const args = [
+      '--input-format', 'stream-json',
+      '--output-format', 'stream-json',
+      '--disable-slash-commands',
+    ]
+    if (this.model.length > 0) args.push('--model', this.model)
+    args.push(...permissionArgs(this.adapter.config.permissionMode ?? 'skip'))
+
+    this.child = spawn(this.adapter.bin, args, {
+      cwd: this.adapter.workspaceRoot,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: process.env,
+    })
+    this.child.on('exit', () => {
+      this.closed = true
+      this.push({ event: 'exit' })
+    })
+    this.child.on('error', (error) => {
+      this.closed = true
+      this.push({ event: 'exit', error: String(error?.message ?? error) })
+    })
+    this.child.stderr.on('data', (chunk) => {
+      this.stderr = (this.stderr + String(chunk)).slice(-2000)
+    })
+    createInterface({ input: this.child.stdout, crlfDelay: Infinity }).on('line', (line) => {
+      const text = line.trim()
+      if (text.length === 0) return
+      try {
+        this.push(JSON.parse(text))
+      } catch {
+        /* 非 JSON 行忽略 */
+      }
+    })
+    this.touch()
+  }
+
+  push(event) {
+    if (event.event === 'init' && typeof event.conversation_id === 'string') {
+      this.conversationId = event.conversation_id
+    }
+    if (this.waiter !== null) {
+      const resolve = this.waiter
+      this.waiter = null
+      resolve(event)
+      return
+    }
+    this.events.push(event)
+  }
+
+  next() {
+    if (this.events.length > 0) return Promise.resolve(this.events.shift())
+    if (this.closed) return Promise.resolve({ event: 'exit' })
+    return new Promise((resolve) => { this.waiter = resolve })
+  }
+
+  write(text) {
+    if (this.closed || this.child === null) return false
+    this.turn += 1
+    this.touch()
+    this.child.stdin.write(JSON.stringify({ event: 'user', message: { content: text } }) + '\n')
+    return true
+  }
+
+  touch() {
+    this.lastUsed = Date.now()
+    if (this.idleTimer !== null) clearTimeout(this.idleTimer)
+    this.idleTimer = setTimeout(() => {
+      this.dispose('idle')
+    }, this.adapter.idleTimeoutMs)
+    this.idleTimer.unref?.()
+  }
+
+  dispose(reason) {
+    if (this.idleTimer !== null) clearTimeout(this.idleTimer)
+    this.idleTimer = null
+    this.closed = true
+    try { this.child?.kill('SIGTERM') } catch { /* ignore */ }
+    this.adapter.forget(this.key, this, reason)
+  }
+
+  info() {
+    return {
+      sessionId: this.key,
+      model: this.model,
+      pid: this.child?.pid ?? null,
+      conversationId: this.conversationId,
+      turn: this.turn,
+      running: !this.closed,
+      idleSeconds: Math.round((Date.now() - this.lastUsed) / 1000),
+      aliveSeconds: Math.round((Date.now() - this.startedAt) / 1000),
+    }
   }
 }
 
@@ -114,8 +211,12 @@ export class AgyAdapter {
     this.logger = logger
     this.bin = findAgy(config.agyPath)
     this.provider = config.provider ?? 'agy'
+    this.workspaceRoot = config.workspaceRoot || process.cwd()
+    this.idleTimeoutMs = Number(config.idleTimeoutMs ?? DEFAULT_IDLE_MS)
+    this.sessions = new Map()
     this.models = []
     this.modelsAt = 0
+    this.turnTimeoutMs = Number(config.timeoutMs ?? 900_000)
   }
 
   providerInfo(provider) {
@@ -126,7 +227,40 @@ export class AgyAdapter {
     return undefined
   }
 
-  /** 模型目录来自 `agy models`，带 5 分钟缓存。 */
+  forget(key, runtime, reason) {
+    if (this.sessions.get(key) === runtime) this.sessions.delete(key)
+    if (reason !== undefined) {
+      this.logger?.info?.(`${LOG} 会话 ${key.slice(0, 8)} 的 agy 进程结束（${reason}）`)
+    }
+  }
+
+  /** 供 HTTP 路由与界面使用。 */
+  listSessions() {
+    return [...this.sessions.values()].map((runtime) => runtime.info())
+  }
+
+  killSession(sessionId) {
+    const runtime = this.sessions.get(sessionId)
+    if (runtime === undefined) return false
+    runtime.dispose('manual')
+    return true
+  }
+
+  runtimeFor(sessionId, model) {
+    const key = sessionId.length > 0 ? sessionId : 'anonymous'
+    let runtime = this.sessions.get(key)
+    if (runtime !== undefined && (runtime.closed || runtime.model !== model)) {
+      runtime.dispose('model-switch')
+      runtime = undefined
+    }
+    if (runtime === undefined) {
+      runtime = new AgySessionRuntime(key, this, model)
+      this.sessions.set(key, runtime)
+      this.logger?.info?.(`${LOG} 会话 ${key.slice(0, 8)} 启动 agy（model=${model || '默认'}）`)
+    }
+    return runtime
+  }
+
   async listModels() {
     if (this.models.length > 0 && Date.now() - this.modelsAt < 300_000) return this.models
     const parsed = await this.readModelCatalog()
@@ -173,135 +307,163 @@ export class AgyAdapter {
     return { model: resolved, stream: (options) => this.stream(options) }
   }
 
-  /**
-   * 跑一次 agy，把 stream-json 事件翻成 DSH 的 chunk 流。
-   * @param {any} options GenerateOptions
-   */
+  /** 一轮请求：把用户消息写进该会话的 agy 进程，读回这一轮的事件。 */
   async *stream(options) {
-    const model = String(options.model ?? this.config.defaultModel ?? '')
-    const prompt = buildPrompt(options)
-    const cwd = this.config.workspaceRoot || process.cwd()
-    const args = ['--print', prompt, '--output-format', 'stream-json', '--disable-slash-commands']
-    if (model.length > 0) args.push('--model', model)
-    args.push(...permissionArgs(this.config.permissionMode ?? 'skip'))
+    const model = String(options.model ?? '')
+    const sessionId = String(options.sessionId ?? '')
+    const runtime = this.runtimeFor(sessionId, model)
+    const text = lastUserText(options.messages)
+    const system = typeof options.systemPrompt === 'string' ? options.systemPrompt.trim() : ''
 
-    const child = spawn(this.bin, args, {
-      cwd,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: process.env,
-    })
+    if (text.length === 0) {
+      yield { type: 'finish', reason: { kind: 'error', failure: { code: 'EMPTY_INPUT', message: '没有可发送的用户消息' } } }
+      return
+    }
 
-    // 运行时状态
+    // 新进程的第一轮带上 DSH 的系统提示，之后不再重复。
+    const payload = runtime.turn === 0 && system.length > 0
+      ? `<system>\n${system}\n</system>\n\n${text}`
+      : text
+
     let blockIndex = 0
-    let open = null // { index, text }
+    let open = null
     let usage
-    let finishKind = 'stop'
     let failure
-    let stderr = ''
-    let settled = false
+    let finished = false
 
-    const close = function* () {
+    const closeBlock = function* () {
       if (open === null) return
       const current = open
       open = null
       yield { type: 'block-end', index: current.index, block: { type: 'text', text: current.text } }
     }
 
-    const pushText = function* (text) {
-      if (text.length === 0) return
+    const pushText = function* (chunk) {
+      if (chunk.length === 0) return
       if (open === null) {
         open = { index: blockIndex, text: '' }
         blockIndex += 1
         yield { type: 'block-start', index: open.index, blockType: 'text' }
       }
-      open.text += text
-      yield { type: 'text-delta', index: open.index, text }
+      open.text += chunk
+      yield { type: 'text-delta', index: open.index, text: chunk }
     }
 
-    const timeoutMs = this.config.timeoutMs ?? 900_000
-    const timer = setTimeout(() => {
-      failure = { code: 'TIMEOUT', message: `${LOG} agy 超过 ${timeoutMs}ms 未结束` }
-      child.kill('SIGTERM')
-    }, timeoutMs)
-
-    const onAbort = () => child.kill('SIGTERM')
+    const onAbort = () => runtime.dispose('aborted')
     options.signal?.addEventListener?.('abort', onAbort, { once: true })
 
-    child.stderr.on('data', (chunk) => {
-      stderr = (stderr + String(chunk)).slice(-2000)
-    })
-
-    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
     try {
-      for await (const line of lines) {
-        if (line.trim().length === 0) continue
-        let event
-        try {
-          event = JSON.parse(line)
-        } catch {
-          continue
-        }
+      runtime.write(payload)
+      const deadline = Date.now() + this.turnTimeoutMs
 
+      while (finished === false) {
+        const event = await runtime.next()
+        if (event.event === 'exit') {
+          failure = { code: 'PROVIDER_ERROR', message: `${LOG} agy 进程结束：${(runtime.stderr || event.error || '').slice(-300)}` }
+          break
+        }
         if (event.event === 'step_update') {
           const step = event.step_update ?? {}
-          if (step.step_type === 'agent_response' && step.state === 'ACTIVE') {
-            if (typeof step.text_delta === 'string') {
-              yield* pushText(step.text_delta)
-            }
-          } else if (step.step_type === 'agent_response' && step.state === 'DONE') {
-            if (typeof step.text_delta === 'string') yield* pushText(step.text_delta)
-            yield* close()
+          if (step.step_type === 'agent_response' && typeof step.text_delta === 'string') {
+            yield* pushText(step.text_delta)
           } else if (step.step_type === 'tool' && step.state === 'ACTIVE') {
-            // agy 在自己内部执行工具：这里只做可见性提示，不发 tool-call。
-            yield* close()
+            yield* closeBlock()
             const params = step.tool_info?.parameters
-            const brief = params === undefined ? '' : ' ' + JSON.stringify(params).slice(0, 200)
+            const brief = params === undefined ? '' : ' ' + JSON.stringify(params).slice(0, 160)
             yield* pushText(`▸ ${step.tool_name ?? 'tool'}${brief}\n`)
-            yield* close()
+            yield* closeBlock()
           }
         } else if (event.event === 'result') {
           const result = event.result ?? {}
           if (result.status !== 'SUCCESS') {
-            failure = { code: 'PROVIDER_ERROR', message: `${LOG} agy 结束状态 ${result.status}` }
-            finishKind = 'error'
+            failure = { code: 'PROVIDER_ERROR', message: `${LOG} agy 状态 ${result.status}${result.error ? `: ${result.error}` : ''}` }
           }
           const raw = result.usage ?? {}
-          usage = {
-            inputTokens: raw.input_tokens ?? 0,
-            outputTokens: (raw.output_tokens ?? 0) + (raw.thinking_tokens ?? 0),
-            totalTokens: raw.total_tokens ?? ((raw.input_tokens ?? 0) + (raw.output_tokens ?? 0)),
-            ...(typeof raw.cache_read_tokens === 'number' ? { cacheReadTokens: raw.cache_read_tokens } : {}),
+          if (typeof raw.input_tokens === 'number') {
+            usage = {
+              inputTokens: raw.input_tokens ?? 0,
+              outputTokens: (raw.output_tokens ?? 0) + (raw.thinking_tokens ?? 0),
+              totalTokens: raw.total_tokens ?? ((raw.input_tokens ?? 0) + (raw.output_tokens ?? 0)),
+              ...(typeof raw.cache_read_tokens === 'number' ? { cacheReadTokens: raw.cache_read_tokens } : {}),
+            }
           }
+          finished = true
+        }
+        if (Date.now() > deadline) {
+          runtime.dispose('timeout')
+          failure = { code: 'TIMEOUT', message: `${LOG} 单轮超过 ${this.turnTimeoutMs}ms` }
+          break
         }
       }
 
-      yield* close()
-
+      yield* closeBlock()
       if (options.signal?.aborted === true) {
         yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: '请求已取消' } } }
-        settled = true
         return
       }
       if (usage !== undefined) yield { type: 'usage', usage }
       if (failure !== undefined) {
         yield { type: 'finish', reason: { kind: 'error', failure } }
-        settled = true
         return
       }
-      if (stderr.trim().length > 0) this.logger?.debug?.(`${LOG} stderr: ${stderr.trim().slice(-400)}`)
-      yield { type: 'finish', reason: { kind: finishKind } }
-      settled = true
+      yield { type: 'finish', reason: { kind: 'stop' } }
     } finally {
-      clearTimeout(timer)
       options.signal?.removeEventListener?.('abort', onAbort)
-      if (!settled) child.kill('SIGTERM')
     }
   }
+}
+
+function isSameOrigin(req) {
+  const origin = req.headers?.origin
+  if (typeof origin !== 'string') return true
+  try {
+    return new URL(origin).host === req.headers.host
+  } catch {
+    return false
+  }
+}
+
+function sendJson(res, status, body) {
+  res.statusCode = status
+  res.setHeader('content-type', 'application/json; charset=utf-8')
+  res.end(JSON.stringify(body))
 }
 
 export function apply(ctx, config = {}) {
   const adapter = new AgyAdapter(config, ctx.logger)
   const provider = config.provider ?? 'agy'
   ctx.llm.registerAdapter([provider], adapter)
-  ctx.logger?.info?.(`${LOG} provider "${provider}" 已注册（agy: ${adapter.bin}）`)
+  ctx.logger?.info?.(`${LOG} provider "${provider}" 已注册（agy: ${adapter.bin}，会话级常驻）`)
+
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['webServer'], (host) => {
+      const server = host?.webServer ?? ctx.webServer
+      if (typeof server?.register !== 'function') return
+      server.register({
+        kind: 'exact',
+        path: '/__agy-provider/state',
+        handler: (req, res) => {
+          if (!isSameOrigin(req)) return sendJson(res, 403, { error: 'forbidden' })
+          sendJson(res, 200, { sessions: adapter.listSessions() })
+        },
+      })
+      server.register({
+        kind: 'exact',
+        path: '/__agy-provider/kill',
+        handler: (req, res) => {
+          if (!isSameOrigin(req)) return sendJson(res, 403, { error: 'forbidden' })
+          if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' })
+          let body = ''
+          req.on('data', (chunk) => { body += String(chunk) })
+          req.on('end', () => {
+            let sessionId = ''
+            try { sessionId = String(JSON.parse(body || '{}').sessionId ?? '') } catch { /* ignore */ }
+            if (sessionId.length === 0) return sendJson(res, 400, { error: 'sessionId required' })
+            const killed = adapter.killSession(sessionId)
+            sendJson(res, killed ? 200 : 404, { ok: killed })
+          })
+        },
+      })
+    })
+  }
 }
