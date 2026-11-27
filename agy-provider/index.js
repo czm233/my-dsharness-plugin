@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
 export const name = 'agy-provider'
-export const inject = ['llm']
+export const inject = ['llm', 'tools']
 
 const LOG = '[agy-provider]'
 const DEFAULT_IDLE_MS = 30 * 60 * 1000
@@ -716,12 +716,144 @@ function sendJson(res, status, body) {
   res.end(JSON.stringify(body))
 }
 
+
+/** 工具用的一次性执行：起一个 agy 进程把任务跑完，收全文。 */
+function runAgyOnce(adapter, prompt, model, workdir, timeoutMs = 900_000) {
+  return new Promise((resolve, reject) => {
+    const args = ['-p', prompt, '--output-format', 'stream-json', ...permissionArgs(adapter.config.permissionMode ?? 'skip')]
+    if (model.length > 0) args.push('--model', model)
+    const child = spawn(adapter.bin, args, {
+      cwd: workdir ?? adapter.workspaceRoot,
+      env: process.env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let stderr = ''
+    let text = ''
+    let usage = null
+    let conversationId = ''
+    let settled = false
+    child.stderr?.on('data', (chunk) => { stderr = (stderr + String(chunk)).slice(-2000) })
+
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      try { child.kill('SIGKILL') } catch { /* ignore */ }
+      reject(new Error(`agy 超过 ${Math.round(timeoutMs / 1000)} 秒没有结束`))
+    }, timeoutMs)
+    timer.unref?.()
+
+    createInterface({ input: child.stdout, crlfDelay: Infinity }).on('line', (line) => {
+      const raw = line.trim()
+      if (raw.length === 0) return
+      let event
+      try { event = JSON.parse(raw) } catch { return }
+      if (event.event === 'init' && typeof event.conversation_id === 'string') conversationId = event.conversation_id
+      if (event.event === 'step_update' && event.step_update?.step_type === 'agent_response') {
+        text += event.step_update.text_delta ?? ''
+      }
+      if (event.event === 'result' && settled === false) {
+        settled = true
+        clearTimeout(timer)
+        usage = event.result?.usage ?? null
+        const status = event.result?.status ?? 'SUCCESS'
+        try { child.kill('SIGTERM') } catch { /* ignore */ }
+        if (status !== 'SUCCESS') {
+          reject(new Error(`agy 状态 ${status}${event.result?.error ? `: ${event.result.error}` : ''}`))
+          return
+        }
+        resolve({ text: text.trim(), usage, conversationId })
+      }
+    })
+
+    child.on('error', (error) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      reject(new Error(`agy 启动失败：${error.message}`))
+    })
+    child.on('exit', () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      reject(new Error(`agy 没有给出结果${stderr.length > 0 ? `：${stderr.slice(-300)}` : ''}`))
+    })
+  })
+}
+
+const TOOL_NAME = 'agy_task'
+const TOOL_DESCRIPTION = 'Hand a self-contained task to the local Antigravity CLI (agy) and get its finished answer back. '
+  + 'agy runs headless in the workspace with its own file/command tools, so it can build, edit and verify things by itself. '
+  + 'Use it whenever the user explicitly wants agy / Antigravity to do the work (for example "让 agy 做", "delegate this to agy"). '
+  + 'Only agy-served models are selectable, so this never bills another paid channel. '
+  + 'The task description must be self-contained: say what to build, where to put it, and what "done" looks like. '
+  + 'Returns {output, model, conversationId, usage}: `output` is agy\'s final message.'
+
 export function apply(ctx, config = {}) {
   const adapter = new AgyAdapter(config, ctx.logger)
   const provider = config.provider ?? 'agy'
   ctx.llm.registerAdapter([provider], adapter)
   globalThis.__agyProviderAdapter = adapter
   ctx.logger?.info?.(`${LOG} provider "${provider}" 已注册（agy: ${adapter.bin}，会话级常驻）`)
+
+
+  ctx.inject(['tools'], (host) => {
+    const tools = host?.tools ?? ctx.tools
+    if (typeof tools?.register !== 'function') return
+    const dispose = tools.register({
+      name: TOOL_NAME,
+      description: TOOL_DESCRIPTION,
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          task: {
+            type: 'string',
+            description: 'The full task for agy: what to do, where the files go, and what counts as done.',
+          },
+          model: {
+            type: 'string',
+            description: 'Optional agy model id (gemini-4-hydrogen-high, gemini-4-hydrogen-low, gemini-3.8-flash-high, claude-sonnet-4-6, ...). Defaults to gemini-4-hydrogen-high.',
+          },
+          workdir: {
+            type: 'string',
+            description: 'Optional absolute directory agy should work in. Defaults to this session\'s workspace.',
+          },
+        },
+        required: ['task'],
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            output: { type: 'string' },
+            model: { type: 'string' },
+            conversationId: { type: 'string' },
+          },
+        },
+        render: (_args, value) => [{ type: 'text', text: value.output }],
+      },
+      async execute(args) {
+        const task = String(args?.task ?? '').trim()
+        if (task.length === 0) throw new Error('task must be a non-empty string')
+        const wanted = String(args?.model ?? '').trim() || config.defaultModel || 'gemini-4-hydrogen-high'
+        const workdir = String(args?.workdir ?? '').trim()
+        const target = workdir.length > 0 ? workdir : (config.workspaceRoot || process.cwd())
+        logLine(`tool agy_task model=${wanted} cwd=${target} chars=${task.length}`)
+        const result = await runAgyOnce(adapter, task, wanted, target)
+        logLine(`tool done model=${wanted} out=${result.usage?.output_tokens ?? '?'}`)
+        const output = result.text.length > 0 ? result.text : '（agy 没有输出正文）'
+        return {
+          output: output.length > 20_000 ? `${output.slice(0, 20_000)}\n…（已截断）` : output,
+          model: wanted,
+          conversationId: result.conversationId,
+        }
+      },
+    })
+    if (typeof ctx.effect === 'function' && typeof dispose === 'function') {
+      ctx.effect(() => () => { try { dispose() } catch { /* ignore */ } }, 'agy-provider: agy_task tool')
+    }
+  })
 
   if (typeof ctx.inject === 'function') {
     ctx.inject(['webServer'], (host) => {
