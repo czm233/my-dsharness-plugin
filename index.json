@@ -2170,7 +2170,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "commit": "PENDING",
+            "commit": "a32af944d4c64c4d35dad91373dd42ca55503c3c",
             "path": "image-reject-heal"
           }
         }
