@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "agy 供应商",
+    "description": "把本机 Antigravity CLI（agy）注册成 DSH 的模型供应商路由，模型列表来自 agy models。"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "agy Provider",
+    "description": "Expose the local Antigravity CLI (agy) as a DeepSeek Harness model provider route."
+  }
+}

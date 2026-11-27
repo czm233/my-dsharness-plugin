@@ -1,0 +1,19 @@
+# agy-provider —— 把本机 Antigravity CLI (agy) 注册成 DSH 的模型供应商路由。
+#
+# 一个 DSH 请求 = spawn 一次 agy --print；agy 用它自己的工具干活，
+# 我们只把它的文本增量翻译成 DSH 的 StreamChunk。
+#
+# 可选配置：
+#   - id: agy-provider
+#     config:
+#       provider: agy            # 路由名，模型选择器里显示的名字
+#       agyPath: /path/to/agy    # 默认自动找 ~/.local/bin/agy
+#       defaultModel: ''         # 空 = 用 agy 自己的默认模型
+#       permissionMode: skip     # skip | accept-edits | plan
+#       workspaceRoot: ''        # agy 的工作目录，空 = DSH 进程 cwd
+#       timeoutMs: 900000
+
+- insert:
+    - id: agy-provider
+      name: '@local/agy-provider'
+      config: {}
