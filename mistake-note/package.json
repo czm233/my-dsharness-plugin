@@ -1,6 +1,6 @@
 {
   "name": "@local/mistake-note",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "type": "module",
   "description": "犯错提示：用户指出答错或答偏时，由代码在会话里强制显示提示语，不依赖模型自觉。",

@@ -9,8 +9,7 @@ window.__ModuleLoader__.load({
     const { useState, useEffect, useRef } = React
 
     const NS = 'mistakeNote'
-    const RPC_CHANNEL = '/api'
-    const RPC_METHOD = 'mistake-note/rpc'
+    const ROUTE = '/api/mistake-note/rpc'
 
     const zh = { label: '犯错提示' }
     const en = { label: 'Mistake notice' }
@@ -21,14 +20,16 @@ window.__ModuleLoader__.load({
       .mnh-text{font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary);white-space:pre-wrap;word-break:break-word;margin:0}
     `
 
-    /** One carrier RPC round trip; every failure becomes a readable Error. */
-    function makeRpc(ctx) {
+    /** One POST to the host route; plain fetch so it works without any client service. */
+    function makeRpc() {
       return async function callRpc(action, args) {
-        const service = ctx.get('connection')
-        if (service === undefined || service === null || typeof service.rpc?.call !== 'function') {
-          throw new Error('connection service is unavailable')
-        }
-        const result = await service.rpc.call(RPC_CHANNEL, RPC_METHOD, { action, ...args })
+        const response = await fetch(ROUTE, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action, ...args }),
+        })
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        const result = await response.json()
         if (result === null || typeof result !== 'object' || result.ok !== true) {
           throw new Error(String(result?.error?.message ?? 'rpc returned no payload'))
         }
@@ -83,6 +84,12 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
+        const callRpc = makeRpc()
+        const beat = (detail) => callRpc('hello', { detail }).catch(() => {})
+
+        // 心跳放最前面：只要这一半被加载并执行，宿主就会留下记录。
+        beat('apply-start')
+
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'mistake-note: dictionaries')
 
         ctx.effect(() => {
@@ -93,10 +100,7 @@ window.__ModuleLoader__.load({
           return () => { tag.remove() }
         }, 'mistake-note: stylesheet')
 
-        const callRpc = makeRpc(ctx)
-
-        // 心跳：客户端这一半真的加载起来时留一条记录，便于区分「没加载」和「加载了但请求失败」。
-        callRpc('hello', { detail: 'client apply' }).catch(() => {})
+        beat('apply-end')
 
         ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
           name: 'conversation.chat.turnTail',
