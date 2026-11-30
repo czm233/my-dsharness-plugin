@@ -1,6 +1,6 @@
-// Browser half of the mistake-note plugin: shows the apology note in any turn whose opening
-// user message points out a wrong or off-target answer. The decision and the text come from the
-// host route, so this row does not depend on the model choosing to reproduce it.
+// Browser half of the mistake-note plugin: display only. The host scans every closed turn on
+// `turn/end` and stores the verdict; this row just reads it, so detection never depends on the
+// client being loaded or on the model choosing to reproduce the note.
 window.__ModuleLoader__.load({
   id: '@local/mistake-note',
   factory(require) {
@@ -57,7 +57,7 @@ window.__ModuleLoader__.load({
         }
         if (status === 'running' || status === 'streaming') return undefined
         let cancelled = false
-        // The durable log flushes a moment after the turn closes.
+        // The host writes the verdict right after turn/end; retry briefly if it is not there yet.
         const RETRIES = 3
         const RETRY_DELAY = 500
         const run = (triesLeft) => {
@@ -65,7 +65,7 @@ window.__ModuleLoader__.load({
             if (cancelled) return
             if (value?.triggered === true && typeof value.note === 'string' && value.note !== '') {
               setState({ kind: 'ready', note: value.note })
-            } else if (triesLeft > 0) setTimeout(() => { if (!cancelled) run(triesLeft - 1) }, RETRY_DELAY)
+            } else if (value === null && triesLeft > 0) setTimeout(() => { if (!cancelled) run(triesLeft - 1) }, RETRY_DELAY)
             else setState({ kind: 'idle' })
           }).catch((error) => {
             if (!cancelled) setState({ kind: 'idle' })
@@ -109,7 +109,7 @@ window.__ModuleLoader__.load({
           order: 20,
           locale: NS,
           inject: () => ({
-            fetchTurn: (sessionId, turn) => callRpc('turn', { sessionId: String(sessionId), turn }),
+            fetchTurn: (sessionId, turn) => callRpc('result', { sessionId: String(sessionId), turn }),
             reportError: (detail) => callRpc('client-error', { detail }).catch(() => {}),
           }),
         }, MistakeNotice))

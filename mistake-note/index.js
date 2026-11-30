@@ -1,7 +1,8 @@
 /**
- * Host half of the mistake-note plugin: serves the note text and decides whether this turn's
- * assistant answer admits a mistake. The client shows that note itself, so the protocol no
- * longer depends on the model remembering to.
+ * Host half of the mistake-note plugin. Detection lives here: on every `turn/end` session event
+ * the host scans that turn's assistant answers for admission wording and remembers the verdict.
+ * The client only displays the stored verdict, so a broken or unloaded client can never disable
+ * detection itself.
  */
 import { appendFile, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -62,7 +63,7 @@ export function strip(text, note) {
   return String(text).split(note).join('')
 }
 
-/** One JSONL line per run, so the caller can prove the script actually executed. */
+/** One JSONL line per run, so the caller can prove the hook actually executed. */
 async function appendLog(entry) {
   try {
     await appendFile(LOG_PATH, JSON.stringify(entry) + '\n', 'utf8')
@@ -85,34 +86,70 @@ async function loadTriggers() {
   }
 }
 
-async function rpcTurn(ctx, payload) {
-  const sessionId = String(payload.sessionId ?? '')
-  const turn = Number(payload.turn)
-  if (sessionId === '') throw new Error('sessionId is required')
-  if (!Number.isSafeInteger(turn) || turn < 0) throw new Error('turn must be a non-negative integer')
-  const query = ctx.get('sessionQuery')
-  if (query === undefined || query === null || typeof query.readSession !== 'function') {
-    throw new Error('sessionQuery.readSession is unavailable')
-  }
+/** Scan one closed turn straight from the live session log; no query-service round trip. */
+export async function scanTurn(session, turn) {
   const note = await readNote()
   if (note === '') return { triggered: false, note: '', matched: '' }
-  const snapshot = await query.readSession(sessionId)
-  const texts = assistantTexts(snapshot?.events ?? [], turn).map((text) => strip(text, note))
+  const texts = assistantTexts(session.snapshotEvents(), turn).map((text) => strip(text, note))
   const patterns = await loadTriggers()
   const matched = texts.find((text) => patterns.some((pattern) => pattern.test(text))) ?? ''
-  const result = { triggered: matched !== '', note, matched }
-  await appendLog({
-    time: new Date().toISOString(),
-    sessionId,
-    turn,
-    triggered: result.triggered,
-    matched: matched.slice(0, 80),
-  })
-  return result
+  return { triggered: matched !== '', note, matched }
 }
 
-/** One carrier RPC request; a failed parse or action becomes a readable error, never a 500 dump. */
-function serve(ctx) {
+export const name = 'mistake-note'
+
+export function apply(ctx) {
+  // Verdicts of closed turns, keyed `${sessionId}:${turn}`. Bounded so long sessions cannot grow it forever.
+  const results = new Map()
+  const MAX_RESULTS = 500
+  const remember = (key, value) => {
+    if (results.size >= MAX_RESULTS) results.delete(results.keys().next().value)
+    results.set(key, value)
+  }
+
+  ctx.inject(['connection'], (child) => {
+    // The hook itself: every turn/end published by any session triggers a scan on the host.
+    child.on('session/event', async (session, event) => {
+      if (event?.type !== 'turn/end') return
+      const turn = event.data?.turn
+      if (!Number.isSafeInteger(turn)) return
+      const sessionId = String(session.id)
+      try {
+        const result = await scanTurn(session, turn)
+        remember(`${sessionId}:${turn}`, result)
+        await appendLog({
+          time: new Date().toISOString(),
+          kind: 'turn-end',
+          sessionId,
+          turn,
+          triggered: result.triggered,
+          matched: result.matched.slice(0, 80),
+        })
+      } catch (error) {
+        await appendLog({
+          time: new Date().toISOString(),
+          kind: 'scan-error',
+          sessionId,
+          turn,
+          detail: String(error?.message ?? error).slice(0, 300),
+        })
+      }
+    })
+
+    child.effect(() => {
+      const dispose = child.connection.fetch.register({
+        path: ROUTE,
+        methods: ['POST'],
+        requestBody: 'buffered',
+        fetch: serve(child, results),
+      })
+      return () => { dispose() }
+    }, 'mistake-note: rpc route')
+  })
+}
+
+/** Display-only RPC: the client reads the verdict the host already computed. */
+function serve(ctx, results) {
   return async (request) => {
     const respond = (value) => new Response(JSON.stringify(value), {
       status: 200,
@@ -127,9 +164,10 @@ function serve(ctx) {
     try {
       const action = String(body?.action ?? '')
       let value
-      if (action === 'turn') value = await rpcTurn(ctx, body)
-      else if (action === 'note') value = { note: await readNote() }
-      else if (action === 'hello' || action === 'client-error') {
+      if (action === 'result') {
+        const key = `${String(body?.sessionId ?? '')}:${Number(body?.turn)}`
+        value = results.get(key) ?? null
+      } else if (action === 'hello' || action === 'client-error') {
         await appendLog({
           time: new Date().toISOString(),
           kind: action,
@@ -137,8 +175,7 @@ function serve(ctx) {
           detail: String(body?.detail ?? '').slice(0, 300),
         })
         value = { ok: true }
-      }
-      else throw new Error(`unknown action ${JSON.stringify(action)}`)
+      } else throw new Error(`unknown action ${JSON.stringify(action)}`)
       return respond({ ok: true, value })
     } catch (error) {
       return respond({
@@ -147,20 +184,4 @@ function serve(ctx) {
       })
     }
   }
-}
-
-export const name = 'mistake-note'
-
-export function apply(ctx) {
-  ctx.inject(['sessionQuery', 'connection'], (child) => {
-    child.effect(() => {
-      const dispose = child.connection.fetch.register({
-        path: ROUTE,
-        methods: ['POST'],
-        requestBody: 'buffered',
-        fetch: serve(child),
-      })
-      return () => { dispose() }
-    }, 'mistake-note: rpc route')
-  })
 }

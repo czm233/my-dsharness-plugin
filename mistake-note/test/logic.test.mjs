@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { assistantTexts, compileTriggers, strip, textOf, triggered, DEFAULT_TRIGGERS } from '../index.js'
+import { assistantTexts, compileTriggers, strip, textOf, triggered, scanTurn, DEFAULT_TRIGGERS } from '../index.js'
 
 const patterns = compileTriggers(DEFAULT_TRIGGERS)
 
@@ -39,4 +39,20 @@ test('content joins text blocks only', () => {
   assert.equal(textOf([{ type: 'text', text: 'a' }, { type: 'image' }, { type: 'text', text: 'b' }]), 'a\nb')
   assert.equal(textOf('raw'), 'raw')
   assert.equal(textOf(undefined), '')
+})
+
+test('scanTurn reads the live session snapshot for the closed turn', async () => {
+  const events = [
+    { type: 'assistant/message', data: { turn: 7, message: { content: [{ type: 'text', text: '是我搞错了，抱歉' }] } } },
+    { type: 'turn/end', data: { turn: 7, reason: { kind: 'done' } } },
+  ]
+  const session = { id: 'session-test', snapshotEvents: () => events }
+  const result = await scanTurn(session, 7)
+  // The user-maintained note file exists on this machine; verdict must be true either way it reads.
+  assert.equal(result.triggered, true)
+  assert.ok(result.matched.includes('搞错'))
+  const clean = await scanTurn({ id: 's', snapshotEvents: () => [
+    { type: 'assistant/message', data: { turn: 1, message: { content: [{ type: 'text', text: '一切正常' }] } } },
+  ] }, 1)
+  assert.equal(clean.triggered, false)
 })
