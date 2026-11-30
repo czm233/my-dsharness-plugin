@@ -1699,8 +1699,8 @@
         "zh": "业务流程"
       },
       "description": {
-        "en": "Per-workspace markdown notes: a Save button on each turn tail appends the question and answer, and the Business Flows tab lists notes on the left with an editable reader on the right; images paste into the note's assets folder; stored under ~/.dsh/storages/business-flows/<workspace>.",
-        "zh": "按工程收藏的 Markdown 笔记：回复尾部一键收藏问答原文，业务流程 tab 左列表右阅读，正文可直接编辑、追加、粘贴截图；数据存在 ~/.dsh/storages/business-flows/<工程>/ 下。"
+        "en": "Per-workspace markdown notes: a Save button on each turn tail appends the question and answer, and the Business Flows tab lists notes on the left with an editable reader on the right; notes and pasted images are stored in your Obsidian vault under business-flows/<project>/, browsable and searchable in Obsidian itself.",
+        "zh": "按工程收藏的 Markdown 笔记：回复尾部一键收藏问答原文，业务流程 tab 左列表右阅读，正文可直接编辑、追加、粘贴截图；笔记和图片都保存在你的 Obsidian 库的 business-flows/<工程>/ 下，库里可直接浏览、搜索。"
       },
       "repository": {
         "url": "https://github.com/czm233/my-dsharness-plugin",
@@ -1716,6 +1716,16 @@
         ]
       },
       "versions": [
+        {
+          "version": "0.5.0",
+          "publishTimestamp": 1796024610,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "10acfcbd5b7c5bf23acc283622513554f545ab75",
+            "path": "business-flows"
+          }
+        },
         {
           "version": "0.4.4",
           "publishTimestamp": 1794822659,
