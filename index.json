@@ -2272,7 +2272,7 @@
       },
       "description": {
         "en": "Shows the local apology note in any turn whose opening message points out a wrong or off-target answer, so the protocol no longer depends on the model remembering to reproduce it.",
-        "zh": "犯错提示：用户指出答错或答偏时，由代码在会话里强制显示 ~/.dsh/mistake-note.txt 的内容，不依赖模型自觉；按 turn/start 边界只取用户原文，触发词可在 ~/.dsh/mistake-note-trigger.txt 覆盖。"
+        "zh": "犯错提示：扫我这一轮回答里的认错措辞（我答错/我漏了/是我的错等），命中就由代码在回答下方显示 ~/.dsh/mistake-note.txt 的内容，不依赖模型自觉；提示语自身会被排除以免自我循环，触发词可在 ~/.dsh/mistake-note-trigger.txt 覆盖。"
       },
       "repository": {
         "url": "https://github.com/czm233/my-dsharness-plugin",
@@ -2307,6 +2307,14 @@
         {
           "version": "0.1.2",
           "commit": "65a4bb4",
+          "repository": {
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "directory": "mistake-note"
+          }
+        },
+        {
+          "version": "0.2.0",
+          "commit": "4f099e5",
           "repository": {
             "url": "https://github.com/czm233/my-dsharness-plugin",
             "directory": "mistake-note"
