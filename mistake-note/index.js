@@ -1,7 +1,7 @@
 /**
- * Host half of the mistake-note plugin: serves the note text and decides whether the user
- * message that opened a turn was pointing out a wrong or off-target answer. The client shows
- * that note itself, so the protocol no longer depends on the model remembering to.
+ * Host half of the mistake-note plugin: serves the note text and decides whether this turn's
+ * assistant answer admits a mistake. The client shows that note itself, so the protocol no
+ * longer depends on the model remembering to.
  */
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -11,11 +11,10 @@ const ROUTE = '/api/mistake-note/rpc'
 const NOTE_PATH = join(homedir(), '.dsh', 'mistake-note.txt')
 const TRIGGER_PATH = join(homedir(), '.dsh', 'mistake-note-trigger.txt')
 
-/** Correction wording used when no local trigger file exists; one regular expression per line. */
+/** First-person admission wording scanned in the answer when no local trigger file exists. */
 export const DEFAULT_TRIGGERS = [
-  '(?<!对)不对', '错了', '搞错', '答非所问',
-  '我.{0,6}(没懂|没看懂|看不懂)',
-  '说错', '答错', '理解错', '不是这个', '不是这样', '胡说', '瞎说',
+  '我(之前|刚才|刚刚|上面|又|确实|真的|已经)?(错|搞错|说错|答错|理解错|看错|犯了|漏了|搞砸)',
+  '是我的(错|问题)',
 ]
 
 /** Compile one pattern per non-empty, non-comment line; a bad line is skipped, never fatal. */
@@ -39,36 +38,27 @@ export function textOf(content) {
     .join('\n')
 }
 
-/** Source kinds that carry the user's own words; injected context never triggers the note. */
-const USER_KINDS = new Set(['user', 'edit-restart'])
-
-/**
- * User messages that opened the given turn, in log order. User events carry no turn field,
- * so the window is what falls after this turn's `turn/start` and before the next one.
- */
-export function userTexts(events, turn) {
-  const startSeq = events.find((event) => event?.type === 'turn/start' && event?.data?.turn === turn)?.seq
-  if (!Number.isSafeInteger(startSeq)) return []
-  let endSeq = Infinity
-  for (const event of events) {
-    if (event?.type !== 'turn/start') continue
-    const at = event?.data?.turn
-    if (Number.isSafeInteger(at) && at > turn && event.seq > startSeq) endSeq = Math.min(endSeq, event.seq)
-  }
+/** Text of this turn's assistant answers, in log order; reasoning blocks are not wording. */
+export function assistantTexts(events, turn) {
   const texts = []
   for (const event of events) {
-    if (event?.type !== 'user/message') continue
-    if (typeof event.seq !== 'number' || event.seq <= startSeq || event.seq >= endSeq) continue
-    if (!USER_KINDS.has(event?.data?.source?.kind)) continue
-    const text = textOf(event.data?.content ?? event.data?.message?.content)
+    if (event?.type !== 'assistant/message') continue
+    if (event?.data?.turn !== turn) continue
+    const text = textOf(event.data?.message?.content)
     if (text !== '') texts.push(text)
   }
   return texts
 }
 
-/** True when any of the user's messages for the turn reads as a correction. */
+/** True when the answer itself reads as admitting a mistake. */
 export function triggered(texts, patterns) {
   return texts.some((text) => patterns.some((pattern) => pattern.test(text)))
+}
+
+/** Drop the note itself from the answer, so printing it never re-triggers the next scan. */
+export function strip(text, note) {
+  if (note === '') return text
+  return String(text).split(note).join('')
 }
 
 async function readNote() {
@@ -99,7 +89,7 @@ async function rpcTurn(ctx, payload) {
   const note = await readNote()
   if (note === '') return { triggered: false, note: '', matched: '' }
   const snapshot = await query.readSession(sessionId)
-  const texts = userTexts(snapshot?.events ?? [], turn)
+  const texts = assistantTexts(snapshot?.events ?? [], turn).map((text) => strip(text, note))
   const patterns = await loadTriggers()
   const matched = texts.find((text) => patterns.some((pattern) => pattern.test(text))) ?? ''
   return { triggered: matched !== '', note, matched }

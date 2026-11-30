@@ -1,39 +1,38 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { compileTriggers, textOf, userTexts, triggered, DEFAULT_TRIGGERS } from '../index.js'
+import { assistantTexts, compileTriggers, strip, textOf, triggered, DEFAULT_TRIGGERS } from '../index.js'
 
 const patterns = compileTriggers(DEFAULT_TRIGGERS)
 
-test('correction wording triggers, ordinary questions do not', () => {
-  assert.equal(triggered(['你为什么没有触发这个钩子'], patterns), false)
-  assert.equal(triggered(['我还是没懂'], patterns), true)
-  assert.equal(triggered(['是我敲的？'], patterns), false)
-  assert.equal(triggered(['这个数据不对'], patterns), true)
-  // “对不对” is a question tag, not a correction; “懂还是没懂” asks whether I understood.
-  assert.equal(triggered(['我准备推送到云端并部署，对不对？'], patterns), false)
-  assert.equal(triggered(['懂还是没懂？'], patterns), false)
-  assert.equal(triggered(['错了，你应该说什么？'], patterns), true)
+test('an answer that admits a mistake triggers; a plain answer does not', () => {
+  assert.equal(triggered(['这块我之前搞错了，已改成按 turn 边界取'], patterns), true)
+  assert.equal(triggered(['插件已装好，宿主路由存活'], patterns), false)
+  assert.equal(triggered(['我理解错了你的意思'], patterns), true)
+  assert.equal(triggered(['这条路径没有权限'], patterns), false)
+})
+
+test('printing the note does not re-trigger the next scan', () => {
+  const note = '对不起用户我刚刚犯错了'
+  assert.equal(triggered([strip(`我是agent，${note}，下面正常回答`, note)], patterns), false)
+  assert.equal(triggered([strip('我是agent，我答错了', note)], patterns), true)
 })
 
 test('one bad pattern does not disable the rest', () => {
-  const list = compileTriggers(['([', '错了'])
+  const list = compileTriggers(['([', '我错'])
   assert.equal(list.length, 1)
-  assert.equal(triggered(['你错了'], list), true)
+  assert.equal(triggered(['是我错了'], list), true)
 })
 
-test('only the user messages inside a turn are read, never injected context', () => {
+test('only this turn’s answers are read, and reasoning is not wording', () => {
   const events = [
-    { type: 'turn/start', seq: 4, data: { turn: 1 } },
-    { type: 'user/message', seq: 5, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '上一轮的错' }] } },
-    { type: 'assistant/message', seq: 6, data: { turn: 1 } },
-    { type: 'turn/start', seq: 7, data: { turn: 2 } },
-    { type: 'user/message', seq: 8, data: { source: { kind: 'agent-instructions' }, content: [{ type: 'text', text: '系统指令' }] } },
-    { type: 'user/message', seq: 9, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '这轮的问题' }] } },
-    { type: 'assistant/message', seq: 10, data: { turn: 2 } },
+    { type: 'assistant/message', data: { turn: 1, message: { content: [{ type: 'text', text: '上一轮我错了' }] } } },
+    { type: 'assistant/message', data: { turn: 2, message: { content: [{ type: 'reasoning', text: '这里我错了' }, { type: 'text', text: '这轮正常' }] } } },
+    { type: 'user/message', data: { turn: 2, content: [{ type: 'text', text: '我错了' }] } },
   ]
-  assert.deepEqual(userTexts(events, 2), ['这轮的问题'])
-  assert.deepEqual(userTexts(events, 1), ['上一轮的错'])
-  assert.deepEqual(userTexts(events, 3), [])
+  assert.deepEqual(assistantTexts(events, 2), ['这轮正常'])
+  assert.deepEqual(assistantTexts(events, 1), ['上一轮我错了'])
+  assert.deepEqual(assistantTexts(events, 3), [])
+  assert.equal(triggered(assistantTexts(events, 2), patterns), false)
 })
 
 test('content joins text blocks only', () => {
