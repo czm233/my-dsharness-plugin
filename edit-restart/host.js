@@ -117,6 +117,35 @@ function pendingInboxIds(inbox) {
   return dropped
 }
 
+/**
+ * 从完整日志里汇总「已移出上下文」的内容（客户端置灰用）：
+ *   - `assistant/message` 的 turn → 整轮（含工具步骤）都标灰；
+ *   - `user/message` 的 data.id → 只遮到单条时按消息 id 兜底。
+ * 只认遮蔽标记（source kind edit-restart + surfaceOp replace）的 sourceEventSeqs，
+ * 被遮事件本身仍在日志里，取的是它们的 turn / id。
+ * @returns {{ ids: string[], turns: number[] }}
+ */
+function shadowedSummary(events) {
+  const list = Array.isArray(events) ? events : []
+  const bySeq = new Map()
+  for (const event of list) {
+    if (event && typeof event.seq === 'number') bySeq.set(event.seq, event)
+  }
+  const ids = new Set()
+  const turns = new Set()
+  for (const event of list) {
+    if (event?.data?.source?.kind !== MARKER_SOURCE_KIND) continue
+    if (!event.surfaceOp || typeof event.surfaceOp !== 'object') continue
+    for (const seq of Array.isArray(event.sourceEventSeqs) ? event.sourceEventSeqs : []) {
+      const shadowed = bySeq.get(seq)
+      if (!shadowed) continue
+      if (shadowed.type === 'assistant/message' && Number.isSafeInteger(shadowed.data?.turn)) turns.add(shadowed.data.turn)
+      else if (shadowed.type === 'user/message' && shadowed.data?.id !== undefined) ids.add(String(shadowed.data.id))
+    }
+  }
+  return { ids: [...ids], turns: [...turns] }
+}
+
 /** 人发消息正文（附件用占位符表达，编辑器不复制二进制）。 */
 function messageText(event) {
   return (Array.isArray(event?.data?.content) ? event.data.content : [])
@@ -236,9 +265,10 @@ async function shadowResend(ctx, request) {
   }
   if (typeof agent.followup !== 'function') throw new Error('当前宿主没有 agent.followup，无法发出修改后的消息')
   agent.followup(message)
+  const summary = shadowedSummary(typeof session.snapshotEvents === 'function' ? session.snapshotEvents() : [])
   await appendLog([`resend session=${sessionId} message=${messageId} shadowed=${plan.shadowedSeqs.length}`
     + ` range=${plan.startSeq}..${plan.endSeq} droppedInbox=${dropped.length}`])
-  return { sent: true, shadowedCount: plan.shadowedSeqs.length, droppedInbox: dropped.length }
+  return { sent: true, shadowedCount: plan.shadowedSeqs.length, droppedInbox: dropped.length, ...summary }
 }
 
 /** 草稿发送：与 resend 同一条遮蔽路径。 */
@@ -246,7 +276,7 @@ async function sendDraft(ctx, draft) {
   return shadowResend(ctx, { sessionId: draft.sessionId, messageId: draft.messageId, text: draft.text })
 }
 
-export { planShadow, pendingInboxIds, humanMessageById, resolveSurfaceTarget, shadowResend, laterHumansOf }
+export { planShadow, pendingInboxIds, humanMessageById, resolveSurfaceTarget, shadowResend, laterHumansOf, shadowedSummary }
 
 export function apply(ctx) {
   // 把当前 Host 进程的 ctx 暴露给同进程的诊断脚本（桌面端没有控制台，只能由进程内脚本代调 RPC）。
@@ -301,6 +331,17 @@ export function apply(ctx) {
             const resolved = await resolveMessage(ctx, body)
             await appendLog([`resolve ${body.sessionId}#${body.messageId} -> ${JSON.stringify(resolved).slice(0, 160)}`])
             return Response.json({ ok: true, ...resolved })
+          }
+          if (action === 'shadowed') {
+            const sessionId = String(body.sessionId ?? '')
+            if (sessionId === '') return Response.json({ ok: false, error: 'sessionId is required' }, { status: 400 })
+            const query = typeof ctx.get === 'function' ? ctx.get('sessionQuery') : undefined
+            if (!query || typeof query.readSession !== 'function') throw new Error('sessionQuery is unavailable')
+            // 必须读完整日志：被遮事件已不在表面上（readSurface 里没有它们），只有全量日志能取到 turn / id。
+            const snapshot = typeof query.readSession === 'function'
+              ? await query.readSession(sessionId)
+              : await query.readSurface(sessionId)
+            return Response.json({ ok: true, ...shadowedSummary(snapshot?.events) })
           }
           if (action === 'drafts') {
             return Response.json({ ok: true, drafts: await readDrafts() })

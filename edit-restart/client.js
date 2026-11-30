@@ -608,6 +608,9 @@ window.__ModuleLoader__.load({
             throw new Error(t('sendFailed').replace('{message}', message))
           }
           diag('resend ok', { id, messageId, shadowedCount: payload.shadowedCount, droppedInbox: payload.droppedInbox })
+          // Host 顺手把这一刀遮掉的轮次 / 消息 id 一起带回来：不用再问一次就能置灰。
+          mergeShadow(id, payload)
+          schedule()
           return id
         } finally {
           resending.delete(id)
@@ -615,44 +618,40 @@ window.__ModuleLoader__.load({
       }
 
       // ---- 已移出上下文的旧内容：把被遮蔽的那几轮置灰 ----
-      // 真相来自会话日志：edit-restart 遮蔽标记的 sourceEventSeqs 就是被遮的事件序号；
+      // 真相在 Host：日志里 edit-restart 遮蔽标记的 sourceEventSeqs 就是被遮的事件序号，
       // 用 assistant/message 的 turn 认整轮、用 user/message 的 data.id 认单条气泡。
-      // 每个会话累积（客户端窗口按页加载，翻到的旧标记继续并进来，滚回来的旧内容照样是灰的）。
-      let shadowCache = { sessionId: null, ids: new Set(), turns: new Set() }
+      // Client 只持有会话窗口（历史按页加载，窗口里没有旧标记），所以一律问 Host。
+      let shadow = { sessionId: null, ids: new Set(), turns: new Set() }
+      let shadowPending = null
 
-      /** 取当前会话的 client Session（拿不到就返回 null，不猜）。 */
-      function sessionHandle(id) {
-        try {
-          const service = sessionsOf()
-          const binding = typeof service.binding === 'function' ? service.binding(id) : undefined
-          const candidate = binding?.session ?? binding
-          return candidate && typeof candidate.getSnapshot === 'function' ? candidate : null
-        } catch (_unavailable) {
-          return null
+      /** 合并一次 Host 汇总：同一会话只并集，滚回来的旧内容照样是灰的。 */
+      function mergeShadow(id, payload) {
+        if (shadow.sessionId !== id) shadow = { sessionId: id, ids: new Set(), turns: new Set() }
+        for (const value of Array.isArray(payload?.ids) ? payload.ids : []) shadow.ids.add(String(value))
+        for (const value of Array.isArray(payload?.turns) ? payload.turns : []) {
+          if (Number.isSafeInteger(value)) shadow.turns.add(value)
         }
       }
 
-      /** 把日志里所有 edit-restart 遮蔽标记翻译成「哪些轮次 / 哪些消息 id 已移出上下文」。 */
-      function shadowSetsOf(id) {
-        if (shadowCache.sessionId !== id) shadowCache = { sessionId: id, ids: new Set(), turns: new Set() }
-        const session = sessionHandle(id)
-        if (session === null) return shadowCache
-        const bySeq = new Map()
-        for (const entry of entriesOf(session)) {
-          const event = eventOf(entry)
-          if (event && typeof event.seq === 'number') bySeq.set(event.seq, event)
-        }
-        for (const event of bySeq.values()) {
-          if (event.data?.source?.kind !== 'edit-restart') continue
-          if (!event.surfaceOp || typeof event.surfaceOp !== 'object') continue
-          for (const seq of Array.isArray(event.sourceEventSeqs) ? event.sourceEventSeqs : []) {
-            const shadowed = bySeq.get(seq)
-            if (!shadowed) continue
-            if (shadowed.type === 'assistant/message' && Number.isSafeInteger(shadowed.data?.turn)) shadowCache.turns.add(shadowed.data.turn)
-            else if (shadowed.type === 'user/message' && shadowed.data?.id !== undefined) shadowCache.ids.add(String(shadowed.data.id))
-          }
-        }
-        return shadowCache
+      /** 会话切过来时问一次 Host（resend 的响应里也会带同一份汇总，省一次请求）。 */
+      function loadShadow(id) {
+        if (shadowPending === id) return
+        shadowPending = id
+        fetch('/api/edit-restart/rpc', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'shadowed', sessionId: id }),
+        }).then((response) => response.json()).then((payload) => {
+          if (!payload || payload.ok !== true) return
+          if (shadow.sessionId !== id) return
+          mergeShadow(id, payload)
+          diag('shadowed', { id, ids: shadow.ids.size, turns: shadow.turns.size })
+          schedule()
+        }).catch((error) => {
+          diag('shadowed failed', String(error?.message ?? error))
+        }).finally(() => {
+          if (shadowPending === id) shadowPending = null
+        })
       }
 
       /** 清掉上一轮扫描打的灰：React 会复用节点，属性每次重算，不能只加不减。 */
@@ -812,7 +811,10 @@ window.__ModuleLoader__.load({
         contentHost.setAttribute(HOST_ATTR, '')
         host = contentHost
         hits.clear()
-        const shadow = shadowSetsOf(next)
+        if (shadow.sessionId !== next) {
+          shadow = { sessionId: next, ids: new Set(), turns: new Set() }
+          loadShadow(next)
+        }
         clearShadow(contentHost)
         paintShadowTurns(contentHost, shadow)
         const liveRows = new Set()
@@ -853,8 +855,12 @@ window.__ModuleLoader__.load({
           if (current !== null) closeEditor()
           sessionId = next
         }
+        const shadowTotal = shadow.ids.size + shadow.turns.size
+        const painted = shadowTotal > 0
+          ? contentHost.querySelectorAll(`[${SHADOW_TURN_ATTR}]`).length + contentHost.querySelectorAll(`[${SHADOW_ATTR}]`).length
+          : 0
         report(`scan session=${next} users=${items.length} editable=${editable.length}`
-          + `${shadow.ids.size + shadow.turns.size > 0 ? ` shadowed=${shadow.ids.size}/${shadow.turns.size}` : ''}`)
+          + `${shadowTotal > 0 ? ` shadowed=${shadow.ids.size}/${shadow.turns.size} painted=${painted}` : ''}`)
         if (current !== null && current.slot.isConnected === false) closeEditor()
       }
 

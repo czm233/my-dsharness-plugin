@@ -53,8 +53,10 @@ global.setTimeout = (fn, ms) => { const handle = realSetTimeout(fn, ms); handle.
 global.clearTimeout = () => {}
 // fetch 桩：Host 的 resolve 通道可用（返回第 2 条人发消息 = seq 15 / turn 14）；
 // resend 通道记录调用并在失败场景可切换为报错。
-const rpcCalls = { resend: [] }
+const rpcCalls = { resend: [], shadowed: [] }
 let resendBehavior = { ok: true, sent: true, shadowedCount: 3, droppedInbox: 0 }
+// Host『shadowed』汇总桩：哪些轮次 / 哪些消息 id 已移出上下文。
+const shadowStub = { ids: [], turns: [] }
 global.fetch = async (url, options) => {
   const body = options && options.body ? JSON.parse(options.body) : {}
   if (String(url).includes('edit-restart/rpc') && body.action === 'resolve') {
@@ -67,6 +69,10 @@ global.fetch = async (url, options) => {
   if (String(url).includes('edit-restart/rpc') && body.action === 'resend') {
     rpcCalls.resend.push(body)
     return { status: 200, json: async () => resendBehavior }
+  }
+  if (String(url).includes('edit-restart/rpc') && body.action === 'shadowed') {
+    rpcCalls.shadowed.push(body)
+    return { status: 200, json: async () => ({ ok: true, ids: shadowStub.ids, turns: shadowStub.turns }) }
   }
   if (String(url).includes('edit-restart/rpc') && body.action === 'saveDraft') {
     return { status: 200, json: async () => ({ ok: true, draft: { id: 'draft-1' } }) }
@@ -466,25 +472,23 @@ console.log('[4] 连续点击 / 晚到超时 不得覆盖已打开的编辑器')
     JSON.stringify(rpcCalls.resend[0]))
 
   console.log('[8] 已移出上下文：被遮蔽的轮次置灰、不再提供「修改」')
-  // 会话日志里落下遮蔽标记（与 Host 真正写的形状一致：edit-restart 源 + replace + sourceEventSeqs）。
-  // 标记 A 盖住 seq 15..16（turn 2 = flow-2 及其回复）→ 按轮标记；
-  // 标记 B 只盖 seq 8（flow-1，没有助手回复）→ 按消息 id 兜底标记单条。
-  events.push({
-    type: 'user/message', seq: 20, sourceEventSeqs: [15, 16],
-    surfaceOp: { op: 'replace', startSeq: 15, endSeq: 16 },
-    data: { id: 'marker-1', source: { kind: 'edit-restart' }, content: [{ type: 'text', text: '(empty message)' }] },
-  })
-  events.push({
-    type: 'user/message', seq: 21, sourceEventSeqs: [8],
-    surfaceOp: { op: 'replace', startSeq: 8, endSeq: 8 },
-    data: { id: 'marker-2', source: { kind: 'edit-restart' }, content: [{ type: 'text', text: '(empty message)' }] },
-  })
-  // 官方 Chat 的 flow 包装层带 data-chat-turn；这里把第二条消息的 turn 标出来。
+  // Host 汇总桩：turn 2（flow-2 及其回复）按轮置灰；flow-1 没有助手回复，按消息 id 兜底。
+  shadowStub.ids = ['flow-1']
+  shadowStub.turns = [2]
   other.second.row.setAttribute('data-chat-turn', '2')
+  // 换个会话 id 触发一次「切会话 → 问 Host 要汇总」的完整链路。
+  other.content.setAttribute('data-conversation-session', 'sess-2-shadowed')
   flushMutations()
+  const firstScan = rafQueue
+  rafQueue = []
+  for (const fn of firstScan) fn() // 切会话后的扫描：发起 Host 汇总请求
+  for (let tick = 0; tick < 8; tick += 1) await Promise.resolve()
   const shadowPainted = rafQueue
   rafQueue = []
-  for (const fn of shadowPainted) fn()
+  for (const fn of shadowPainted) fn() // 汇总回来后的重扫：真正打灰
+  check('切会话时向 Host 要『已移出上下文』汇总',
+    rpcCalls.shadowed.some((call) => call.sessionId === 'sess-2-shadowed'),
+    JSON.stringify(rpcCalls.shadowed))
   check('被遮轮次的 flow 节点打上置灰标记', other.second.row.hasAttribute('data-edit-restart-shadowed-turn'))
   check('置灰的轮次带悬停说明', other.second.row.getAttribute('title') === 'shadowed',
     String(other.second.row.getAttribute('title')))

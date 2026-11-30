@@ -9,7 +9,7 @@
  *
  * 用法：node edit-restart/test/shadow-boundary.mjs
  */
-import { planShadow, pendingInboxIds, humanMessageById, resolveSurfaceTarget, laterHumansOf } from '../host.js'
+import { planShadow, pendingInboxIds, humanMessageById, resolveSurfaceTarget, laterHumansOf, shadowedSummary } from '../host.js'
 
 const failures = []
 const check = (label, condition, detail) => {
@@ -138,6 +138,25 @@ console.log('[8] 旧消息确认：数目标之后还有几条人发消息')
 }
 
 console.log('')
+console.log('[9] 界面置灰：按遮蔽标记汇总「已移出上下文的轮次 / 消息 id」')
+{
+  const events = [
+    { type: 'user/message', seq: 10, data: { id: 'u-1', source: { kind: 'user' } } },
+    { type: 'assistant/message', seq: 11, data: { turn: 17, step: 1 } },
+    { type: 'user/message', seq: 12, data: { id: 'u-2', source: { kind: 'user' } } },
+    { type: 'user/message', seq: 20, sourceEventSeqs: [10, 11], surfaceOp: { op: 'replace', startSeq: 10, endSeq: 11 }, data: { source: { kind: 'edit-restart' } } },
+    { type: 'user/message', seq: 21, sourceEventSeqs: [12], surfaceOp: { op: 'replace', startSeq: 12, endSeq: 12 }, data: { source: { kind: 'edit-restart' } } },
+  ]
+  const summary = shadowedSummary(events)
+  check('assistant 的 turn 收进 turns', JSON.stringify(summary.turns) === '[17]', JSON.stringify(summary))
+  check('被遮的 user 消息 id 收进 ids', JSON.stringify(summary.ids.sort()) === '["u-1","u-2"]', JSON.stringify(summary))
+  check('没有标记时为空', JSON.stringify(shadowedSummary(events.slice(0, 3))) === '{"ids":[],"turns":[]}',
+    JSON.stringify(shadowedSummary(events.slice(0, 3))))
+  check('非 edit-restart 的 replace 不算（例如 /compact）',
+    JSON.stringify(shadowedSummary([events[0], events[1], { type: 'user/message', seq: 30, sourceEventSeqs: [10, 11], surfaceOp: { op: 'replace', startSeq: 10, endSeq: 11 }, data: { source: { kind: 'compaction' } } }])) === '{"ids":[],"turns":[]}')
+  check('空日志不崩溃', JSON.stringify(shadowedSummary(undefined)) === '{"ids":[],"turns":[]}')
+}
+
 if (failures.length > 0) {
   console.error(`✗ ${failures.length} 项失败`)
   process.exit(1)
