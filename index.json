@@ -1622,6 +1622,16 @@
             "commit": "28d192f7e7dfd071ce7f40d299c6a5427040c94d",
             "path": "edit-restart"
           }
+        },
+        {
+          "version": "0.22.4",
+          "publishTimestamp": 1796010509,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "78ccaa7c3f1baad471e345ab6abdfc1130bacef1",
+            "path": "edit-restart"
+          }
         }
       ]
     },
