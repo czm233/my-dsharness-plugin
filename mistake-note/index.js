@@ -3,13 +3,14 @@
  * assistant answer admits a mistake. The client shows that note itself, so the protocol no
  * longer depends on the model remembering to.
  */
-import { readFile } from 'node:fs/promises'
+import { appendFile, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 const ROUTE = '/api/mistake-note/rpc'
 const NOTE_PATH = join(homedir(), '.dsh', 'mistake-note.txt')
 const TRIGGER_PATH = join(homedir(), '.dsh', 'mistake-note-trigger.txt')
+const LOG_PATH = join(homedir(), '.dsh', 'mistake-note.log')
 
 /** First-person admission wording scanned in the answer when no local trigger file exists. */
 export const DEFAULT_TRIGGERS = [
@@ -61,6 +62,13 @@ export function strip(text, note) {
   return String(text).split(note).join('')
 }
 
+/** One JSONL line per run, so the caller can prove the script actually executed. */
+async function appendLog(entry) {
+  try {
+    await appendFile(LOG_PATH, JSON.stringify(entry) + '\n', 'utf8')
+  } catch { /* logging must never break the turn */ }
+}
+
 async function readNote() {
   try {
     return (await readFile(NOTE_PATH, 'utf8')).trimEnd()
@@ -92,7 +100,15 @@ async function rpcTurn(ctx, payload) {
   const texts = assistantTexts(snapshot?.events ?? [], turn).map((text) => strip(text, note))
   const patterns = await loadTriggers()
   const matched = texts.find((text) => patterns.some((pattern) => pattern.test(text))) ?? ''
-  return { triggered: matched !== '', note, matched }
+  const result = { triggered: matched !== '', note, matched }
+  await appendLog({
+    time: new Date().toISOString(),
+    sessionId,
+    turn,
+    triggered: result.triggered,
+    matched: matched.slice(0, 80),
+  })
+  return result
 }
 
 /** One carrier RPC request; a failed parse or action becomes a readable error, never a 500 dump. */
