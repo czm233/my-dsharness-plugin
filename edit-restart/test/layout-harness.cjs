@@ -465,6 +465,35 @@ console.log('[4] 连续点击 / 晚到超时 不得覆盖已打开的编辑器')
     rpcCalls.resend[0]?.messageId === 'flow-1' && rpcCalls.resend[0]?.sessionId === 'sess-2',
     JSON.stringify(rpcCalls.resend[0]))
 
+  console.log('[8] 已移出上下文：被遮蔽的轮次置灰、不再提供「修改」')
+  // 会话日志里落下遮蔽标记（与 Host 真正写的形状一致：edit-restart 源 + replace + sourceEventSeqs）。
+  // 标记 A 盖住 seq 15..16（turn 2 = flow-2 及其回复）→ 按轮标记；
+  // 标记 B 只盖 seq 8（flow-1，没有助手回复）→ 按消息 id 兜底标记单条。
+  events.push({
+    type: 'user/message', seq: 20, sourceEventSeqs: [15, 16],
+    surfaceOp: { op: 'replace', startSeq: 15, endSeq: 16 },
+    data: { id: 'marker-1', source: { kind: 'edit-restart' }, content: [{ type: 'text', text: '(empty message)' }] },
+  })
+  events.push({
+    type: 'user/message', seq: 21, sourceEventSeqs: [8],
+    surfaceOp: { op: 'replace', startSeq: 8, endSeq: 8 },
+    data: { id: 'marker-2', source: { kind: 'edit-restart' }, content: [{ type: 'text', text: '(empty message)' }] },
+  })
+  // 官方 Chat 的 flow 包装层带 data-chat-turn；这里把第二条消息的 turn 标出来。
+  other.second.row.setAttribute('data-chat-turn', '2')
+  flushMutations()
+  const shadowPainted = rafQueue
+  rafQueue = []
+  for (const fn of shadowPainted) fn()
+  check('被遮轮次的 flow 节点打上置灰标记', other.second.row.hasAttribute('data-edit-restart-shadowed-turn'))
+  check('置灰的轮次带悬停说明', other.second.row.getAttribute('title') === 'shadowed',
+    String(other.second.row.getAttribute('title')))
+  check('轮内的气泡列不重复叠灰', !other.second.column.hasAttribute('data-edit-restart-shadowed'))
+  check('置灰的消息不再有「修改」按钮', buttonOf(other.second) === null)
+  check('只遮到单条时按消息 id 兜底置灰（无助手回复的那条）',
+    other.first.column.hasAttribute('data-edit-restart-shadowed') && buttonOf(other.first) === null)
+  check('置灰不影响新一轮消息', other.second.row.hasAttribute('data-chat-turn'))
+
   if (typeof global.__cleanup === 'function') global.__cleanup()
   console.log('')
   if (failures.length > 0) {

@@ -42,6 +42,9 @@ window.__ModuleLoader__.load({
     // 官方 conversationContextKey(kind, id) = `${kind.length}:${kind}${id}`；人发消息 kind = input-message
     const INPUT_NODE_KEY = /^\d+:input-message(.+)$/
     const COLUMN_CLASS = `${P}-column`
+    // 已移出上下文（被本插件遮蔽）的旧内容：整轮置灰，只做视觉标记，不动 DOM 结构。
+    const SHADOW_ATTR = 'data-edit-restart-shadowed'
+    const SHADOW_TURN_ATTR = 'data-edit-restart-shadowed-turn'
 
     const zh = {
       'action': '修改',
@@ -58,6 +61,7 @@ window.__ModuleLoader__.load({
       'sendFailed': '重发失败：{message}',
       'warning': '这条之后还有 {count} 条消息，发送后会一起隐藏，且不可撤销。',
       'warningUnknown': '发送会隐藏这条之后的全部内容，且不可撤销。',
+      'shadowed': '已移出上下文（修改重发）',
       'confirm': '确认重发',
       'back': '返回',
     }
@@ -76,6 +80,7 @@ window.__ModuleLoader__.load({
       'sendFailed': 'Resend failed: {message}',
       'warning': '{count} message(s) after this one will be hidden too. This cannot be undone.',
       'warningUnknown': 'Sending hides everything after this message. This cannot be undone.',
+      'shadowed': 'No longer in context (edit & resend)',
       'confirm': 'Resend anyway',
       'back': 'Back',
     }
@@ -235,6 +240,8 @@ window.__ModuleLoader__.load({
       // 「修改」就在操作行里，于是只有最新一条看得见、点得到。我们装饰过的行直接常亮，
       // 时间 / 复制 / 修改对每条消息都一致可用。
       `[${READY_ATTR}] div:has(> [${ACTION_ATTR}]){opacity:1 !important;transition:none;}`,
+      // 已移出上下文的旧内容：降透明度 + 去色，悬停由 title 说明；不隐藏、不删除。
+      `[${SHADOW_ATTR}],[${SHADOW_TURN_ATTR}]{opacity:.42;filter:grayscale(1);transition:opacity .15s ease;}`,
     ].join('\n')
 
     /** 失败提示卡：让"点不动"变成看得见的一句话（不写进 Chat，只借同一个装饰落点）。 */
@@ -607,6 +614,70 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // ---- 已移出上下文的旧内容：把被遮蔽的那几轮置灰 ----
+      // 真相来自会话日志：edit-restart 遮蔽标记的 sourceEventSeqs 就是被遮的事件序号；
+      // 用 assistant/message 的 turn 认整轮、用 user/message 的 data.id 认单条气泡。
+      // 每个会话累积（客户端窗口按页加载，翻到的旧标记继续并进来，滚回来的旧内容照样是灰的）。
+      let shadowCache = { sessionId: null, ids: new Set(), turns: new Set() }
+
+      /** 取当前会话的 client Session（拿不到就返回 null，不猜）。 */
+      function sessionHandle(id) {
+        try {
+          const service = sessionsOf()
+          const binding = typeof service.binding === 'function' ? service.binding(id) : undefined
+          const candidate = binding?.session ?? binding
+          return candidate && typeof candidate.getSnapshot === 'function' ? candidate : null
+        } catch (_unavailable) {
+          return null
+        }
+      }
+
+      /** 把日志里所有 edit-restart 遮蔽标记翻译成「哪些轮次 / 哪些消息 id 已移出上下文」。 */
+      function shadowSetsOf(id) {
+        if (shadowCache.sessionId !== id) shadowCache = { sessionId: id, ids: new Set(), turns: new Set() }
+        const session = sessionHandle(id)
+        if (session === null) return shadowCache
+        const bySeq = new Map()
+        for (const entry of entriesOf(session)) {
+          const event = eventOf(entry)
+          if (event && typeof event.seq === 'number') bySeq.set(event.seq, event)
+        }
+        for (const event of bySeq.values()) {
+          if (event.data?.source?.kind !== 'edit-restart') continue
+          if (!event.surfaceOp || typeof event.surfaceOp !== 'object') continue
+          for (const seq of Array.isArray(event.sourceEventSeqs) ? event.sourceEventSeqs : []) {
+            const shadowed = bySeq.get(seq)
+            if (!shadowed) continue
+            if (shadowed.type === 'assistant/message' && Number.isSafeInteger(shadowed.data?.turn)) shadowCache.turns.add(shadowed.data.turn)
+            else if (shadowed.type === 'user/message' && shadowed.data?.id !== undefined) shadowCache.ids.add(String(shadowed.data.id))
+          }
+        }
+        return shadowCache
+      }
+
+      /** 清掉上一轮扫描打的灰：React 会复用节点，属性每次重算，不能只加不减。 */
+      function clearShadow(contentHost) {
+        for (const el of contentHost.querySelectorAll(`[${SHADOW_TURN_ATTR}]`)) {
+          el.removeAttribute(SHADOW_TURN_ATTR)
+          if (el.getAttribute('title') === t('shadowed')) el.removeAttribute('title')
+        }
+        for (const el of contentHost.querySelectorAll(`[${SHADOW_ATTR}]`)) {
+          el.removeAttribute(SHADOW_ATTR)
+          if (el.getAttribute('title') === t('shadowed')) el.removeAttribute('title')
+        }
+      }
+
+      /** 整轮置灰：turn 认得出的按轮标，认不出的由 scan 按消息 id 标单条。 */
+      function paintShadowTurns(contentHost, sets) {
+        if (sets.turns.size === 0) return
+        for (const el of contentHost.querySelectorAll('[data-chat-turn]')) {
+          const turn = Number(el.getAttribute('data-chat-turn'))
+          if (!Number.isSafeInteger(turn) || !sets.turns.has(turn)) continue
+          el.setAttribute(SHADOW_TURN_ATTR, '')
+          if (!el.hasAttribute('title')) el.setAttribute('title', t('shadowed'))
+        }
+      }
+
       /** row → 这条消息的官方零件（气泡本体、操作行、复制按钮类名），scan 时刷新。 */
       const hits = new Map()
 
@@ -741,6 +812,9 @@ window.__ModuleLoader__.load({
         contentHost.setAttribute(HOST_ATTR, '')
         host = contentHost
         hits.clear()
+        const shadow = shadowSetsOf(next)
+        clearShadow(contentHost)
+        paintShadowTurns(contentHost, shadow)
         const liveRows = new Set()
         for (const { item, messageId } of editable) {
           hits.set(item.row, item)
@@ -749,6 +823,21 @@ window.__ModuleLoader__.load({
             item.row.classList.add(COLUMN_CLASS)
           }
           item.row.setAttribute(TARGET_ATTR, messageId)
+          // 已移出上下文：不再给「修改」（点了只会报“已不在当前会话记录里”），整条降透明度。
+          const inShadowTurn = item.row.closest(`[${SHADOW_TURN_ATTR}]`) !== null
+          if (inShadowTurn || shadow.ids.has(messageId)) {
+            if (!inShadowTurn) {
+              item.row.setAttribute(SHADOW_ATTR, '')
+              if (!item.row.hasAttribute('title')) item.row.setAttribute('title', t('shadowed'))
+            }
+            const stale = actionEls.get(item.row)
+            if (stale) {
+              stale.remove()
+              actionEls.delete(item.row)
+            }
+            liveRows.add(item.row)
+            continue
+          }
           const button = actionFor(item)
           if (button.parentElement !== item.actions) item.actions.appendChild(button)
           liveRows.add(item.row)
@@ -764,7 +853,8 @@ window.__ModuleLoader__.load({
           if (current !== null) closeEditor()
           sessionId = next
         }
-        report(`scan session=${next} users=${items.length} editable=${editable.length}`)
+        report(`scan session=${next} users=${items.length} editable=${editable.length}`
+          + `${shadow.ids.size + shadow.turns.size > 0 ? ` shadowed=${shadow.ids.size}/${shadow.turns.size}` : ''}`)
         if (current !== null && current.slot.isConnected === false) closeEditor()
       }
 
@@ -785,7 +875,7 @@ window.__ModuleLoader__.load({
 
       const observer = new MutationObserver(schedule)
       observer.observe(document.body, { childList: true, subtree: true })
-      diag('boot 0.22.3', `host=${describe(document.querySelector('[data-conversation-content]'))}`, `fetch=${typeof fetch}`)
+      diag('boot 0.22.4', `host=${describe(document.querySelector('[data-conversation-content]'))}`, `fetch=${typeof fetch}`)
       scan()
 
       return () => {
