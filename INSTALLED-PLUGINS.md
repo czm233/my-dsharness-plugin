@@ -12,7 +12,7 @@
 | agent-workflow-board | 流程画布 | 2.19.0 | ✓ 2.19.0 |
 | video-cards | 视频卡片 | 0.5.4 | ✓ 0.5.4 |
 | auto-expand-thinking | 思考自动展开 | 1.5.0 | ✓ 1.5.0 |
-| business-flows | 业务流程 | 0.5.0 | ✓ 0.5.0 |
+| business-flows | 业务流程 | 0.6.0 | ✓ 0.6.0 |
 | composer-effort-chips | 快捷挂档 | 1.4.1 | ✓ 1.4.1 |
 | composer-usage-plus | 输入框用量明细 | 1.5.1 | ✓ 1.5.1 |
 | dsh-bark-notifications | Bark 通知 | 0.4.6 | ✓ 0.4.6 |
