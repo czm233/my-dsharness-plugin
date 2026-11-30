@@ -2361,6 +2361,14 @@
             "url": "https://github.com/czm233/my-dsharness-plugin",
             "directory": "mistake-note"
           }
+        },
+        {
+          "version": "0.3.0",
+          "commit": "ca712ec",
+          "repository": {
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "directory": "mistake-note"
+          }
         }
       ]
     }
