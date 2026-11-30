@@ -1,9 +1,9 @@
 {
   "name": "@local/business-flows",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
-  "description": "业务流程：按工程收藏的 Markdown 笔记——回复尾部一键收藏问答原文，tab 左列表右阅读，正文可编辑、追加、粘贴截图；笔记与图片都存在你的 Obsidian 库内 business-flows/<工程>/ 下。",
+  "description": "业务流程：按工程收藏的 Markdown 笔记——回复尾部一键收藏问答原文，tab 左列表右阅读，正文可编辑、追加、粘贴截图；笔记与图片都存在你的 Obsidian 库内 business-flows/<工程>/ 下，笔记文件名＝日期＋标题。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

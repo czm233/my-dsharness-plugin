@@ -81,8 +81,12 @@ async function main() {
   // 0b. the first storage call migrates 0.4.x data into the vault
   let result = await rpc({ action: 'create', sessionId: SESSION_ID, title: '登录流程' })
   assert(result.ok === true, 'create ok')
-  assert(fs.existsSync(path.join(VAULT, 'business-flows', 'legacy-project', 'f-old.md')), 'legacy note moved into the vault')
-  assert(fs.existsSync(path.join(VAULT, 'business-flows', 'legacy-project', 'f-old.assets', 'old.png')), 'legacy image moved into the vault')
+  const legacyShelfDir = path.join(VAULT, 'business-flows', 'legacy-project')
+  const migratedOld = fs.readdirSync(legacyShelfDir).filter(name => name.endsWith('.md'))
+  assert(migratedOld.length === 1 && /旧笔记\.md$/.test(migratedOld[0]), `legacy note renamed after its title, got ${migratedOld}`)
+  assert(fs.existsSync(path.join(legacyShelfDir, 'f-old.assets', 'old.png')), 'legacy image moved into the vault')
+  const legacyBody = fs.readFileSync(path.join(legacyShelfDir, migratedOld[0]), 'utf8')
+  assert(legacyBody.includes('f-old.assets/old.png'), 'relative image link survives the note rename')
   assert(!fs.existsSync(LEGACY_SHELF), 'legacy shelf removed from ~/.dsh')
   assert(!fs.existsSync(path.join(home, 'storages', 'business-flows')), 'empty legacy root removed')
   const legacyIndex = path.join(VAULT, 'business-flows', 'legacy-project', 'index.json')
@@ -91,7 +95,8 @@ async function main() {
 
   // 1. create writes a real empty .md inside the vault shelf
   const flowId = result.value.flow.id
-  const noteFile = path.join(SHELF, `${flowId}.md`)
+  assert(/^\d{4}-\d{2}-\d{2} \d{4} 登录流程\.md$/.test(result.value.flow.file), `date+title file name, got ${result.value.flow.file}`)
+  const noteFile = path.join(SHELF, result.value.flow.file)
   assert(fs.existsSync(noteFile), 'real .md file on disk')
   assert(fs.readFileSync(noteFile, 'utf8') === '', 'created note is empty')
   assert(fs.existsSync(path.join(SHELF, '.bfc-workspace')), 'shelf marker identifies the project')
@@ -114,17 +119,17 @@ async function main() {
   // 4. collect turn 1 into a NEW note via title (reminder user message skipped)
   result = await rpc({ action: 'collect', sessionId: SESSION_ID, turn: 1, title: '语音识别' })
   assert(result.ok === true, 'collect-into-new ok')
-  const note2 = path.join(SHELF, `${result.value.flow.id}.md`)
+  const note2 = path.join(SHELF, result.value.flow.file)
   const body2 = fs.readFileSync(note2, 'utf8')
   assert(body2.includes('第二个问题') && body2.includes('答案二'), 'reminder skipped, content stored')
 
   // 5. canonical prefixed session id hits the same shelf
   result = await rpc({ action: 'collect', sessionId: `session-${SESSION_ID}`, turn: 1, title: '前缀形态' })
   assert(result.ok === true, 'prefixed id accepted')
-  assert(fs.existsSync(path.join(SHELF, `${result.value.flow.id}.md`)), 'prefixed id same workspace')
+  assert(fs.existsSync(path.join(SHELF, result.value.flow.file)), 'prefixed id same workspace')
 
   // 6. save overwrites body
-  result = await rpc({ action: 'save', sessionId: SESSION_ID, id: flowId, body: '# 手写内容\n\n- 要点一\n' })
+  result = await rpc({ action: 'save', sessionId: SESSION_ID, id: flowId, body: `# 手写内容\n\n![截图](${flowId}.assets/截图-测试.png)\n\n- 要点一\n` })
   assert(result.ok === true, 'save ok')
   assert(fs.readFileSync(noteFile, 'utf8').startsWith('# 手写内容'), 'save overwrites body')
 
@@ -158,12 +163,19 @@ async function main() {
   }), 'utf8')
   result = await rpc({ action: 'flow', sessionId: SESSION_ID, id: legacyId })
   assert(result.ok === true && result.value.flow.body.includes('旧问题') && result.value.flow.body.includes('旧答案'), 'legacy migrated to md')
-  assert(fs.existsSync(path.join(SHELF, `${legacyId}.md`)), 'legacy .md written')
+  const migrated = result.value.flow.file
+  assert(/旧笔记\.md$/.test(migrated) && fs.existsSync(path.join(SHELF, migrated)), `legacy note gets a title file name, got ${migrated}`)
   assert(!fs.existsSync(path.join(SHELF, `${legacyId}.json`)), 'legacy .json removed')
 
   // 10. list reflects md files; rename + remove
   result = await rpc({ action: 'rename', sessionId: SESSION_ID, id: flowId, title: '登录流程（修订）' })
   assert(result.ok === true && result.value.flow.title === '登录流程（修订）', 'rename applied')
+  const renamedFile = path.join(SHELF, result.value.flow.file)
+  assert(/登录流程（修订）\.md$/.test(result.value.flow.file) && fs.existsSync(renamedFile), 'rename renames the file too')
+  assert(!fs.existsSync(noteFile), 'old file name gone after rename')
+  const renamedBody = fs.readFileSync(renamedFile, 'utf8')
+  assert(renamedBody.includes(`${flowId}.assets/`), 'image link untouched by the file rename')
+  assert(fs.existsSync(path.join(SHELF, `${flowId}.assets`)), 'assets folder untouched by the file rename')
   result = await rpc({ action: 'list', sessionId: SESSION_ID })
   assert(result.ok === true && result.value.flows.length === 4, `four notes listed, got ${result.value.flows?.length}`)
   assert(fs.existsSync(path.join(SHELF, '.bfc-index.json')), 'index hidden inside the shelf')
@@ -171,7 +183,7 @@ async function main() {
   assert(!fs.existsSync(legacyIndex), 'legacy index.json renamed to the hidden one')
   result = await rpc({ action: 'remove', sessionId: SESSION_ID, id: flowId })
   assert(result.ok === true && result.value.removed === true, 'remove ok')
-  assert(!fs.existsSync(noteFile), 'note file gone')
+  assert(!fs.existsSync(renamedFile), 'note file gone')
   result = await rpc({ action: 'list', sessionId: SESSION_ID })
   assert(result.value.flows.length === 3, 'remove leaves three')
 
@@ -189,7 +201,7 @@ async function main() {
   // 13. openPath: URL / existing file open, missing file and relative path rejected
   result = await rpc({ action: 'openPath', sessionId: SESSION_ID, path: 'https://example.com/x.html' })
   assert(result.ok === true && result.value.opened === true, 'http url opens')
-  const existFile = path.join(SHELF, 'f-legacy.md')
+  const existFile = path.join(SHELF, migrated)
   result = await rpc({ action: 'openPath', sessionId: SESSION_ID, path: existFile })
   assert(result.ok === true && result.value.opened === true, 'existing file opens')
   assert(opened.includes(existFile), 'opener received the file path')
@@ -214,12 +226,13 @@ async function main() {
   // 14b. collect with neither flowId nor title creates a timestamp-named note
   result = await rpc({ action: 'collect', sessionId: SESSION_ID, turn: 1 })
   assert(result.ok === true && STAMP.test(result.value.flow.title), `collect auto-names, got ${result.value.flow?.title}`)
-  assert(fs.existsSync(path.join(SHELF, `${result.value.flow.id}.md`)), 'auto-named note is a real .md')
+  assert(/^\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}( \(\d+\))?\.md$/.test(result.value.flow.file), `auto note file is its timestamp, got ${result.value.flow.file}`)
+  assert(fs.existsSync(path.join(SHELF, result.value.flow.file)), 'auto-named note is a real .md')
 
   // 14c. collect addressed by messageId (the actions-row seat knows only the message)
   result = await rpc({ action: 'collect', sessionId: SESSION_ID, messageId: 'm-1-final' })
   assert(result.ok === true && STAMP.test(result.value.flow.title), `messageId collect auto-names, got ${result.value.flow?.title}`)
-  const byMessage = fs.readFileSync(path.join(SHELF, `${result.value.flow.id}.md`), 'utf8')
+  const byMessage = fs.readFileSync(path.join(SHELF, result.value.flow.file), 'utf8')
   assert(byMessage.includes('第二个问题') && byMessage.includes('答案二'), 'messageId resolves the right turn')
   assert(byMessage.includes('<!--bfc s=test-session-1 t=1-->'), 'messageId collect carries the turn marker')
   result = await rpc({ action: 'collect', sessionId: SESSION_ID, messageId: 'no-such-message' })

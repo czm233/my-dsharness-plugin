@@ -236,11 +236,36 @@ async function migrateLegacyShelves(readCwd) {
   return { moved }
 }
 
+/**
+ * One pass per process: move 0.4.x data into the vault, then bring every shelf
+ * to the title-based file naming. Nothing here runs on later storage calls.
+ */
+async function prepareShelves(readCwd) {
+  const report = await migrateLegacyShelves(readCwd)
+  let root
+  try {
+    root = shelvesRoot()
+  } catch {
+    return report
+  }
+  let dirs
+  try {
+    dirs = await fsp.readdir(root, { withFileTypes: true })
+  } catch {
+    return report
+  }
+  for (const dir of dirs) {
+    if (!dir.isDirectory() || dir.name.startsWith('.')) continue
+    await normalizeShelf(path.join(root, dir.name))
+  }
+  return report
+}
+
 let shelvesReady = null
-/** Memoized: every storage call first makes sure legacy data moved. */
+/** Memoized: every storage call first makes sure the shelves are ready. */
 function ensureShelves(readCwd) {
   if (shelvesReady === null) {
-    shelvesReady = migrateLegacyShelves(readCwd).catch((error) => {
+    shelvesReady = prepareShelves(readCwd).catch((error) => {
       shelvesReady = null
       throw error
     })
@@ -316,7 +341,57 @@ function workspaceKeyFor(sessionId) {
   return ''
 }
 
-function notePath(wsDir, id) {
+function pad2(n) {
+  return String(n).padStart(2, '0')
+}
+
+/** `YYYY-MM-DD HHmm` — sortable prefix carried by every note file name. */
+function dateStamp(ms) {
+  const d = new Date(Number(ms))
+  if (!Number.isFinite(d.getTime())) return ''
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}${pad2(d.getMinutes())}`
+}
+
+const STAMP_TITLE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?( \(\d+\))?$/
+
+function sanitizeFileNamePart(text) {
+  return String(text ?? '')
+    .replace(/[\0-\x1f/\\:*?"<>|]+/g, '-')
+    .replace(/\s+/g, ' ')
+    .replace(/^[.\s]+|[.\s]+$/g, '')
+    .slice(0, 60)
+    .trim()
+}
+
+/**
+ * Base file name of a note, without `.md`: `2026-11-16 1747 登录流程`.
+ * Auto titles are already a timestamp, so they are used as they are.
+ */
+function fileNameBase(title, at) {
+  const raw = String(title ?? '').trim()
+  if (STAMP_TITLE.test(raw)) return sanitizeFileNamePart(raw)
+  const clean = sanitizeFileNamePart(raw)
+  const ms = Number(at) > 946684800000 ? Number(at) : Date.now()
+  const stamp = dateStamp(ms)
+  return clean === '' ? stamp : `${stamp} ${clean}`
+}
+
+/** Title shown in a shelf: the date prefix of our own file names is dropped. */
+function titleFromFileName(base) {
+  const match = /^\d{4}-\d{2}-\d{2} \d{4} (.+)$/.exec(String(base ?? ''))
+  return (match === null ? String(base ?? '') : match[1]).trim()
+}
+
+function fileOf(meta) {
+  const name = typeof meta?.file === 'string' ? path.basename(meta.file) : ''
+  return name !== '' ? name : `${sanitizeFlowId(meta?.id)}.md`
+}
+
+function notePath(wsDir, meta) {
+  return path.join(wsDir, fileOf(meta))
+}
+
+function notePathById(wsDir, id) {
   return path.join(wsDir, `${sanitizeFlowId(id)}.md`)
 }
 
@@ -324,17 +399,38 @@ function assetsDir(wsDir, id) {
   return path.join(wsDir, `${sanitizeFlowId(id)}.assets`)
 }
 
-async function readBody(wsDir, id) {
+function fileExists(target) {
   try {
-    return await fsp.readFile(notePath(wsDir, id), 'utf8')
+    fs.accessSync(target)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function readBody(wsDir, meta) {
+  try {
+    return await fsp.readFile(notePath(wsDir, meta), 'utf8')
   } catch {
     return null
   }
 }
 
-async function writeBody(wsDir, id, body) {
+async function writeBody(wsDir, meta, body) {
   await fsp.mkdir(wsDir, { recursive: true })
-  await fsp.writeFile(notePath(wsDir, id), String(body ?? ''), 'utf8')
+  await fsp.writeFile(notePath(wsDir, meta), String(body ?? ''), 'utf8')
+}
+
+/** Free `<base>.md` in the shelf; collisions get ` (2)`, ` (3)`… */
+async function uniqueNoteFile(wsDir, base, keep) {
+  const stem = String(base ?? '').trim() === '' ? dateStamp(Date.now()) : String(base).trim()
+  let candidate = `${stem}.md`
+  let n = 2
+  while (candidate !== keep && fileExists(path.join(wsDir, candidate))) {
+    candidate = `${stem} (${n}).md`
+    n += 1
+  }
+  return candidate
 }
 
 /**
@@ -346,9 +442,8 @@ async function migrateLegacyJson(wsDir, id, legacy) {
   const sections = legacy.entries.map((entry) => {
     if (entry === null || typeof entry !== 'object') return ''
     const at = new Date(Number(entry.at ?? 0))
-    const pad = (n) => String(n).padStart(2, '0')
     const stamp = Number.isFinite(at.getTime())
-      ? `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}`
+      ? `${at.getFullYear()}-${pad2(at.getMonth() + 1)}-${pad2(at.getDate())} ${pad2(at.getHours())}:${pad2(at.getMinutes())}`
       : ''
     const question = String(entry.question ?? '').slice(0, LIMITS.questionMax)
     const answer = String(entry.answer ?? '').slice(0, LIMITS.answerMax)
@@ -359,26 +454,34 @@ async function migrateLegacyJson(wsDir, id, legacy) {
     return `## ${stamp}${marker}\n\n${quoted}${answer}\n`
   })
   const body = sections.filter(Boolean).join('\n')
-  await writeBody(wsDir, id, body)
+  await fsp.mkdir(wsDir, { recursive: true })
+  await fsp.writeFile(notePathById(wsDir, id), body, 'utf8')
   await fsp.rm(path.join(wsDir, `${sanitizeFlowId(id)}.json`), { force: true })
   return body
 }
 
-async function readNote(wsDir, id, titleFallback) {
-  const flowId = sanitizeFlowId(id)
+async function readNote(wsDir, meta) {
+  const flowId = sanitizeFlowId(meta?.id)
   if (flowId === '') return null
-  let body = await readBody(wsDir, flowId)
-  if (body === null) {
-    // legacy structured note → fold into markdown on first touch
+  let file = fileOf(meta)
+  let body = null
+  if (file.endsWith('.json')) {
     try {
-      const raw = await fsp.readFile(path.join(wsDir, `${flowId}.json`), 'utf8')
-      body = await migrateLegacyJson(wsDir, flowId, JSON.parse(raw))
+      const legacy = JSON.parse(await fsp.readFile(path.join(wsDir, file), 'utf8'))
+      body = await migrateLegacyJson(wsDir, flowId, legacy)
+      if (body !== null) {
+        const next = await uniqueNoteFile(wsDir, fileNameBase(meta.title, Number(meta.createdAt)), `${flowId}.md`)
+        if (next !== `${flowId}.md`) await fsp.rename(notePathById(wsDir, flowId), path.join(wsDir, next))
+        file = next
+      }
     } catch {
       body = null
     }
+  } else {
+    body = await readBody(wsDir, meta)
   }
   if (body === null) return null
-  return { id: flowId, title: titleFallback ?? flowId, body }
+  return { ...meta, file, body }
 }
 
 async function readIndex(wsDir) {
@@ -403,7 +506,19 @@ async function writeIndex(wsDir, flows) {
   await fsp.rm(path.join(wsDir, 'index.json'), { force: true })
 }
 
-/** Notes of one workspace: scan the real .md files, merge stored titles, newest first. */
+/** Title/creation time stored inside a 0.1 structured note, if readable. */
+async function readLegacyJsonMeta(target) {
+  try {
+    const legacy = JSON.parse(await fsp.readFile(target, 'utf8'))
+    if (legacy === null || typeof legacy !== 'object' || !Array.isArray(legacy.entries)) return null
+    const title = typeof legacy.title === 'string' ? legacy.title.trim() : ''
+    return { title, createdAt: Number(legacy.createdAt) > 0 ? Number(legacy.createdAt) : 0 }
+  } catch {
+    return null
+  }
+}
+
+/** Notes of one workspace: files on disk are the truth, the index keeps titles. */
 async function listFlows(wsDir) {
   let names
   try {
@@ -411,36 +526,130 @@ async function listFlows(wsDir) {
   } catch {
     return []
   }
+  const files = names.filter(name => !name.startsWith('.')
+    && (name.endsWith('.md') || (name.endsWith('.json') && name !== 'index.json' && name !== INDEX_FILE)))
   const index = await readIndex(wsDir)
-  const titleById = new Map((index?.flows ?? []).map(meta => [meta.id, meta]))
-  // scan real .md notes plus legacy 0.1 structured .json notes (migrated on open)
-  const ids = names
-    .filter(name => !name.startsWith('.'))
-    .filter(name => name.endsWith('.md') || (name.endsWith('.json') && name !== 'index.json'))
-    .map(name => name.slice(0, name.lastIndexOf('.')))
-  const metas = []
-  for (const id of ids) {
-    const stored = titleById.get(id)
-    let createdAt = stored?.createdAt ?? 0
-    let stat = null
-    try {
-      stat = await fsp.stat(notePath(wsDir, id))
-    } catch {
-      try {
-        stat = await fsp.stat(path.join(wsDir, `${id}.json`))
-      } catch {
-        continue
-      }
+  const stored = (index?.flows ?? []).filter(meta => meta !== null && typeof meta === 'object' && sanitizeFlowId(meta.id) !== '')
+  const byFile = new Map()
+  for (const meta of stored) {
+    let key = fileOf(meta)
+    if (typeof meta.file !== 'string') {
+      if (files.includes(`${meta.id}.md`)) key = `${meta.id}.md`
+      else if (files.includes(`${meta.id}.json`)) key = `${meta.id}.json`
     }
-    const updatedAt = stat.mtimeMs
-    if (!createdAt) createdAt = updatedAt
-    metas.push({ id, title: stored?.title ?? id, createdAt, updatedAt })
+    byFile.set(key, meta)
+  }
+  const metas = []
+  for (const name of files) {
+    const stat = await fsp.stat(path.join(wsDir, name)).catch(() => null)
+    if (stat === null) continue
+    let meta = byFile.get(name)
+    byFile.delete(name)
+    if (meta === undefined) {
+      const base = name.slice(0, name.lastIndexOf('.'))
+      const id = name.endsWith('.json') ? (sanitizeFlowId(base) || mintFlowId()) : mintFlowId()
+      let title = name.endsWith('.json') ? base : titleFromFileName(base)
+      let createdAt = stat.birthtimeMs || stat.mtimeMs
+      if (name.endsWith('.json')) {
+        const legacy = await readLegacyJsonMeta(path.join(wsDir, name))
+        if (legacy !== null) {
+          if (legacy.title !== '') title = legacy.title
+          if (legacy.createdAt > 0) createdAt = legacy.createdAt
+        }
+      }
+      meta = { id, title, createdAt, file: name }
+    }
+    metas.push({
+      id: meta.id,
+      title: String(meta.title ?? meta.id),
+      createdAt: Number(meta.createdAt) || stat.birthtimeMs || stat.mtimeMs,
+      updatedAt: stat.mtimeMs,
+      file: name,
+    })
   }
   metas.sort((a, b) => Number(b.updatedAt ?? 0) - Number(a.updatedAt ?? 0))
-  const same = JSON.stringify(metas.map(m => [m.id, m.title, Math.round(m.createdAt), Math.round(m.updatedAt)]))
-    === JSON.stringify((index?.flows ?? []).map(m => [m.id, m.title, Math.round(m.createdAt), Math.round(m.updatedAt)]))
-  if (!same) await writeIndex(wsDir, metas).catch(() => {})
+  const fingerprint = list => JSON.stringify(list.map(meta => [meta.id, meta.title, meta.file, Math.round(meta.createdAt), Math.round(meta.updatedAt)]))
+  if (fingerprint(metas) !== fingerprint(index?.flows ?? [])) await writeIndex(wsDir, metas).catch(() => {})
   return metas
+}
+
+/**
+ * Bring one shelf in line with the file-naming scheme: convert 0.1 JSON notes,
+ * rename id-named .md files after their titles (`2026-11-16 1747 标题.md`), and
+ * adopt markdown files the user dropped into the folder from Obsidian.
+ */
+async function normalizeShelf(dir) {
+  let names
+  try {
+    names = await fsp.readdir(dir)
+  } catch {
+    return
+  }
+  const index = await readIndex(dir)
+  const metas = (index?.flows ?? []).filter(meta => meta !== null && typeof meta === 'object' && sanitizeFlowId(meta.id) !== '')
+  let changed = false
+
+  for (const name of names) {
+    if (!name.endsWith('.json') || name.startsWith('.') || name === 'index.json') continue
+    const id = sanitizeFlowId(name.slice(0, -'.json'.length))
+    if (id === '') continue
+    try {
+      const legacy = JSON.parse(await fsp.readFile(path.join(dir, name), 'utf8'))
+      if (await migrateLegacyJson(dir, id, legacy) !== null) {
+        if (!metas.some(meta => meta.id === id)) {
+          metas.push({
+            id,
+            title: String(legacy.title ?? '').trim() || id,
+            createdAt: Number(legacy.createdAt) > 0 ? Number(legacy.createdAt) : Date.now(),
+            file: `${id}.md`,
+          })
+        }
+        changed = true
+      }
+    } catch {
+      /* unreadable legacy file — left untouched */
+    }
+  }
+
+  names = await fsp.readdir(dir)
+  const mdFiles = names.filter(name => name.endsWith('.md') && !name.startsWith('.'))
+  const claimed = new Set()
+
+  for (const meta of metas) {
+    let file = fileOf(meta)
+    if (!fileExists(path.join(dir, file)) && fileExists(path.join(dir, `${meta.id}.md`))) file = `${meta.id}.md`
+    if (!fileExists(path.join(dir, file))) continue
+    if (file === `${meta.id}.md`) {
+      const next = await uniqueNoteFile(dir, fileNameBase(meta.title, Number(meta.createdAt)), file)
+      if (next !== file) {
+        await fsp.rename(path.join(dir, file), path.join(dir, next))
+        file = next
+        changed = true
+      }
+    }
+    if (meta.file !== file) {
+      meta.file = file
+      changed = true
+    }
+    claimed.add(file)
+  }
+
+  for (const name of mdFiles) {
+    if (claimed.has(name)) continue
+    const stat = await fsp.stat(path.join(dir, name)).catch(() => null)
+    if (stat === null) continue
+    metas.push({
+      id: mintFlowId(),
+      title: titleFromFileName(name.slice(0, -'.md'.length)),
+      createdAt: stat.birthtimeMs || stat.mtimeMs,
+      updatedAt: stat.mtimeMs,
+      file: name,
+    })
+    claimed.add(name)
+    changed = true
+  }
+
+  if (changed) await writeIndex(dir, metas)
 }
 
 /** Serialize mutations per workspace: rapid double-collect must not lose a section. */
@@ -639,7 +848,8 @@ export function apply(ctx) {
     const taken = new Set(existing.map(meta => meta.title))
     const title = sanitizeTitle(rawTitle) !== '' ? sanitizeTitle(rawTitle) : defaultTitle(now, taken)
     const flow = { id: mintFlowId(), title, createdAt: now, updatedAt: now }
-    await writeBody(wsDir, flow.id, '')
+    flow.file = await uniqueNoteFile(wsDir, fileNameBase(title, now))
+    await writeBody(wsDir, flow, '')
     await writeIndex(wsDir, [flow, ...existing])
     return { ...flow, body: '' }
   }
@@ -664,28 +874,23 @@ export function apply(ctx) {
     if (qa === null) throw new Error('this turn has no collectable answer')
     const wsDir = await requireWorkspace(sessionId)
     return withLock(wsDir, async () => {
-      let flow = null
-      let title = ''
+      let target = null
       const flowId = sanitizeFlowId(payload.flowId)
       if (flowId !== '') {
         const metas = await listFlows(wsDir)
-        const meta = metas.find(entry => entry.id === flowId)
-        if (meta === undefined) throw new Error('flow not found')
-        title = meta.title
-        flow = { id: flowId }
+        target = metas.find(entry => entry.id === flowId) ?? null
+        if (target === null) throw new Error('flow not found')
       } else {
-        const created = await createFlow(wsDir, sanitizeTitle(payload.title))
-        flow = { id: created.id }
-        title = created.title
+        target = await createFlow(wsDir, sanitizeTitle(payload.title))
       }
-      let body = await readBody(wsDir, flow.id) ?? ''
+      let body = await readBody(wsDir, target) ?? ''
       const marker = `<!--bfc s=${String(sessionId).replace(/-{2,}/g, '-')} t=${turn}-->`
-      if (body.includes(marker)) return { flow: { ...flow, title, body }, duplicate: true }
+      if (body.includes(marker)) return { flow: { ...target, body }, duplicate: true }
       const at = Date.now()
       body = `${body}${body.endsWith('\n') || body === '' ? '' : '\n'}\n${sectionOf(qa, sessionId, turn, at)}`
-      await writeBody(wsDir, flow.id, body.slice(0, LIMITS.bodyMax))
+      await writeBody(wsDir, target, body.slice(0, LIMITS.bodyMax))
       const metas = await listFlows(wsDir)
-      return { flow: metas.find(entry => entry.id === flow.id) ?? { ...flow, title }, appended: true }
+      return { flow: metas.find(entry => entry.id === target.id) ?? target, appended: true }
     })
   }
 
@@ -742,7 +947,7 @@ export function apply(ctx) {
               hits.push(meta)
               continue
             }
-            const body = await readBody(wsDir, meta.id)
+            const body = await readBody(wsDir, meta)
             if (body !== null && body.toLowerCase().includes(query)) hits.push(meta)
           }
           value = { flows: hits }
@@ -750,9 +955,10 @@ export function apply(ctx) {
       } else if (action === 'flow') {
         const metas = await listFlows(wsDir)
         const meta = metas.find(entry => entry.id === sanitizeFlowId(payload.id))
-        const note = meta === undefined ? null : await readNote(wsDir, meta.id, meta.title)
+        const note = meta === undefined ? null : await readNote(wsDir, meta)
         if (note === null) throw new Error('flow not found')
-        value = { flow: { ...meta, body: note.body } }
+        if (note.file !== meta.file) await listFlows(wsDir)
+        value = { flow: note }
       } else if (action === 'create') {
         value = { flow: await withLock(wsDir, () => createFlow(wsDir, sanitizeTitle(payload.title))) }
       } else if (action === 'rename' || action === 'remove') {
@@ -763,14 +969,25 @@ export function apply(ctx) {
             const title = sanitizeTitle(payload.title)
             if (title === '') throw new Error('title is required')
             const metas = await listFlows(wsDir)
-            if (!metas.some(entry => entry.id === id)) throw new Error('flow not found')
-            const updated = metas.map(meta => meta.id === id ? { ...meta, title } : meta)
+            const meta = metas.find(entry => entry.id === id)
+            if (meta === undefined) throw new Error('flow not found')
+            let file = meta.file
+            if (title !== meta.title) {
+              const next = await uniqueNoteFile(wsDir, fileNameBase(title, Number(meta.createdAt)), file)
+              if (next !== file) {
+                await fsp.rename(path.join(wsDir, file), path.join(wsDir, next))
+                file = next
+              }
+            }
+            const updated = metas.map(entry => entry.id === id ? { ...entry, title, file } : entry)
             await writeIndex(wsDir, updated)
-            return { flow: updated.find(meta => meta.id === id) }
+            return { flow: updated.find(entry => entry.id === id) }
           }
-          await fsp.rm(notePath(wsDir, id), { force: true })
+          const before = await listFlows(wsDir)
+          const meta = before.find(entry => entry.id === id)
+          if (meta !== undefined) await fsp.rm(notePath(wsDir, meta), { force: true })
           await fsp.rm(assetsDir(wsDir, id), { recursive: true, force: true })
-          const metas = (await listFlows(wsDir)).filter(entry => entry.id !== id)
+          const metas = before.filter(entry => entry.id !== id)
           await writeIndex(wsDir, metas)
           return { removed: true }
         })
@@ -782,8 +999,9 @@ export function apply(ctx) {
         if (typeof payload.body !== 'string') throw new Error('body must be a string')
         value = await withLock(wsDir, async () => {
           const metas = await listFlows(wsDir)
-          if (!metas.some(entry => entry.id === id)) throw new Error('flow not found')
-          await writeBody(wsDir, id, payload.body.slice(0, LIMITS.bodyMax))
+          const meta = metas.find(entry => entry.id === id)
+          if (meta === undefined) throw new Error('flow not found')
+          await writeBody(wsDir, meta, payload.body.slice(0, LIMITS.bodyMax))
           const next = await listFlows(wsDir)
           return { flow: next.find(entry => entry.id === id) ?? null }
         })
