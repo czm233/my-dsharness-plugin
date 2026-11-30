@@ -1,13 +1,18 @@
 /**
  * Host half of Business Flows (业务流程).
  *
- * A per-workspace markdown shelf — a built-in Obsidian, nothing more:
- * every note is a REAL <flowId>.md file under
- * ~/.dsh/storages/business-flows/<workspace-key>/, images live in a sibling
- * <flowId>.assets/ folder and are referenced relatively, so the notes stay
- * readable/editable outside DSH too. <workspace-key> is the session-store
- * directory name that encodes the session's cwd, so every session of the
- * same project shares one shelf and other projects see their own.
+ * A per-workspace markdown shelf that lives INSIDE the user's Obsidian vault
+ * (<vault>/business-flows/<project>/), so notes and their images are never
+ * kept under ~/.dsh where an app update/cleanup could wipe them, and Obsidian
+ * itself can browse/search them. Every note is a REAL <flowId>.md file;
+ * images live in a sibling <flowId>.assets/ folder and are referenced
+ * relatively, so links resolve natively in Obsidian. The vault is the one
+ * Obsidian has open (read from its obsidian.json), overridable with
+ * BUSINESS_FLOWS_VAULT. <workspace-key> is the session-store directory name
+ * that encodes the session's cwd; it maps to a readable project folder name,
+ * so every session of the same project shares one shelf and other projects
+ * see their own. Data written by 0.4.x under ~/.dsh/storages/business-flows
+ * is moved into the vault once, on first use.
  *
  * Collecting appends the turn's question + answer as a markdown section
  * (marker comment enables duplicate detection); the note is plain text from
@@ -52,8 +57,195 @@ function sessionsRoot() {
   return path.join(dshHome(), 'sessions')
 }
 
-function storageRoot() {
-  return path.join(dshHome(), 'storages', 'business-flows')
+const STORAGE_DIR = 'business-flows'
+const INDEX_FILE = '.bfc-index.json'
+const SHELF_MARKER = '.bfc-workspace'
+
+function legacyRoot() {
+  return path.join(dshHome(), 'storages', STORAGE_DIR)
+}
+
+/** Obsidian's own bookkeeping file: tells us which vault the user has open. */
+function obsidianConfigPath() {
+  if (process.platform === 'darwin') {
+    return path.join(os.homedir(), 'Library', 'Application Support', 'obsidian', 'obsidian.json')
+  }
+  if (process.platform === 'win32') {
+    const appData = typeof process.env.APPDATA === 'string' && process.env.APPDATA.trim() !== ''
+      ? process.env.APPDATA
+      : path.join(os.homedir(), 'AppData', 'Roaming')
+    return path.join(appData, 'obsidian', 'obsidian.json')
+  }
+  return path.join(os.homedir(), '.config', 'obsidian', 'obsidian.json')
+}
+
+/**
+ * Root of the vault to write into: BUSINESS_FLOWS_VAULT when set, otherwise
+ * the vault Obsidian currently has open, otherwise the most recently used
+ * one. '' means no vault could be found.
+ */
+function obsidianVault() {
+  const explicit = String(process.env.BUSINESS_FLOWS_VAULT ?? '').trim()
+  if (explicit !== '') return explicit
+  let config = null
+  try {
+    config = JSON.parse(fs.readFileSync(obsidianConfigPath(), 'utf8'))
+  } catch {
+    return ''
+  }
+  const vaults = config !== null && typeof config === 'object' && config.vaults !== null && typeof config.vaults === 'object'
+    ? Object.values(config.vaults)
+    : []
+  const usable = vaults
+    .filter(entry => entry !== null && typeof entry === 'object' && typeof entry.path === 'string' && entry.path.trim() !== '')
+    .filter(entry => fs.existsSync(entry.path))
+    .sort((a, b) => Number(b.ts ?? 0) - Number(a.ts ?? 0))
+  if (usable.length === 0) return ''
+  const open = usable.find(entry => entry.open === true)
+  return (open ?? usable[0]).path
+}
+
+function shelvesRoot() {
+  const vault = obsidianVault()
+  if (vault === '') {
+    throw new Error('未找到 Obsidian 库：请先在 Obsidian 打开一个库，或设置 BUSINESS_FLOWS_VAULT 指向库目录')
+  }
+  return path.join(vault, STORAGE_DIR)
+}
+
+/** Safe folder name from a project path; '' when nothing usable is left. */
+function folderNameFromCwd(cwd) {
+  if (typeof cwd !== 'string' || cwd.trim() === '') return ''
+  const base = path.basename(path.resolve(cwd)).replace(/[\0/\\:*?"<>|]+/g, '-').replace(/^\.+/, '').trim()
+  return base.slice(0, 80)
+}
+
+/** Fallback name when the project path is unknown: the encoded key itself. */
+function folderNameFromKey(wsKey) {
+  const raw = String(wsKey ?? '')
+  const body = raw.startsWith('--') && raw.endsWith('--') && raw.length > 4 ? raw.slice(2, -2) : raw
+  const name = body.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '')
+  return (name !== '' ? name : 'workspace').slice(0, 80)
+}
+
+function shortHash(text) {
+  let hash = 2166136261
+  for (const char of String(text)) {
+    hash ^= char.codePointAt(0)
+    hash = Math.imul(hash, 16777619) >>> 0
+  }
+  return hash.toString(36).slice(0, 6)
+}
+
+/** Find an already claimed shelf by its workspace marker (name may differ). */
+function shelfByMarker(wsKey) {
+  const root = shelvesRoot()
+  let names
+  try {
+    names = fs.readdirSync(root, { withFileTypes: true })
+  } catch {
+    return null
+  }
+  for (const entry of names) {
+    if (!entry.isDirectory() || entry.name.startsWith('.')) continue
+    try {
+      if (fs.readFileSync(path.join(root, entry.name, SHELF_MARKER), 'utf8').trim() === wsKey) {
+        return path.join(root, entry.name)
+      }
+    } catch {
+      /* not our folder */
+    }
+  }
+  return null
+}
+
+/**
+ * Directory of one workspace inside the vault. The marker file records which
+ * workspace key owns the folder, so two projects with the same basename never
+ * silently share a shelf. Name comes from the project path when known.
+ */
+function shelfDirFor(wsKey, cwd) {
+  const existing = shelfByMarker(wsKey)
+  if (existing !== null) return existing
+  const root = shelvesRoot()
+  const preferred = folderNameFromCwd(cwd) || folderNameFromKey(wsKey)
+  let dir = path.join(root, preferred)
+  if (fs.existsSync(dir)) dir = path.join(root, `${preferred}-${shortHash(wsKey)}`)
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, SHELF_MARKER), wsKey, 'utf8')
+  return dir
+}
+
+/** Move one file/folder, falling back to copy when rename crosses volumes. */
+async function moveEntry(from, to) {
+  try {
+    await fsp.rename(from, to)
+    return
+  } catch (error) {
+    if (error?.code !== 'EXDEV') throw error
+  }
+  await fsp.cp(from, to, { recursive: true, errorOnExist: true, force: false })
+  await fsp.rm(from, { recursive: true, force: true })
+}
+
+/** Merge a legacy shelf into its vault folder, keeping both sides on conflicts. */
+async function mergeShelf(from, to) {
+  await fsp.mkdir(to, { recursive: true })
+  for (const child of await fsp.readdir(from)) {
+    const target = path.join(to, child)
+    if (!fs.existsSync(target)) {
+      await moveEntry(path.join(from, child), target)
+      continue
+    }
+    await moveEntry(path.join(from, child), path.join(to, `${child}.legacy-${Date.now().toString(36)}`))
+  }
+  await fsp.rm(from, { recursive: true, force: true })
+}
+
+/**
+ * One-time migration of 0.4.x data (~/.dsh/storages/business-flows/<key>/)
+ * into the vault. Idempotent: an absent/empty legacy root is a no-op, and a
+ * legacy note created after migration is only ever read, never written, there.
+ * readCwd(key) lets each shelf get its real project name instead of the key.
+ */
+async function migrateLegacyShelves(readCwd) {
+  const root = legacyRoot()
+  let entries
+  try {
+    entries = await fsp.readdir(root, { withFileTypes: true })
+  } catch {
+    return { moved: [] }
+  }
+  const moved = []
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !entry.name.startsWith('--')) continue
+    const from = path.join(root, entry.name)
+    const cwd = typeof readCwd === 'function' ? await readCwd(entry.name).catch(() => '') : ''
+    const to = shelfDirFor(entry.name, cwd)
+    if (path.resolve(from) === path.resolve(to)) continue
+    if (fs.existsSync(to) && (await fsp.readdir(to)).length > 0) await mergeShelf(from, to)
+    else await moveEntry(from, to)
+    await fsp.rename(path.join(to, 'index.json'), path.join(to, INDEX_FILE)).catch(() => {})
+    moved.push({ from, to })
+  }
+  try {
+    if ((await fsp.readdir(root)).length === 0) await fsp.rm(root, { recursive: true, force: true })
+  } catch {
+    /* legacy root already gone */
+  }
+  return { moved }
+}
+
+let shelvesReady = null
+/** Memoized: every storage call first makes sure legacy data moved. */
+function ensureShelves(readCwd) {
+  if (shelvesReady === null) {
+    shelvesReady = migrateLegacyShelves(readCwd).catch((error) => {
+      shelvesReady = null
+      throw error
+    })
+  }
+  return shelvesReady
 }
 
 function sanitizeSessionId(raw) {
@@ -190,19 +382,25 @@ async function readNote(wsDir, id, titleFallback) {
 }
 
 async function readIndex(wsDir) {
-  try {
-    const raw = await fsp.readFile(path.join(wsDir, 'index.json'), 'utf8')
-    const index = JSON.parse(raw)
-    if (index !== null && typeof index === 'object' && Array.isArray(index.flows)) return index
-  } catch {
-    /* missing or corrupt → rebuild below */
+  for (const name of [INDEX_FILE, 'index.json']) {
+    try {
+      const raw = await fsp.readFile(path.join(wsDir, name), 'utf8')
+      const index = JSON.parse(raw)
+      if (index !== null && typeof index === 'object' && Array.isArray(index.flows)) {
+        if (name !== INDEX_FILE) await writeIndex(wsDir, index.flows).catch(() => {})
+        return index
+      }
+    } catch {
+      /* missing or corrupt → try next / rebuild below */
+    }
   }
   return null
 }
 
 async function writeIndex(wsDir, flows) {
   await fsp.mkdir(wsDir, { recursive: true })
-  await fsp.writeFile(path.join(wsDir, 'index.json'), JSON.stringify({ flows }, null, 2), 'utf8')
+  await fsp.writeFile(path.join(wsDir, INDEX_FILE), JSON.stringify({ flows }, null, 2), 'utf8')
+  await fsp.rm(path.join(wsDir, 'index.json'), { force: true })
 }
 
 /** Notes of one workspace: scan the real .md files, merge stored titles, newest first. */
@@ -217,7 +415,8 @@ async function listFlows(wsDir) {
   const titleById = new Map((index?.flows ?? []).map(meta => [meta.id, meta]))
   // scan real .md notes plus legacy 0.1 structured .json notes (migrated on open)
   const ids = names
-    .filter(name => (name.endsWith('.md') || (name.endsWith('.json') && name !== 'index.json')))
+    .filter(name => !name.startsWith('.'))
+    .filter(name => name.endsWith('.md') || (name.endsWith('.json') && name !== 'index.json'))
     .map(name => name.slice(0, name.lastIndexOf('.')))
   const metas = []
   for (const id of ids) {
@@ -341,6 +540,11 @@ export function _setOpenForTests(fn) {
   openFn = fn
 }
 
+/** Manual seam for the one-off data move: run the vault migration and report it. */
+export async function _migrateStorageForTests(readCwd) {
+  return migrateLegacyShelves(readCwd)
+}
+
 async function openFor(payload) {
   const raw = String(payload.path ?? '').trim()
   if (/^https?:\/\//i.test(raw)) {
@@ -380,28 +584,52 @@ export function apply(ctx) {
     }, 'business-flows: rpc + asset routes')
   })
 
-  async function requireWorkspace(sessionId) {
-    let key = workspaceKeyFor(sessionId)
-    if (key === '') key = await workspaceFromSnapshot(sessionId)
-    if (key === '') throw new Error('session does not belong to a known workspace')
-    return key
-  }
-
-  /** Fallback: derive the encoded workspace name from the session's recorded cwd. */
-  async function workspaceFromSnapshot(sessionId) {
+  /** Project path recorded for a session, '' when the store cannot tell. */
+  async function sessionCwd(sessionId) {
     try {
       const query = ctx.get('sessionQuery')
       const snapshot = query !== undefined && query !== null && typeof query.readSession === 'function'
         ? await query.readSession(sessionId)
         : null
       const cwd = snapshot?.cwd ?? snapshot?.header?.cwd ?? snapshot?.session?.cwd
-      if (typeof cwd === 'string' && cwd.startsWith('/')) {
-        return `--${cwd.slice(1).replace(/\//g, '--')}--`
-      }
+      if (typeof cwd === 'string' && cwd.startsWith('/')) return cwd
     } catch {
       /* fallback only */
     }
     return ''
+  }
+
+  /** Project path of an already-known workspace key (one lookup per key). */
+  const cwdByKey = new Map()
+  async function cwdOfWorkspace(key) {
+    if (cwdByKey.has(key)) return cwdByKey.get(key)
+    let cwd = ''
+    let names = []
+    try {
+      names = await fsp.readdir(path.join(sessionsRoot(), key))
+    } catch {
+      names = []
+    }
+    for (const name of names.filter(entry => !entry.startsWith('.') && !entry.endsWith('.lock')).slice(0, 5)) {
+      cwd = await sessionCwd(name)
+      if (cwd !== '') break
+    }
+    cwdByKey.set(key, cwd)
+    return cwd
+  }
+
+  /** Resolve the shelf directory of this session's project inside the vault. */
+  async function requireWorkspace(sessionId) {
+    let key = workspaceKeyFor(sessionId)
+    let cwd = ''
+    if (key === '') {
+      cwd = await sessionCwd(sessionId)
+      if (cwd === '') throw new Error('session does not belong to a known workspace')
+      key = `--${cwd.slice(1).replace(/\//g, '-')}--`
+    }
+    await ensureShelves(cwdOfWorkspace)
+    if (cwd === '') cwd = await cwdOfWorkspace(key)
+    return shelfDirFor(key, cwd)
   }
 
   async function createFlow(wsDir, rawTitle) {
@@ -434,9 +662,8 @@ export function apply(ctx) {
     }
     const qa = extractTurn(events, turn)
     if (qa === null) throw new Error('this turn has no collectable answer')
-    const wsKey = await requireWorkspace(sessionId)
-    const wsDir = path.join(storageRoot(), wsKey)
-    return withLock(wsKey, async () => {
+    const wsDir = await requireWorkspace(sessionId)
+    return withLock(wsDir, async () => {
       let flow = null
       let title = ''
       const flowId = sanitizeFlowId(payload.flowId)
@@ -499,8 +726,7 @@ export function apply(ctx) {
       const action = String(payload.action ?? '')
       const sessionId = sanitizeSessionId(payload.sessionId)
       if (sessionId === '') throw new Error('sessionId is required')
-      const wsKey = await requireWorkspace(sessionId)
-      const wsDir = path.join(storageRoot(), wsKey)
+      const wsDir = await requireWorkspace(sessionId)
       let value
       if (action === 'list') {
         value = { flows: await listFlows(wsDir) }
@@ -528,11 +754,11 @@ export function apply(ctx) {
         if (note === null) throw new Error('flow not found')
         value = { flow: { ...meta, body: note.body } }
       } else if (action === 'create') {
-        value = { flow: await withLock(wsKey, () => createFlow(wsDir, sanitizeTitle(payload.title))) }
+        value = { flow: await withLock(wsDir, () => createFlow(wsDir, sanitizeTitle(payload.title))) }
       } else if (action === 'rename' || action === 'remove') {
         const id = sanitizeFlowId(payload.id)
         if (id === '') throw new Error('id is required')
-        value = await withLock(wsKey, async () => {
+        value = await withLock(wsDir, async () => {
           if (action === 'rename') {
             const title = sanitizeTitle(payload.title)
             if (title === '') throw new Error('title is required')
@@ -554,7 +780,7 @@ export function apply(ctx) {
         const id = sanitizeFlowId(payload.id)
         if (id === '') throw new Error('id is required')
         if (typeof payload.body !== 'string') throw new Error('body must be a string')
-        value = await withLock(wsKey, async () => {
+        value = await withLock(wsDir, async () => {
           const metas = await listFlows(wsDir)
           if (!metas.some(entry => entry.id === id)) throw new Error('flow not found')
           await writeBody(wsDir, id, payload.body.slice(0, LIMITS.bodyMax))
@@ -562,7 +788,7 @@ export function apply(ctx) {
           return { flow: next.find(entry => entry.id === id) ?? null }
         })
       } else if (action === 'upload') {
-        value = await withLock(wsKey, () => uploadFor(payload, wsDir))
+        value = await withLock(wsDir, () => uploadFor(payload, wsDir))
       } else if (action === 'openPath') {
         value = await openFor(payload)
       } else if (action === 'assets') {
@@ -607,15 +833,18 @@ export function apply(ctx) {
     const type = contentTypeOf(name)
     if (flowId === '' || name === '' || type === null) return new Response('not found', { status: 404 })
     const candidates = []
-    const root = storageRoot()
+    let root
     let entries
     try {
+      await ensureShelves(cwdOfWorkspace)
+      root = shelvesRoot()
       entries = fs.readdirSync(root)
     } catch {
       return new Response('not found', { status: 404 })
     }
     for (const entry of entries) {
-      if (entry.startsWith('--') && entry.endsWith('--')) candidates.push(path.join(root, entry, `${flowId}.assets`, name))
+      if (entry.startsWith('.')) continue
+      candidates.push(path.join(root, entry, `${flowId}.assets`, name))
     }
     for (const file of candidates) {
       try {

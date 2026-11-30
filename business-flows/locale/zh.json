@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "业务流程",
-    "description": "按工程收藏的 Markdown 笔记：回复尾部一键收藏问答原文，业务流程 tab 左列表右阅读，正文可直接编辑、追加、粘贴截图；数据存在 ~/.dsh/storages/business-flows/<工程>/ 下。"
+    "description": "按工程收藏的 Markdown 笔记：回复尾部一键收藏问答原文，业务流程 tab 左列表右阅读，正文可直接编辑、追加、粘贴截图；笔记和图片都保存在你的 Obsidian 库的 business-flows/<工程>/ 下，库里可直接浏览、搜索。"
   }
 }
