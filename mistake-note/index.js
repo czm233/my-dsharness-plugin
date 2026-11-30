@@ -129,6 +129,15 @@ function serve(ctx) {
       let value
       if (action === 'turn') value = await rpcTurn(ctx, body)
       else if (action === 'note') value = { note: await readNote() }
+      else if (action === 'hello' || action === 'client-error') {
+        await appendLog({
+          time: new Date().toISOString(),
+          kind: action,
+          sessionId: String(body?.sessionId ?? ''),
+          detail: String(body?.detail ?? '').slice(0, 300),
+        })
+        value = { ok: true }
+      }
       else throw new Error(`unknown action ${JSON.stringify(action)}`)
       return respond({ ok: true, value })
     } catch (error) {

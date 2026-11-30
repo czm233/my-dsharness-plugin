@@ -65,8 +65,9 @@ window.__ModuleLoader__.load({
               setState({ kind: 'ready', note: value.note })
             } else if (triesLeft > 0) setTimeout(() => { if (!cancelled) run(triesLeft - 1) }, RETRY_DELAY)
             else setState({ kind: 'idle' })
-          }).catch(() => {
+          }).catch((error) => {
             if (!cancelled) setState({ kind: 'idle' })
+            fetchRef.current.reportError(`turn ${turnNo}: ${String(error?.message ?? error)}`)
           })
         }
         run(RETRIES)
@@ -94,6 +95,9 @@ window.__ModuleLoader__.load({
 
         const callRpc = makeRpc(ctx)
 
+        // 心跳：客户端这一半真的加载起来时留一条记录，便于区分「没加载」和「加载了但请求失败」。
+        callRpc('hello', { detail: 'client apply' }).catch(() => {})
+
         ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
           name: 'conversation.chat.turnTail',
           id: '@local/mistake-note',
@@ -101,6 +105,7 @@ window.__ModuleLoader__.load({
           locale: NS,
           inject: () => ({
             fetchTurn: (sessionId, turn) => callRpc('turn', { sessionId: String(sessionId), turn }),
+            reportError: (detail) => callRpc('client-error', { detail }).catch(() => {}),
           }),
         }, MistakeNotice))
       },
