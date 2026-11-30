@@ -45,9 +45,10 @@ window.__ModuleLoader__.load({
       const status = location?.status
       const t = props.t
       const fetchTurn = props.fetchTurn
+      const reportError = props.reportError
       const [state, setState] = useState({ kind: 'idle' })
-      const fetchRef = useRef({ fetchTurn })
-      fetchRef.current = { fetchTurn }
+      const fetchRef = useRef({ fetchTurn, reportError })
+      fetchRef.current = { fetchTurn, reportError }
 
       useEffect(() => {
         if (typeof sessionId !== 'string' || sessionId === '' || turnNo === undefined) {
@@ -68,7 +69,7 @@ window.__ModuleLoader__.load({
             else setState({ kind: 'idle' })
           }).catch((error) => {
             if (!cancelled) setState({ kind: 'idle' })
-            fetchRef.current.reportError(`turn ${turnNo}: ${String(error?.message ?? error)}`)
+            fetchRef.current.reportError?.(`turn ${turnNo}: ${String(error?.message ?? error)}`)
           })
         }
         run(RETRIES)
