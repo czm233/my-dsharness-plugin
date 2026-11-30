@@ -13,7 +13,8 @@ const TRIGGER_PATH = join(homedir(), '.dsh', 'mistake-note-trigger.txt')
 
 /** Correction wording used when no local trigger file exists; one regular expression per line. */
 export const DEFAULT_TRIGGERS = [
-  '错了', '不对', '搞错', '没懂', '没看懂', '看不懂', '答非所问',
+  '(?<!对)不对', '错了', '搞错', '答非所问',
+  '我.{0,6}(没懂|没看懂|看不懂)',
   '说错', '答错', '理解错', '不是这个', '不是这样', '胡说', '瞎说',
 ]
 
@@ -38,13 +39,28 @@ export function textOf(content) {
     .join('\n')
 }
 
-/** User messages that opened the given turn, in log order. */
+/** Source kinds that carry the user's own words; injected context never triggers the note. */
+const USER_KINDS = new Set(['user', 'edit-restart'])
+
+/**
+ * User messages that opened the given turn, in log order. User events carry no turn field,
+ * so the window is what falls after this turn's `turn/start` and before the next one.
+ */
 export function userTexts(events, turn) {
+  const startSeq = events.find((event) => event?.type === 'turn/start' && event?.data?.turn === turn)?.seq
+  if (!Number.isSafeInteger(startSeq)) return []
+  let endSeq = Infinity
+  for (const event of events) {
+    if (event?.type !== 'turn/start') continue
+    const at = event?.data?.turn
+    if (Number.isSafeInteger(at) && at > turn && event.seq > startSeq) endSeq = Math.min(endSeq, event.seq)
+  }
   const texts = []
   for (const event of events) {
-    if (event?.data?.turn !== turn) continue
-    if (event.type !== 'user/message') continue
-    const text = textOf(event.data?.message?.content ?? event.data?.content)
+    if (event?.type !== 'user/message') continue
+    if (typeof event.seq !== 'number' || event.seq <= startSeq || event.seq >= endSeq) continue
+    if (!USER_KINDS.has(event?.data?.source?.kind)) continue
+    const text = textOf(event.data?.content ?? event.data?.message?.content)
     if (text !== '') texts.push(text)
   }
   return texts
