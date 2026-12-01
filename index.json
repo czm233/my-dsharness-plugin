@@ -2380,12 +2380,12 @@
     {
       "name": "session-highlight",
       "title": {
-        "en": "Session highlight",
-        "zh": "会话高亮"
+        "en": "UI · Session highlight",
+        "zh": "UI·会话高亮"
       },
       "description": {
-        "en": "Marks the session currently on screen in the left sidebar with an accent plate, a bar on its left edge and an accent title. The shipped style paints the selected row with the same colour as a hovered row, so the open session is hard to spot.",
-        "zh": "左侧会话列表里，当前打开的会话用蓝色底、左边缘色条和蓝色加粗标题标出。DSH 默认给选中行用的底色和鼠标悬停完全一样，所以看不出选中了哪个。"
+        "en": "Appearance only, no behaviour change: the session currently on screen gets an accent plate, a bar on its left edge and an accent title in the left sidebar, so it is easy to find. DSH paints the selected row with the same colour as hover, which is why the open session barely stands out. Uninstalling restores the stock look.",
+        "zh": "纯外观，不改任何功能：左侧会话列表里当前打开的那一行，改成蓝底、左边缘一道蓝条、标题蓝色加粗，一眼能看见。DSH 默认把选中行涂成和鼠标悬停一样的颜色，所以几乎看不出选中了哪个。卸载后界面完全恢复原样。"
       },
       "repository": {
         "url": "https://github.com/czm233/my-dsharness-plugin",
@@ -2411,6 +2411,16 @@
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
             "commit": "fcb5345b6c9f5738ea9bef271b435b32a0b54300",
+            "path": "session-highlight"
+          }
+        },
+        {
+          "version": "0.1.1",
+          "publishTimestamp": 1796113868,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "6b20beb57664b23a180394505de400835b905206",
             "path": "session-highlight"
           }
         }
