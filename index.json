@@ -1699,8 +1699,8 @@
         "zh": "业务流程"
       },
       "description": {
-        "en": "Per-workspace markdown notes: a Save button on each turn tail appends the question and answer, and the Business Flows tab lists notes on the left with an editable reader on the right; notes and pasted images are stored in your Obsidian vault under business-flows/<project>/ with file names built from the date and title.",
-        "zh": "按工程收藏的 Markdown 笔记：回复尾部一键收藏问答原文，业务流程 tab 左列表右阅读，正文可直接编辑、追加、粘贴截图；笔记和图片都保存在你的 Obsidian 库的 business-flows/<工程>/ 下，笔记文件名是「日期 标题」，库里可直接浏览、搜索。"
+        "en": "Snapshots × templates × scheduled runs: one click on a turn tail turns a reply into a snapshot, a snapshot can be distilled into a reusable template, and a template runs on demand or on a timer inside the project, each run writing the next version of that template's snapshot with a line-level diff against the previous one. Everything is stored in your Obsidian vault under business-flows/.",
+        "zh": "快照 × 模板 × 定时任务：回复尾部一键收藏成快照，快照可提炼成模板；模板可立即执行或定时执行，每次执行自动把结果写成该模板在本工程的新一版快照，并与上一版做行级对比。全部保存在你的 Obsidian 库 business-flows/ 下，库里可直接浏览、搜索。"
       },
       "repository": {
         "url": "https://github.com/czm233/my-dsharness-plugin",
@@ -1712,10 +1712,23 @@
           "dsh",
           "notes",
           "flows",
-          "collect"
+          "snapshot",
+          "template",
+          "schedule",
+          "obsidian"
         ]
       },
       "versions": [
+        {
+          "version": "1.0.0",
+          "publishTimestamp": 1796112597,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "e2ffb4bb55984616fa798b584a7ad31b9f55374d",
+            "path": "business-flows"
+          }
+        },
         {
           "version": "0.6.0",
           "publishTimestamp": 1796025087,
@@ -2360,6 +2373,45 @@
             "url": "https://github.com/czm233/my-dsharness-plugin",
             "commit": "a32af944d4c64c4d35dad91373dd42ca55503c3c",
             "path": "image-reject-heal"
+          }
+        }
+      ]
+    },
+    {
+      "name": "session-highlight",
+      "title": {
+        "en": "Session highlight",
+        "zh": "会话高亮"
+      },
+      "description": {
+        "en": "Marks the session currently on screen in the left sidebar with an accent plate, a bar on its left edge and an accent title. The shipped style paints the selected row with the same colour as a hovered row, so the open session is hard to spot.",
+        "zh": "左侧会话列表里，当前打开的会话用蓝色底、左边缘色条和蓝色加粗标题标出。DSH 默认给选中行用的底色和鼠标悬停完全一样，所以看不出选中了哪个。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "session-highlight"
+      },
+      "metadata": {
+        "category": "appearance",
+        "keywords": [
+          "dsh",
+          "sidebar",
+          "session",
+          "highlight",
+          "selected",
+          "theme",
+          "css"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1796112596,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "e2ffb4bb55984616fa798b584a7ad31b9f55374d",
+            "path": "session-highlight"
           }
         }
       ]
