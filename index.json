@@ -1720,12 +1720,12 @@
       },
       "versions": [
         {
-          "version": "1.0.2",
-          "publishTimestamp": 1796112999,
+          "version": "1.0.3",
+          "publishTimestamp": 1796113038,
           "source": {
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "commit": "47bb31f37d9dd96d903d7b2101d2ae3fad107d40",
+            "commit": "a4381f69c490c812bbf135096636900d9332d915",
             "path": "business-flows"
           }
         },
