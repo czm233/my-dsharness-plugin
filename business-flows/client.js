@@ -445,6 +445,7 @@ window.__ModuleLoader__.load({
       const [renameTitle, setRenameTitle] = useState('')
       const [scheduleMenu, setScheduleMenu] = useState(false)
       const [cronDraft, setCronDraft] = useState('')
+      const [presetDraft, setPresetDraft] = useState('')
       const taRef = useRef(null)
       const labels = markdownLabels(t)
 
@@ -996,7 +997,10 @@ window.__ModuleLoader__.load({
               type: 'button',
               className: 'bfc-btn',
               disabled: runningNow,
-              onClick: () => setScheduleMenu(!scheduleMenu),
+              onClick: () => {
+                if (!scheduleMenu) setPresetDraft('')
+                setScheduleMenu(!scheduleMenu)
+              },
             }, t('schedule')),
             h('span', { className: 'bfc-spacer' }),
             confirmId === template.id
@@ -1011,27 +1015,38 @@ window.__ModuleLoader__.load({
               h('span', { className: 'bfc-field-label' }, t('schedule')),
               h('select', {
                 className: 'bfc-select',
-                value: currentPreset,
+                value: presetDraft !== '' ? presetDraft : currentPreset,
                 onChange: (event) => {
                   const value = event.target.value
-                  if (value === 'custom') return
+                  if (value === 'custom') {
+                    // Stay on 自定义 so the expression field appears; save is explicit.
+                    setPresetDraft('custom')
+                    return
+                  }
+                  setPresetDraft('')
                   setScheduleMenu(false)
                   applySchedule(value)
                 },
               }, SCHEDULE_PRESETS.map(preset => h('option', { key: preset.value, value: preset.value }, t(preset.labelKey)))),
-              currentPreset === 'custom'
+              (presetDraft !== '' ? presetDraft : currentPreset) === 'custom'
                 ? h(React.Fragment, null,
                   h('input', {
                     className: 'bfc-input',
                     style: { maxWidth: 190 },
                     value: cronDraft,
+                    autoFocus: true,
                     placeholder: t('customPh'),
                     onChange: (event) => setCronDraft(event.target.value),
                     onKeyDown: (event) => {
-                      if (event.key === 'Enter') { setScheduleMenu(false); applySchedule('custom') }
+                      if (event.key === 'Enter') { setScheduleMenu(false); setPresetDraft(''); applySchedule('custom') }
                     },
                   }),
-                  h('button', { type: 'button', className: 'bfc-btn', onClick: () => { setScheduleMenu(false); applySchedule('custom') } }, t('save')))
+                  h('button', {
+                    type: 'button',
+                    className: 'bfc-btn',
+                    disabled: cronDraft.trim() === '',
+                    onClick: () => { setScheduleMenu(false); setPresetDraft(''); applySchedule('custom') },
+                  }, t('save')))
                 : null,
             )
             : null,

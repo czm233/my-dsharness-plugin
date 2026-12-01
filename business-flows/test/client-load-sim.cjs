@@ -185,6 +185,8 @@ const templates = [
   },
 ]
 
+function readIndexCronShape(payload) { return payload.everySeconds === 0 || payload.everySeconds === undefined }
+
 function listPayload() {
   return { snapshots, templates, project: { dir: '/vault/business-flows/test-project', cwd: '/Users/czm/githubProject/test-project', templates: 1 } }
 }
@@ -367,6 +369,26 @@ async function main() {
   tree = await settle(() => FlowsPage({ ...props, t }))
   const schedCall = rpcCalls.filter(call => call.payload.action === 'schedule').pop()
   assert(schedCall !== undefined && schedCall.payload.mode === 'commit', 'choosing a schedule reaches the host')
+
+  // ---- 4b. 自定义 cron: 选得中、输入框出现、回车按 cron 模式发出去 ----
+  await buttonByText(tree, 'schedule').props.onClick()
+  tree = await settle(() => FlowsPage({ ...props, t }))
+  let picker = findAll(tree, node => node.type === 'select')[0]
+  picker.props.onChange({ target: { value: 'custom' } })
+  tree = await settle(() => FlowsPage({ ...props, t }))
+  const cronField = findAll(tree, node => node.type === 'input' && String(node.props.placeholder ?? '').includes('customPh'))[0]
+  assert(cronField !== undefined, 'choosing 自定义 reveals the cron field')
+  picker = findAll(tree, node => node.type === 'select')[0]
+  assert(picker.props.value === 'custom', `the picker stays on 自定义, got ${picker.props.value}`)
+  cronField.props.onChange({ target: { value: '0 9 * * 1-5' } })
+  tree = await settle(() => FlowsPage({ ...props, t }))
+  const saveButton = buttonByText(tree, 'save')
+  assert(saveButton !== null, 'custom mode offers a save button')
+  await saveButton.props.onClick()
+  tree = await settle(() => FlowsPage({ ...props, t }))
+  const cronCall = rpcCalls.filter(call => call.payload.action === 'schedule').pop()
+  assert(cronCall.payload.mode === 'cron' && cronCall.payload.cron === '0 9 * * 1-5', `custom cron reaches the host, got ${JSON.stringify(cronCall.payload)}`)
+  assert(readIndexCronShape(cronCall.payload), 'custom cron carries no interval')
 
   // ---- 5. open a generated snapshot ----
   props = viewReg[1].inject('session-abc')
