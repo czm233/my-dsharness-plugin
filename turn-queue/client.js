@@ -110,6 +110,7 @@ window.__ModuleLoader__.load({
             kind: entry.kind === 'waiting' ? 'waiting' : entry.kind === 'manual' ? 'manual' : 'done',
             token: typeof entry.token === 'string' && entry.token !== '' ? entry.token : `legacy:${String(entry.at ?? 0)}`,
             at: typeof entry.at === 'number' ? entry.at : 0,
+            parked: entry.parked === true,
           }))
       } catch {
         return []
@@ -295,15 +296,13 @@ window.__ModuleLoader__.load({
         }
         unreadState = nextUnread
         baseline = false
-        // Opening a session counts as reading its events, hand-queued rows
-        // included: the user is looking at it, so its row leaves the queue.
-        if (onScreen !== undefined && entries.some((entry) => entry.id === onScreen && !isPinned(entry))) {
-          const now = Date.now()
-          for (const entry of entries) {
-            if (entry.id === onScreen && !isPinned(entry)) read.set(entryKey(entry.id, entry.token), now)
-          }
-          entries = entries.filter((entry) => entry.id !== onScreen || isPinned(entry))
-          changed = true
+        // Looking at a session does not clear its row: the glance only drops it
+        // to the tail, so an untouched task stays on the list until the user
+        // takes it out with a right click.
+        if (onScreen !== undefined) {
+          const glanced = entries.find((entry) => entry.id === onScreen
+            && entry.parked !== true && !isPinned(entry))
+          if (glanced !== undefined && markParked(glanced)) changed = true
         }
         // Drop entries whose task turned out to still belong to a live goal.
         const beforeGoalFilter = entries.length
@@ -325,16 +324,41 @@ window.__ModuleLoader__.load({
         commit()
       }
 
-      /** Automatic rows sit ahead of every hand-queued row, in arrival order. */
-      const insertAuto = (entry) => {
-        const firstManual = entries.findIndex((item) => item.kind === 'manual')
-        if (firstManual === -1) {
-          entries.push(entry)
-          return
-        }
+      /** Opening a row only postpones it: the row falls to the tail, unread. */
+      const park = (entry) => {
+        if (markParked(entry)) commit()
+      }
+
+      /**
+       * Three priority lanes, highest first: a live event, a row queued by
+       * hand, and a row the user only glanced at. A glance keeps the row on
+       * the list at the very tail instead of clearing it.
+       */
+      const laneOf = (entry) => (entry.parked === true ? 2 : entry.kind === 'manual' ? 1 : 0)
+
+      /** Insert at the end of the entry's lane, behind every higher lane. */
+      const insertInLane = (entry) => {
+        const lane = laneOf(entry)
         const rest = entries.slice()
-        rest.splice(firstManual, 0, entry)
+        let index = rest.length
+        for (let cursor = 0; cursor < rest.length; cursor += 1) {
+          if (laneOf(rest[cursor]) > lane) {
+            index = cursor
+            break
+          }
+        }
+        rest.splice(index, 0, entry)
         entries = rest
+      }
+
+      /** Drop a row to the tail without reading it: nothing is marked read. */
+      const markParked = (entry) => {
+        const index = entries.findIndex((item) => item.id === entry.id && item.token === entry.token)
+        if (index === -1 || entries[index].parked === true) return false
+        const next = { ...entries[index], parked: true }
+        entries = entries.filter((_item, cursor) => cursor !== index)
+        insertInLane(next)
+        return true
       }
 
       /**
@@ -346,17 +370,19 @@ window.__ModuleLoader__.load({
       const merge = (id, kind, token) => {
         const index = entries.findIndex((entry) => entry.id === id)
         if (index === -1) {
-          insertAuto({ id, kind, token, at: Date.now() })
+          insertInLane({ id, kind, token, at: Date.now() })
           return true
         }
         const current = entries[index]
-        if (current.token === token) return false
         const next = { id, kind, token, at: Date.now() }
-        if (current.kind === 'manual') {
+        // A real event outranks both a hand-queued placeholder and a parked
+        // glance, so either one hands the row back to the front of its lane.
+        if (current.kind === 'manual' || current.parked === true) {
           entries = entries.filter((entry) => entry.id !== id)
-          insertAuto(next)
+          insertInLane(next)
           return true
         }
+        if (current.token === token) return false
         const rest = entries.slice()
         rest.splice(index, 1, next)
         entries = rest
@@ -370,17 +396,16 @@ window.__ModuleLoader__.load({
        */
       const queue = (id) => {
         if (typeof id !== 'string' || id === '') return false
-        if (entries.some((entry) => entry.id === id && entry.kind === 'manual')) return false
+        if (entries.some((entry) => entry.id === id && entry.kind === 'manual' && entry.parked !== true)) return false
         tokenSeq += 1
         const existing = entries.find((entry) => entry.id === id)
-        const rest = entries.filter((entry) => entry.id !== id)
-        rest.push({
+        entries = entries.filter((entry) => entry.id !== id)
+        insertInLane({
           id,
           kind: 'manual',
           token: existing?.token ?? `m:${Date.now()}:${tokenSeq}`,
           at: Date.now(),
         })
-        entries = rest
         commit()
         return true
       }
@@ -416,6 +441,7 @@ window.__ModuleLoader__.load({
       return {
         start,
         dismiss,
+        park,
         queue,
         isQueued: (id) => entries.some((entry) => entry.id === id && entry.kind === 'manual'),
         subscribe: (listener) => {
@@ -465,7 +491,14 @@ window.__ModuleLoader__.load({
             'data-kind': entry.kind,
             'data-waiting': entry.kind === 'waiting' ? 'true' : undefined,
             'data-manual': entry.kind === 'manual' ? 'true' : undefined,
+            'data-parked': entry.parked === true ? 'true' : undefined,
+            // A left click opens the session and only postpones the row; a
+            // right click is the explicit "handled" that takes it out.
             onClick: () => { void store.open(entry) },
+            onContextMenu: (event) => {
+              event.preventDefault()
+              store.dismiss(entry)
+            },
           }, label))
         }
         return h('div', { className: 'tqFrame', 'data-turn-queue': '' }, cells)
@@ -504,9 +537,9 @@ window.__ModuleLoader__.load({
 
         const store = createQueueStore(ctx)
         store.open = (entry) => {
-          // Opening is the action that dequeues, whether the row came from an
-          // event or was queued by hand.
-          store.dismiss(entry)
+          // Looking at a session is not the same as handling it: the row falls
+          // to the tail and stays queued until a right click takes it out.
+          store.park(entry)
           try {
             const workspace = ctx.get('uiWorkspace')
             workspace?.openSession?.(entry.id)

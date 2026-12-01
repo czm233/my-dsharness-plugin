@@ -161,6 +161,12 @@ function finishTurn(env, id, map = new Map()) {
   return map
 }
 
+/** Raw persisted rows, including the parked flag. */
+function readRaw(env) {
+  const raw = env.storage.getItem('turn-queue.entries.v1')
+  return raw === null ? [] : JSON.parse(raw)
+}
+
 /** Render the slot once and click the nth button cell. */
 function clickCell(env, index = 0) {
   const tree = env.registered[0].Component()
@@ -296,7 +302,7 @@ function check(name, condition) {
   check('a background session is queued', env2.storage.read().join(',') === 'C')
 }
 
-// 10. Opening a session clears its queued events
+// 10. Opening a session drops its row to the tail instead of clearing it
 {
   const env = boot()
   env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
@@ -305,24 +311,35 @@ function check(name, condition) {
   check('background session queued first', env.storage.read().join(',') === 'A')
   env.setCurrent('A')
   env.status.set(new Map(map))
-  check('switching to it clears the entry', env.storage.read().length === 0)
+  check('switching to it keeps the row', env.storage.read().join(',') === 'A')
+  check('the row is now a parked glance', readRaw(env)[0].parked === true)
 }
 
-// 11. A read event never comes back, but a later event does
+// 11. A glance keeps the row; a still-pending question returns to the front
 {
   const env = boot()
   env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
+  env.setCurrent('Z')
   env.status.set(new Map([['A', { running: true, pendingInteraction: { key: 'q1' } }]]))
   check('waiting event queued', env.storage.read().join(',') === 'A')
+
+  env.setCurrent('A')
   clickCell(env)
-  check('clicking removes it', env.storage.read().length === 0)
   check('clicking opens the session', env.opened.join(',') === 'A')
+  check('a glance keeps the row queued', env.storage.read().join(',') === 'A')
+  check('the row is parked, not read', readRaw(env)[0].parked === true)
 
-  // The same question is still pending: the read event must not return.
+  // Same question, still pending, still on screen: one row, still parked.
   env.status.set(new Map([['A', { running: true, pendingInteraction: { key: 'q1' } }]]))
-  check('read event stays gone while still pending', env.storage.read().length === 0)
+  check('the pending question does not duplicate the row', readRaw(env).length === 1)
 
-  // User answers, the turn settles: that is a NEW event.
+  // Leaving the session: the question is still waiting, so it comes back up.
+  env.setCurrent('Z')
+  env.status.set(new Map([['A', { running: true, pendingInteraction: { key: 'q1' } }]]))
+  check('a still-pending question returns to the front', env.storage.read().join(',') === 'A')
+  check('the returned row is no longer parked', readRaw(env)[0].parked !== true)
+
+  // The user answers and the turn settles: a NEW event replaces the row.
   env.status.set(new Map([['A', { running: true, completionUnread: false }]]))
   env.status.set(new Map([['A', { running: false, completionUnread: true }]]))
   check('the later completion event shows up', env.storage.read().join(',') === 'A')
@@ -359,7 +376,7 @@ function check(name, condition) {
   check('keeps the newest entries', queue[0] === 'S10' && queue[49] === 'S59')
 }
 
-// 14. Clicking an entry opens the session and removes it from the queue
+// 14. A left click postpones the row to the tail; a right click takes it out
 {
   const env = boot()
   env.list.set([
@@ -376,16 +393,24 @@ function check(name, condition) {
   check('first entry renders as a button', button !== undefined && button.props.title === 'Session A')
   button.props.onClick()
 
-  check('click opens that session', env.opened.join(',') === 'A')
-  check('click removes the entry', env.storage.read().join(',') === 'B')
+  check('left click opens that session', env.opened.join(',') === 'A')
+  check('left click moves the row to the tail', env.storage.read().join(',') === 'B,A')
+  check('the postponed row is parked', readRaw(env)[1].parked === true)
 
   const treeAfter = env.registered[0].Component()
   const cellsAfter = Array.isArray(treeAfter.children[0]) ? treeAfter.children[0] : treeAfter.children
-  check('the next entry slides into the first slot',
+  check('the next entry moves up to the first slot',
     cellsAfter[0].props.title === 'Session B')
 
-  cellsAfter[0].props.onClick()
-  check('emptying the queue hides the row', env.registered[0].Component() === null)
+  let prevented = false
+  cellsAfter[0].props.onContextMenu({ preventDefault: () => { prevented = true } })
+  check('right click suppresses the app menu', prevented)
+  check('right click takes that row out', env.storage.read().join(',') === 'A')
+
+  const last = env.registered[0].Component()
+  const lastCells = Array.isArray(last.children[0]) ? last.children[0] : last.children
+  lastCells[0].props.onContextMenu({ preventDefault: () => {} })
+  check('right-clicking the last row hides the queue', env.registered[0].Component() === null)
 }
 
 // 15. The header row is hidden entirely while the queue is empty
@@ -445,7 +470,7 @@ function check(name, condition) {
   check('queuing twice keeps one row', env.storage.read().join(',') === 'A,B')
 }
 
-// 18. Clicking a hand-queued row opens it and takes it out of the queue
+// 18. Clicking a hand-queued row opens it and parks it behind the auto rows
 {
   const env = boot()
   env.list.set([
@@ -460,10 +485,11 @@ function check(name, condition) {
   const cells = Array.isArray(tree.children[0]) ? tree.children[0] : tree.children
   cells[0].props.onClick()
   check('click opens the automatic row first', env.opened.join(',') === 'A')
-  check('click removes that row', env.storage.read().join(',') === 'B')
+  check('click parks that row behind the hand-queued one', env.storage.read().join(',') === 'B,A')
+  check('the clicked row is parked', readRaw(env)[1].parked === true)
   env.setCurrent('B')
   env.status.set(new Map([['B', { running: false }]]))
-  check('the hand-queued row stays', env.storage.read().join(',') === 'B')
+  check('the hand-queued row stays', env.storage.read().join(',') === 'B,A')
 }
 
 // 19. An automatic event takes over a hand-queued row for the same session
@@ -547,6 +573,32 @@ function check(name, condition) {
   check('the first five are the oldest queued', cells[0].props.title === 'Session 0'
     && cells[4].props.title === 'Session 4')
   check('the rest stay queued', env.storage.read().length === 7)
+}
+
+// 24. Parked rows queue behind hand-queued ones; a new event brings them back
+{
+  const env = boot()
+  env.list.set([
+    { id: 'A', displayTitle: 'Session A', subagent: null },
+    { id: 'B', displayTitle: 'Session B', subagent: null },
+    { id: 'C', displayTitle: 'Session C', subagent: null },
+    { id: 'D', displayTitle: 'Session D', subagent: null },
+  ])
+  env.setCurrent('Z')
+  const map = new Map()
+  const queueByHand = (id) => env.menus[0].resolve({ sessionId: id })[0].run()
+  queueByHand('B')
+  queueByHand('C')
+  check('hand-queued rows keep arrival order', env.storage.read().join(',') === 'B,C')
+  finishTurn(env, 'A', map)
+  check('an automatic row still jumps ahead', env.storage.read().join(',') === 'A,B,C')
+  clickCell(env, 0)
+  check('the clicked row drops behind the hand-queued ones', env.storage.read().join(',') === 'B,C,A')
+  finishTurn(env, 'D', map)
+  check('a later event lands ahead of parked rows', env.storage.read().join(',') === 'D,B,C,A')
+  finishTurn(env, 'A', map)
+  check('a new event returns the parked row to the front lane', env.storage.read().join(',') === 'D,A,B,C')
+  check('the returned row is no longer parked', readRaw(env)[1].parked !== true)
 }
 
 if (failures > 0) {
