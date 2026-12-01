@@ -590,3 +590,24 @@ strings "/Applications/DeepSeek Harness.app/Contents/Resources/app.asar" | grep 
 - **解法**：① 注册时接住返回的 disposer，并在 `ctx.effect(() => () => disposer())` 里清理，让重载能真正换掉路由；② handler 不要闭包 adapter，改读 `globalThis.__<plugin>Adapter`，新实例在 `apply()` 里覆盖它；③ 已经被旧代码占住 path 的，改一次 path（本次 `/state` → `/v2/state`）绕开，重启后自然收敛。
 - **门禁**：`curl /__agy-provider/v2/state` 必须同时返回 `providers`（含 `agy`）与实时 `sessions`；只验证「插件 active」不算装上。
 - **教训**：宿主插件的「热重载」只重跑 `apply()`，**不会**替你还原它之前对共享服务做的副作用；凡是注册类调用，必须把撤销手柄留好，否则每次重载都在原地叠加一层旧逻辑。
+
+## 36. 插件自己「跑一次会话」的最小可达路径（2026-12-01，business-flows 1.0.0）
+
+**场景**：业务流程图要让模板在后台自动跑一次，产出新一版快照。翻了半天 `.asar` 才凑出一条真能走通的链路，之前几次尝试都卡在「消息进不去」「拿不到回复」「会话列表被刷屏」。
+
+**可用链路（全部走 `ctx.get`，运行时 inject 只要 `connection`）**：
+1. `ctx.get('sessionController').create({ cwd })` → `{ sessionId }`。传 `{ cwd, sessionId }` 可**重新打开同一个会话**（重启后再接上，左栏不会每次多一条）。
+2. `ctx.get('agents').get(sessionId)` → 活着的 agent 句柄。新建后要**重试轮询**几十次，句柄不是同步可用的。
+3. `agent.followup({ id: randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: '<插件名>' } })` —— 只有它会把消息排进下一轮并唤醒驱动。
+4. `await agent.whenIdle()` 等这一轮跑完，和自己设的 10 分钟上限 `Promise.race`。
+5. `ctx.get('sessionQuery').readSession(sessionId)` → `{ events, cwd }`，从 `assistant/message` 事件里取最后一段文本。
+
+**坑**：
+- `session.append` 只写日志不开轮（见 #33），必须 `followup`。
+- `ctx.subagents.startActivation` 要求 `request.parent` 是**活的**那个 agent 实例，没有会话在跑时永远 `UNAUTHORIZED`，所以后台任务不能用它。
+- 全新会话的 `agents.get(id)` 前几百毫秒是 `null`，不重试就会误判「拿不到句柄」。
+- 每跑一次就 `create` 一个新会话，左栏会被刷成垃圾场；按 (工程 × 模板) 复用同一个 `sessionId` 才对。
+- 想归档/隐藏跑出来的会话：`workspaceRegistry.archiveSession` 这类猜测式 API 在 0.2.2-rc.1 上不存在，别赌。
+- 客户端热重载走 `/plugins/events` 的 SSE（`dsh-client-hmr`），`client.js` 改动会自己 `entries.reload(id, rev)`；但 `index.js` / `package.json` 变了仍必须 `plugin_manager` remove+install 才重新组合 Host 半。
+
+**规则**：插件做「后台自动跑一轮」时，按上面 1–5 的顺序写，别去碰 subagent 创建；给单次执行设超时，超时算失败而不是无限等。
