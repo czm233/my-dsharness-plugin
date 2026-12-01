@@ -269,6 +269,17 @@ window.__ModuleLoader__.load({
           const unread = row !== undefined && row !== null && row.completionUnread === true
           nextUnread.set(id, unread)
           const interaction = row?.pendingInteraction
+          const working = row?.running === true
+          // A session the user is working in needs nothing from the queue: the
+          // moment a turn is running with no open question, its row is stale
+          // and leaves on its own - no right click needed. A hand-queued row
+          // the user never opened is left alone; that pin is still wanted.
+          if (working && (interaction === undefined || interaction === null)) {
+            const before = entries.length
+            entries = entries.filter((entry) => !(entry.id === id
+              && (entry.kind !== 'manual' || entry.parked === true)))
+            if (entries.length !== before) changed = true
+          }
           if (interaction !== undefined && interaction !== null) {
             // A session blocked on the user is worth surfacing immediately, even
             // while its turn is still open - unless the user is already looking

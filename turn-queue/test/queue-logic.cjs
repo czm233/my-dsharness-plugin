@@ -283,7 +283,7 @@ function check(name, condition) {
   env.status.set(new Map([
     ['A', { running: true, pendingInteraction: null }],
   ]))
-  check('answering keeps the entry', env.storage.read().join(',') === 'A')
+  check('answering removes the row, the turn is working again', env.storage.read().length === 0)
 }
 
 // 9. The session on screen never notifies the user about itself
@@ -633,6 +633,40 @@ function check(name, condition) {
   const markedB = cells().filter((cell) => cell.props['data-current'] === 'true')
   check('the mark follows the session on screen', markedB.length === 1
     && markedB[0].props.title === 'Session B')
+}
+
+// 26. A session that is working drops its row without a right click
+{
+  const env = boot()
+  env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
+  env.setCurrent('Z')
+  const map = new Map()
+  finishTurn(env, 'A', map)
+  check('finished session queued', env.storage.read().join(',') === 'A')
+  clickCell(env)
+  check('the glance row is parked', readRaw(env)[0].parked === true)
+
+  // The user types and sends: the turn is running again.
+  map.set('A', { running: true, completionUnread: false })
+  env.status.set(new Map(map))
+  check('a working session leaves the queue by itself', env.storage.read().length === 0)
+
+  // A hand-queued row the user never opened is a pin, so it stays.
+  const pinned = boot()
+  pinned.list.set([{ id: 'B', displayTitle: 'Session B', subagent: null }])
+  pinned.menus[0].resolve({ sessionId: 'B' })[0].run()
+  pinned.status.set(new Map([['B', { running: true }]]))
+  check('an untouched hand-queued row survives', pinned.storage.read().join(',') === 'B')
+
+  // Opened by hand and then worked in: that pin is done too.
+  const touched = boot()
+  touched.list.set([{ id: 'C', displayTitle: 'Session C', subagent: null }])
+  touched.setCurrent('Z')
+  touched.menus[0].resolve({ sessionId: 'C' })[0].run()
+  clickCell(touched)
+  check('the opened pin is parked', readRaw(touched)[0].parked === true)
+  touched.status.set(new Map([['C', { running: true }]]))
+  check('a pin that was worked in leaves as well', touched.storage.read().length === 0)
 }
 
 if (failures > 0) {
