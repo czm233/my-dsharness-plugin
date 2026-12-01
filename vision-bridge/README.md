@@ -2,7 +2,18 @@
 
 本目录是 [dsh-auto-vision](https://github.com/NormanFxxkingRockwell/dsh-auto-vision) v0.4.1 的本地分叉（MIT，见 `LICENSE`）。来源与改动记录见 [FORK.md](FORK.md)。
 
-**作用**：给纯文本主模型提供 `vision` 工具（图片 → 多模态模型 → 文本返回）；粘贴进对话的图片在进入主模型前自动转述成文字。
+**作用**：给纯文本主模型提供 `vision` 工具（图片 → 多模态模型 → 文本返回）；粘贴进对话的图片按启用策略自动转述成文字。
+
+## 设置页
+
+设置 → 视觉桥：
+
+| 控件 | 含义 |
+|---|---|
+| 视觉模型 | 从已注册且声明 `image` 输入的模型里选一个 |
+| 启用策略 | 全部走桥 / 仅主模型不支持图片时 / 关闭 |
+
+配置写 `~/.dsh/storages/vision-bridge.json`，宿主每次用到时现读，**改完即时生效，不需要重启**。`cordis.patch.yml` 里的 `provider`/`model`/`strategy` 只作为首次的兜底。
 
 ## 安装（profile 内 link）
 
