@@ -296,7 +296,18 @@ window.__ModuleLoader__.load({
         // cursor; the row only settles once the user looks away.
         if (lastOnScreen !== undefined && lastOnScreen !== onScreen) {
           const left = entries.find((entry) => entry.id === lastOnScreen && entry.parked !== true)
-          if (left !== undefined && markParked(left)) changed = true
+          if (left !== undefined) {
+            // A session the user worked in does not need a row at all: it went
+            // busy while they were looking at it, so leaving it retires the row
+            // instead of parking it behind the rest.
+            const row = status.get(left.id)
+            const busy = row?.running === true
+              && (row.pendingInteraction === undefined || row.pendingInteraction === null)
+            if (busy) {
+              entries = entries.filter((entry) => entry !== left)
+              changed = true
+            } else if (markParked(left)) changed = true
+          }
         }
         lastOnScreen = onScreen
         const nextUnread = new Map()
@@ -309,7 +320,10 @@ window.__ModuleLoader__.load({
           // moment a turn is running with no open question, its row is stale
           // and leaves on its own - no right click needed. A hand-queued row
           // the user never opened is left alone; that pin is still wanted.
-          if (working && (interaction === undefined || interaction === null)) {
+          // The row of the session on screen is left alone: pulling it out
+          // while the user is looking at it is the jump they feel. It is
+          // retired when they leave (see the hand-off above).
+          if (working && id !== onScreen && (interaction === undefined || interaction === null)) {
             const before = entries.length
             entries = entries.filter((entry) => !(entry.id === id
               && (entry.kind !== 'manual' || entry.parked === true)))

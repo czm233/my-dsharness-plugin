@@ -694,7 +694,35 @@ function check(name, condition) {
   check('a pin that was worked in leaves as well', touched.storage.read().length === 0)
 }
 
-// 27. The current row is painted as a pressed button in its own state's hue
+// 27. A turn running in the session on screen keeps its row; leaving retires it
+{
+  const env = boot()
+  env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
+  env.setCurrent('Z')
+  const map = new Map()
+  finishTurn(env, 'A', map)
+  check('the finished session is queued', env.storage.read().join(',') === 'A')
+
+  env.switchTo('A')
+  map.set('A', { running: true, completionUnread: false })
+  env.status.set(new Map(map))
+  check('a turn running while the user watches keeps the row', env.storage.read().join(',') === 'A')
+
+  // Looking away settles it: a session that went busy under the user's eyes
+  // needs no row at all.
+  env.switchTo('Z')
+  check('leaving retires the row of a busy session', env.storage.read().length === 0)
+
+  // A session that is busy in the background still leaves on its own.
+  const background = boot()
+  background.list.set([{ id: 'B', displayTitle: 'Session B', subagent: null }])
+  background.setCurrent('Z')
+  finishTurn(background, 'B', new Map())
+  background.status.set(new Map([['B', { running: true, completionUnread: false }]]))
+  check('a background session that starts working leaves at once', background.storage.read().length === 0)
+}
+
+// 28. The current row is painted as a pressed button in its own state's hue
 {
   const env = boot()
   const css = env.styles.map((element) => element.textContent).join('\n')
