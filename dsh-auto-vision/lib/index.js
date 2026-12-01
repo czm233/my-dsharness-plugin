@@ -1,0 +1,439 @@
+// dsh-auto-vision: DeepSeek Harness 多模态视觉桥
+//
+// 给不支持图片输入的主模型（如 deepseek v4 flash）提供 vision 工具，并且：
+//   A. 条件隐藏 read_image —— 纯文本主模型会话里藏掉必失败的 read_image，
+//      让模型只能走 vision（动态跟随：切到多模态模型自动恢复原生读图）；
+//   B. 粘图自动转述 —— 用户直接粘贴进对话的图片，在进入模型前被自动转述
+//      成文本，主模型只看到文字（图片永不进入主会话上下文）。
+//
+// 模型路由（三级）：
+//   1. config.provider + config.model 同时给出 -> 直接使用，挂载期校验 image 模态；
+//   2. 未显式配置 -> 自动发现：扫描已注册 provider，选第一个声明 image 模态的模型；
+//   3. 都找不到 -> 挂载期抛错并给出修复指引。
+//
+// 零外部 import：纯用宿主服务（tools/fs/systemPrompt/llm/attachments）。
+
+export const name = 'dsh-auto-vision'
+
+export const inject = ['tools', 'fs', 'systemPrompt', 'llm']
+
+const IMAGE_EXTENSIONS = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+}
+
+const VISION_SYSTEM =
+  '你是一个多模态视觉识别代理。用户会给你一张图片和一个指令，你需要直接基于图片内容给出准确、完整的回答。只输出识别结论本身，不要自我介绍、不要解释你的机制。'
+
+const DEFAULT_INSTRUCTION = '请详细描述这张图片的内容，包括主体、构图、风格、色调和氛围。'
+
+const TRANSCRIBE_FAILED_TEXT = '[图片自动转述失败：视觉模型调用出错。请稍后重试，或把图片保存为文件后让我用 vision 工具读取。]'
+
+function baseName(p) {
+  const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'))
+  return i >= 0 ? p.slice(i + 1) : p
+}
+
+/** 归一化并校验插件配置。 */
+function normalizeConfig(raw) {
+  const config = raw || {}
+  const provider = typeof config.provider === 'string' && config.provider.trim() ? config.provider.trim() : undefined
+  const model = typeof config.model === 'string' && config.model.trim() ? config.model.trim() : undefined
+  if ((provider === undefined) !== (model === undefined)) {
+    throw new Error('dsh-auto-vision: config.provider and config.model must be provided together (or both omitted to auto-discover an image-capable model)')
+  }
+  const prefer = Array.isArray(config.prefer)
+    ? config.prefer.map((x) => String(x)).filter((x) => x.length > 0)
+    : []
+  if (prefer.some((x) => /[^a-zA-Z0-9._-]/.test(x))) {
+    throw new Error('dsh-auto-vision: config.prefer must be a list of provider route ids')
+  }
+  const discovery = config.discovery !== false
+  const autoHideReadImage = config.autoHideReadImage !== false
+  const transcribeImages = config.transcribeImages !== false
+  return { provider, model, prefer, discovery, autoHideReadImage, transcribeImages }
+}
+
+/**
+ * 收集视觉模型候选列表（failover 顺序）。不武断排除任何模型：
+ *   候选 = 已注册 provider 中所有声明 image 模态的模型，
+ *   顺序按偏好：config.prefer > settings 用户配置的 provider > 其余已注册 provider。
+ * 这样用户配置过的模型（如 bailian/qwen3.7-plus）总是排最前、优先成功；
+ * 用户也可能配置 deepseek 官方视觉模型（未来或别的环境），它若可用同样会被用上；
+ * catalog 里"声明了 image 但实际不可用"的坏模型只排在后面，由 failover 自动跳过。
+ */
+async function collectVisualCandidates(llm, prefer, providers, settings) {
+  let userProviders = []
+  if (settings && typeof settings.get === 'function') {
+    try {
+      const v = settings.get('llm-pi-ai')
+      const provs = v && typeof v === 'object' ? v.providers : undefined
+      if (provs && typeof provs === 'object') userProviders = Object.keys(provs)
+    } catch {
+      /* 读不到就回退 */
+    }
+  }
+  const ordered = []
+  const seen = new Set()
+  for (const id of [...prefer, ...userProviders, ...providers]) {
+    if (!seen.has(id)) {
+      seen.add(id)
+      ordered.push(id)
+    }
+  }
+  const candidates = []
+  for (const provider of ordered) {
+    if (!providers.includes(provider)) continue // prefer 给了个未注册的，跳过
+    let models
+    try {
+      models = await llm.listModels(provider)
+    } catch {
+      continue
+    }
+    for (const entry of models || []) {
+      if (entry.inputModalities && entry.inputModalities.includes('image')) {
+        candidates.push({ provider, model: entry.id })
+      }
+    }
+  }
+  return candidates
+}
+
+/**
+ * 按候选列表调用视觉模型：按序尝试，失败自动降级到下一个，全部失败返回聚合错误。
+ * 优先尝试上次成功过的候选（lastGoodRef.current），避免每次都先撞坏模型。
+ * @returns {ok:true, text, provider, model} 或 {ok:false, errors:string[]}
+ */
+async function callVisual(llm, candidates, lastGoodRef, instruction, attachmentsRefs, signal) {
+  const order = []
+  const seenIdx = new Set()
+  if (lastGoodRef.current !== null && lastGoodRef.current >= 0 && lastGoodRef.current < candidates.length) {
+    order.push(lastGoodRef.current)
+    seenIdx.add(lastGoodRef.current)
+  }
+  for (let i = 0; i < candidates.length; i++) {
+    if (!seenIdx.has(i)) {
+      seenIdx.add(i)
+      order.push(i)
+    }
+  }
+  const errors = []
+  for (const idx of order) {
+    const cand = candidates[idx]
+    const parts = []
+    let finished = null
+    try {
+      const content = [{ type: 'text', text: instruction }]
+      for (const r of attachmentsRefs || []) {
+        content.push({
+          type: 'image',
+          attachment: {
+            attachmentId: r.attachmentId,
+            mediaType: r.mediaType,
+            bytes: r.bytes,
+            width: r.width,
+            height: r.height,
+          },
+        })
+      }
+      for await (const chunk of llm.stream({
+        provider: cand.provider,
+        model: cand.model,
+        system: VISION_SYSTEM,
+        messages: [{ role: 'user', content }],
+        signal,
+      })) {
+        if (chunk.type === 'text-delta') parts.push(chunk.text)
+        if (chunk.type === 'finish') finished = chunk.reason
+      }
+    } catch (e) {
+      errors.push(cand.provider + '/' + cand.model + ': ' + (e && e.message ? e.message : String(e)))
+      continue
+    }
+    if (finished === 'error' || finished === 'aborted') {
+      errors.push(cand.provider + '/' + cand.model + ': finished(' + String(finished) + ')')
+      continue
+    }
+    const text = parts.join('').trim()
+    if (!text) {
+      errors.push(cand.provider + '/' + cand.model + ': empty content')
+      continue
+    }
+    lastGoodRef.current = idx
+    return { ok: true, text: text, provider: cand.provider, model: cand.model }
+  }
+  return { ok: false, errors: errors }
+}
+
+/**
+ * 等待 provider 适配器注册完成并稳定。插件 loader 行与 llm adapter 行并发
+ * 启动：内置 provider 先注册，settings 声明的 provider 随后异步注册。等到
+ * 快照连续 stableMs 毫秒不变（或超时）才返回最终 id 列表。
+ */
+async function waitForProviders(llm, timeoutMs, stableMs) {
+  const deadline = Date.now() + timeoutMs
+  let lastKey = null
+  let lastChange = Date.now()
+  while (Date.now() < deadline) {
+    const ids = llm.listProviders().map((p) => p.id)
+    const key = ids.join('\u0000')
+    if (key !== lastKey) {
+      lastKey = key
+      lastChange = Date.now()
+    }
+    if (lastKey !== null && Date.now() - lastChange >= stableMs) return ids
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  }
+  return lastKey === null ? [] : lastKey.split('\u0000')
+}
+
+/**
+ * 把一条 user message 里的 image 块逐个转述为文本块（走候选 failover）。
+ * @returns 替换后的 content 块数组；不包含 image 时返回原 content。
+ */
+async function transcribeBlocks(llm, candidates, lastGoodRef, blocks, signal, cache) {
+  let sawImage = false
+  const out = []
+  for (const block of blocks || []) {
+    if (!block || block.type !== 'image') {
+      out.push(block)
+      continue
+    }
+    sawImage = true
+    const att = block.attachment
+    const key = att && att.attachmentId ? att.attachmentId : null
+    let text = null
+    if (key && cache.has(key)) {
+      text = cache.get(key)
+    } else if (att && att.attachmentId) {
+      const res = await callVisual(llm, candidates, lastGoodRef, DEFAULT_INSTRUCTION, [att], signal)
+      text = res.ok ? res.text : null
+      if (text && key) {
+        cache.set(key, text)
+        if (cache.size > 256) {
+          const first = cache.keys().next().value
+          if (first !== undefined) cache.delete(first)
+        }
+      }
+    }
+    out.push({ type: 'text', text: text ? '【图片转述】' + text : TRANSCRIBE_FAILED_TEXT })
+  }
+  return { sawImage, blocks: out }
+}
+
+/** async apply：挂载阶段完成路由解析与校验，并注册工具与两个扩展钩子。 */
+export async function apply(ctx, config) {
+  const cfg = normalizeConfig(config)
+
+  const llm = ctx.get('llm')
+  if (!llm) throw new Error('dsh-auto-vision: no llm service mounted')
+
+  // ── 路由解析：显式配置 > 自动发现（用户配置优先 + failover） > 明确失败 ─
+  const providers = await waitForProviders(llm, 20000, 1000)
+  const settings = ctx.get('settings')
+  let candidates = []
+  let visualLabel = ''
+  if (cfg.provider) {
+    if (!providers.includes(cfg.provider)) {
+      throw new Error(
+        'dsh-auto-vision: configured provider ' + cfg.provider + ' is not registered (registered: [' + providers.join(', ') + ']). ' +
+        'Add the provider to settings and restart the profile.'
+      )
+    }
+    const info = await llm.resolveModelInfo(cfg.provider, cfg.model)
+    if (!(info.inputModalities && info.inputModalities.includes('image'))) {
+      throw new Error(
+        'dsh-auto-vision: configured model ' + cfg.provider + '/' + cfg.model +
+        ' does not declare image input (inputModalities=' + JSON.stringify(info.inputModalities) + '). ' +
+        'Declare it as image-capable (e.g. add "input: [text, image]" to the model entry in settings.yaml) or set config.provider/config.model to an image-capable model.'
+      )
+    }
+    candidates = [{ provider: cfg.provider, model: cfg.model }]
+    visualLabel = cfg.provider + '/' + cfg.model
+  } else if (cfg.discovery) {
+    candidates = await collectVisualCandidates(llm, cfg.prefer, providers, settings)
+    if (candidates.length === 0) {
+      const ids = providers.join(', ') || '(none)'
+      throw new Error(
+        'dsh-auto-vision: no image-capable model found. 已注册 provider [' + ids + ']；' +
+        '你在 settings.yaml 配置的 providers: ' + (() => {
+          let up = []
+          try {
+            const v = settings && typeof settings.get === 'function' ? settings.get('llm-pi-ai') : undefined
+            const provs = v && typeof v === 'object' ? v.providers : undefined
+            if (provs && typeof provs === 'object') up = Object.keys(provs)
+          } catch { /* ignore */ }
+          return up.length ? up.join(', ') : '(none)'
+        })() + '。请在多模态模型条目声明 "input: [text, image]"，或设 config.provider/config.model。'
+      )
+    }
+    visualLabel = candidates.map((c) => c.provider + '/' + c.model).join(', ')
+  } else {
+    throw new Error('dsh-auto-vision: disabled in config: no provider/model and discovery is turned off')
+  }
+  const lastGoodRef = { current: null }
+
+  // ── 方案 A：动态隐藏 read_image（仅对纯文本主模型会话） ──────────────
+  // tools.restrict 要求 agent 级 scoped context（profile 层 ctx 会被拒绝），
+  // 且必须早于工具列表快照：agent/created 时执行首轮判定（读 agent.options
+  // 的默认模型），agent/request 时跟踪运行中的模型切换。挂在 agent ctx 上
+  // 的 restrict 随 agent 销毁自动 unwind；deniedAgents 记录已 deny 的 agent。
+  const deniedAgents = new Map()
+  async function syncHide(agent, provider, model) {
+    if (!cfg.autoHideReadImage || !agent || !provider || !model) return
+    const actx = agent.ctx
+    if (!actx) return
+    let imageCapable = false
+    try {
+      const info = await llm.resolveModelInfo(provider, model)
+      imageCapable = Boolean(info.inputModalities && info.inputModalities.includes('image'))
+    } catch {
+      imageCapable = false // fail-open：判定失败时不藏
+    }
+    const wantHide = !imageCapable
+    if (wantHide && !deniedAgents.has(agent)) {
+      try {
+        deniedAgents.set(agent, actx.tools.restrict({ deny: ['read_image'] }))
+      } catch {
+        /* 保持未设状态 */
+      }
+    } else if (!wantHide && deniedAgents.has(agent)) {
+      try { deniedAgents.get(agent)() } catch { /* noop */ }
+      deniedAgents.delete(agent)
+    }
+  }
+  ctx.on('agent/created', (payload) => {
+    const agent = payload && payload.agent
+    if (!agent) return
+    const ro = agent.options || {}
+    syncHide(agent, ro.provider, ro.model).catch(() => {})
+  })
+  ctx.on('agent/request', async (payload, next) => {
+    const cfgResolved = await next()
+    await syncHide(payload && payload.agent, cfgResolved && cfgResolved.provider, cfgResolved && cfgResolved.model).catch(() => {})
+    return cfgResolved
+  })
+
+  // ── 方案 B：粘贴图片自动转述（agent/pre-step 替换消息） ──────────────
+  const transcriptCache = new Map()
+  if (cfg.transcribeImages) {
+    ctx.on('agent/pre-step', async (payload, next) => {
+      const p = payload || {}
+      const msgs = Array.isArray(p.messages) ? p.messages : []
+      let anyImage = false
+      for (const m of msgs) {
+        const c = m && m.content
+        if (Array.isArray(c) && c.some((b) => b && b.type === 'image')) {
+          anyImage = true
+          break
+        }
+      }
+      if (!anyImage) return next()
+      if (p.signal && p.signal.aborted) return next()
+      const out = []
+      try {
+        for (const m of msgs) {
+          const c = m && m.content
+          if (!Array.isArray(c) || !c.some((b) => b && b.type === 'image')) {
+            out.push(m)
+            continue
+          }
+          const { blocks } = await transcribeBlocks(llm, candidates, lastGoodRef, c, p.signal, transcriptCache)
+          out.push({ ...m, content: blocks })
+        }
+      } catch {
+        return next()
+      }
+      return { messages: out }
+    })
+  }
+
+  ctx.systemPrompt.section({
+    name: 'tool:vision',
+    order: 96,
+    text:
+      '本会话由 dsh-auto-vision 提供图片能力，视觉模型候选：' + (visualLabel || '(none)') + '（自动按序尝试，失败自动切换）。' +
+      '遇到图片文件路径时，一律先用 vision 工具（file_path 指向单张图片，multi 张用 file_paths 传路径数组，instruction 说明要看什么）取得识别文本后再继续；' +
+      '不要尝试用 read_image 或直接猜测图片内容。用户直接粘贴进对话的图片会被自动转述成文字，' +
+      '模型看到以【图片转述】开头的文本即为转述结果。',
+  })
+
+  return ctx.tools.register({
+    name: 'vision',
+    description:
+      '使用内置多模态模型读取并识别本地图片，把识别结果作为纯文本返回。当当前主模型不支持图片输入（无法使用 read_image）时，用本工具代替：主模型只需要给图片路径和你想从图片里获取的信息。支持一次读取多张图片（file_paths 传路径数组）。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        file_path: { type: 'string', description: '图片文件路径（单图场景；与 file_paths 二选一或并用）。支持 PNG/JPEG/WebP/GIF' },
+        file_paths: { type: 'array', items: { type: 'string' }, description: '图片文件路径数组（多图场景，最多 10 张；与 file_path 二选一或并用）。' },
+        instruction: { type: 'string', description: '识别要求，例如"描述图里的内容""提取图中文字""图中有什么动物/人/物体"。缺省为详细描述图片（多图时按编号逐张描述）。' },
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          text: { type: 'string' },
+        },
+        required: ['text'],
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: '<vision-result>\n' + String(value.text) + '\n</vision-result>',
+      }],
+    },
+    isConcurrencySafe: () => true,
+    async execute(args, exec) {
+      // ── 收集全部图片路径：file_path（单）与 file_paths（多）合并 ──────
+      const paths = []
+      if (typeof args.file_path === 'string' && args.file_path.trim()) paths.push(args.file_path.trim())
+      if (Array.isArray(args.file_paths)) {
+        for (const p of args.file_paths) {
+          if (typeof p === 'string' && p.trim()) paths.push(p.trim())
+        }
+      }
+      if (paths.length === 0) throw new Error('vision: provide file_path (single) or file_paths (multiple, up to 10)')
+      const MAX_IMAGES = 10
+      if (paths.length > MAX_IMAGES) throw new Error('vision: too many images (' + paths.length + '), max ' + MAX_IMAGES + ' per call')
+
+      const attachments = ctx.get('attachments')
+      if (!attachments) throw new Error('vision: no attachment service is mounted')
+
+      // ── 逐张校验并持久化为附件引用 ──────────────────────────────────
+      const refs = []
+      for (const p of paths) {
+        const dot = p.lastIndexOf('.')
+        const ext = dot >= 0 ? p.slice(dot).toLowerCase() : ''
+        const mediaType = IMAGE_EXTENSIONS[ext]
+        if (!mediaType) throw new Error('vision: unsupported image format for "' + p + '" (PNG/JPEG/WebP/GIF only)')
+        if (!attachments.imageLimits.mediaTypes.includes(mediaType)) {
+          throw new Error('vision: ' + mediaType + ' images are not accepted by this deployment')
+        }
+        const target = await ctx.fs.resolve(p)
+        const byteCap = Math.min(attachments.imageLimits.maxImageBytes, attachments.imageLimits.maxMessageImageBytes)
+        const data = await ctx.fs.readBytes(target, exec.signal, byteCap)
+        const ref = await attachments.saveImage({ data: data, mediaType: mediaType, name: baseName(p) })
+        refs.push(ref)
+      }
+
+      const instruction =
+        typeof args.instruction === 'string' && args.instruction.trim()
+          ? args.instruction.trim()
+          : refs.length === 1
+            ? DEFAULT_INSTRUCTION
+            : '请按顺序分析以下 ' + refs.length + ' 张图片，分别描述每张的内容（标注编号 1..' + refs.length + '），包括主体、构图、风格、色调和氛围。'
+
+      const res = await callVisual(llm, candidates, lastGoodRef, instruction, refs, exec.signal)
+      if (!res.ok) {
+        throw new Error('vision: all visual models failed: ' + res.errors.join('; '))
+      }
+      return { text: res.text }
+    },
+  })
+}
