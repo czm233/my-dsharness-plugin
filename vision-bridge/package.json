@@ -1,0 +1,27 @@
+{
+  "name": "@local/vision-bridge",
+  "version": "0.5.0",
+  "private": true,
+  "description": "视觉桥：纯文本主模型会话里提供 vision 工具，把图片交给多模态模型识别后以文本返回；粘贴图片自动转述。",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "lib/index.js",
+    "cordis.patch.yml",
+    "locale/*.json"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

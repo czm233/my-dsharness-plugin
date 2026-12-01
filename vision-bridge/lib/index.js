@@ -1,4 +1,4 @@
-// dsh-auto-vision: DeepSeek Harness 多模态视觉桥
+// vision-bridge: DeepSeek Harness 多模态视觉桥
 //
 // 给不支持图片输入的主模型（如 deepseek v4 flash）提供 vision 工具，并且：
 //   A. 条件隐藏 read_image —— 纯文本主模型会话里藏掉必失败的 read_image，
@@ -13,7 +13,7 @@
 //
 // 零外部 import：纯用宿主服务（tools/fs/systemPrompt/llm/attachments）。
 
-export const name = 'dsh-auto-vision'
+export const name = 'vision-bridge'
 
 export const inject = ['tools', 'fs', 'systemPrompt', 'llm']
 
@@ -43,13 +43,13 @@ function normalizeConfig(raw) {
   const provider = typeof config.provider === 'string' && config.provider.trim() ? config.provider.trim() : undefined
   const model = typeof config.model === 'string' && config.model.trim() ? config.model.trim() : undefined
   if ((provider === undefined) !== (model === undefined)) {
-    throw new Error('dsh-auto-vision: config.provider and config.model must be provided together (or both omitted to auto-discover an image-capable model)')
+    throw new Error('vision-bridge: config.provider and config.model must be provided together (or both omitted to auto-discover an image-capable model)')
   }
   const prefer = Array.isArray(config.prefer)
     ? config.prefer.map((x) => String(x)).filter((x) => x.length > 0)
     : []
   if (prefer.some((x) => /[^a-zA-Z0-9._-]/.test(x))) {
-    throw new Error('dsh-auto-vision: config.prefer must be a list of provider route ids')
+    throw new Error('vision-bridge: config.prefer must be a list of provider route ids')
   }
   const discovery = config.discovery !== false
   const autoHideReadImage = config.autoHideReadImage !== false
@@ -229,7 +229,7 @@ export async function apply(ctx, config) {
   const cfg = normalizeConfig(config)
 
   const llm = ctx.get('llm')
-  if (!llm) throw new Error('dsh-auto-vision: no llm service mounted')
+  if (!llm) throw new Error('vision-bridge: no llm service mounted')
 
   // ── 路由解析：显式配置 > 自动发现（用户配置优先 + failover） > 明确失败 ─
   const providers = await waitForProviders(llm, 20000, 1000)
@@ -239,14 +239,14 @@ export async function apply(ctx, config) {
   if (cfg.provider) {
     if (!providers.includes(cfg.provider)) {
       throw new Error(
-        'dsh-auto-vision: configured provider ' + cfg.provider + ' is not registered (registered: [' + providers.join(', ') + ']). ' +
+        'vision-bridge: configured provider ' + cfg.provider + ' is not registered (registered: [' + providers.join(', ') + ']). ' +
         'Add the provider to settings and restart the profile.'
       )
     }
     const info = await llm.resolveModelInfo(cfg.provider, cfg.model)
     if (!(info.inputModalities && info.inputModalities.includes('image'))) {
       throw new Error(
-        'dsh-auto-vision: configured model ' + cfg.provider + '/' + cfg.model +
+        'vision-bridge: configured model ' + cfg.provider + '/' + cfg.model +
         ' does not declare image input (inputModalities=' + JSON.stringify(info.inputModalities) + '). ' +
         'Declare it as image-capable (e.g. add "input: [text, image]" to the model entry in settings.yaml) or set config.provider/config.model to an image-capable model.'
       )
@@ -258,7 +258,7 @@ export async function apply(ctx, config) {
     if (candidates.length === 0) {
       const ids = providers.join(', ') || '(none)'
       throw new Error(
-        'dsh-auto-vision: no image-capable model found. 已注册 provider [' + ids + ']；' +
+        'vision-bridge: no image-capable model found. 已注册 provider [' + ids + ']；' +
         '你在 settings.yaml 配置的 providers: ' + (() => {
           let up = []
           try {
@@ -272,7 +272,7 @@ export async function apply(ctx, config) {
     }
     visualLabel = candidates.map((c) => c.provider + '/' + c.model).join(', ')
   } else {
-    throw new Error('dsh-auto-vision: disabled in config: no provider/model and discovery is turned off')
+    throw new Error('vision-bridge: disabled in config: no provider/model and discovery is turned off')
   }
   const lastGoodRef = { current: null }
 
@@ -355,7 +355,7 @@ export async function apply(ctx, config) {
     name: 'tool:vision',
     order: 96,
     text:
-      '本会话由 dsh-auto-vision 提供图片能力，视觉模型候选：' + (visualLabel || '(none)') + '（自动按序尝试，失败自动切换）。' +
+      '本会话由 vision-bridge 提供图片能力，视觉模型候选：' + (visualLabel || '(none)') + '（自动按序尝试，失败自动切换）。' +
       '遇到图片文件路径时，一律先用 vision 工具（file_path 指向单张图片，multi 张用 file_paths 传路径数组，instruction 说明要看什么）取得识别文本后再继续；' +
       '不要尝试用 read_image 或直接猜测图片内容。用户直接粘贴进对话的图片会被自动转述成文字，' +
       '模型看到以【图片转述】开头的文本即为转述结果。',

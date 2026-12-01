@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Vision Bridge",
+    "description": "Gives text-only main models a vision tool: images go to a multimodal model and come back as text; pasted images are auto-transcribed."
+  }
+}
