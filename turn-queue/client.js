@@ -67,10 +67,6 @@ window.__ModuleLoader__.load({
         text-overflow: ellipsis;
         cursor: pointer;
       }
-      .tqCard[data-current="true"] {
-        box-shadow: 0 0 0 1.5px var(--dsw-alias-brand-primary, #4b7bf5);
-        color: var(--dsw-alias-label-primary, inherit);
-      }
       @media (hover: hover) {
         .tqCard:hover {
           background: var(--dsw-alias-interactive-bg-pressed, rgba(127, 127, 127, 0.26));
@@ -95,6 +91,35 @@ window.__ModuleLoader__.load({
         .tqCard[data-kind="done"]:hover {
           background: var(--dsw-alias-state-success-primary, #22c55e);
           color: #062b17;
+        }
+      }
+
+      /* The row of the session on screen reads as a pressed button: the same
+         hue as its own state, one step darker, with an inset shadow. */
+      .tqCard[data-current="true"] {
+        background: var(--dsw-alias-interactive-bg-pressed, rgba(127, 127, 127, 0.3));
+        color: var(--dsw-alias-label-primary, inherit);
+        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.3), inset 0 0 0 1px rgba(0, 0, 0, 0.16);
+      }
+      .tqCard[data-current="true"][data-waiting="true"] {
+        background: #b45309;
+        color: #fff4e0;
+      }
+      .tqCard[data-current="true"][data-kind="done"] {
+        background: #15803d;
+        color: #eafff3;
+      }
+      @media (hover: hover) {
+        .tqCard[data-current="true"]:hover {
+          background: var(--dsw-alias-interactive-bg-pressed, rgba(127, 127, 127, 0.3));
+        }
+        .tqCard[data-current="true"][data-waiting="true"]:hover {
+          background: #b45309;
+          color: #fff4e0;
+        }
+        .tqCard[data-current="true"][data-kind="done"]:hover {
+          background: #15803d;
+          color: #eafff3;
         }
       }
     `

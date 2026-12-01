@@ -79,7 +79,7 @@ function load(sandbox) {
   }
   sandbox.document = {
     createElement: () => ({ dataset: {}, style: {}, remove() {} }),
-    head: { appendChild() {} },
+    head: { appendChild(element) { (sandbox.__styles__ ??= []).push(element) } },
     querySelector: () => null,
     querySelectorAll: () => [],
   }
@@ -147,6 +147,7 @@ function boot() {
   mod.apply(ctx)
   return {
     storage, list, status, opened, registered, icons, ctx, clock, menus, archived,
+    styles: sandbox.__styles__ ?? [],
     setGoal: (phase) => { goalPhase = phase },
     setCurrent: (id) => { currentKey = id },
   }
@@ -667,6 +668,21 @@ function check(name, condition) {
   check('the opened pin is parked', readRaw(touched)[0].parked === true)
   touched.status.set(new Map([['C', { running: true }]]))
   check('a pin that was worked in leaves as well', touched.storage.read().length === 0)
+}
+
+// 27. The current row is painted as a pressed button in its own state's hue
+{
+  const env = boot()
+  const css = env.styles.map((element) => element.textContent).join('\n')
+  check('the current row drops the ring', !css.includes('0 0 0 1.5px'))
+  check('the current done row is deep green',
+    css.includes('.tqCard[data-current="true"][data-kind="done"]')
+    && css.includes('background: #15803d'))
+  check('the current waiting row is deep amber',
+    css.includes('.tqCard[data-current="true"][data-waiting="true"]')
+    && css.includes('background: #b45309'))
+  check('the pressed look keeps an inset shadow in every state',
+    css.includes('box-shadow: inset'))
 }
 
 if (failures > 0) {
