@@ -34,7 +34,7 @@ window.__ModuleLoader__.load({
     const READ_KEY = 'turn-queue.read.v1'
     const MAX_ENTRIES = 50
     const MAX_READ = 300
-    const VISIBLE = 3
+    const VISIBLE = 5
 
     const CSS = `
       .tqFrame {

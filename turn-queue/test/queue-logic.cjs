@@ -526,6 +526,29 @@ function check(name, condition) {
   check('hand-queuing an automatic row moves it to the tail', env.storage.read().join(',') === 'D,A,B,C')
 }
 
+// 23. At most five rows render; the rest stay queued behind them
+{
+  const env = boot()
+  const rows = []
+  for (let index = 0; index < 7; index += 1) {
+    rows.push({ id: `S${index}`, displayTitle: `Session ${index}`, subagent: null })
+  }
+  env.list.set(rows)
+  env.setCurrent('Z')
+  const map = new Map()
+  for (const row of rows) map.set(row.id, { running: true, completionUnread: false })
+  env.status.set(new Map(map))
+  for (const row of rows) map.set(row.id, { running: false, completionUnread: true })
+  env.status.set(new Map(map))
+  const tree = env.registered[0].Component()
+  const cells = (Array.isArray(tree.children[0]) ? tree.children[0] : tree.children)
+    .filter((cell) => cell !== null && typeof cell === 'object' && cell.type === 'button')
+  check('renders at most five rows', cells.length === 5)
+  check('the first five are the oldest queued', cells[0].props.title === 'Session 0'
+    && cells[4].props.title === 'Session 4')
+  check('the rest stay queued', env.storage.read().length === 7)
+}
+
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed`)
   process.exit(1)
