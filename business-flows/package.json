@@ -1,6 +1,6 @@
 {
   "name": "@local/business-flows",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "type": "module",
   "description": "业务流程：快照 × 模板 × 定时任务——把一次对话收藏成快照，快照可提炼成模板，模板立即执行或定时执行，自动把新结果写成该模板的下一版快照；全部存于你的 Obsidian 库 business-flows/ 下，可版本对比。",

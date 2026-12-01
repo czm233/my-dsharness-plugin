@@ -523,10 +523,10 @@ window.__ModuleLoader__.load({
         return () => { cancelled = true }
       }, [detail?.snapshot?.id, detailBody, rpc, sessionId])
 
-      // Poll while anything runs, so the new version appears on its own.
-      const anyRunning = (tpl?.running === true) || busy === 'run' || busy === 'distill'
+      // A template opened while its timer is mid-run keeps refreshing itself.
+      const runningNow = tpl?.running === true
       useEffect(() => {
-        if (!anyRunning || sessionId === '') return undefined
+        if (!runningNow || sessionId === '') return undefined
         let cancelled = false
         const timer = setInterval(() => {
           if (cancelled) return
@@ -538,7 +538,7 @@ window.__ModuleLoader__.load({
           }
         }, POLL_MS)
         return () => { cancelled = true; clearInterval(timer) }
-      }, [anyRunning, reload, rpc, selectedTemplate, sessionId])
+      }, [runningNow, reload, rpc, selectedTemplate, sessionId])
 
       const submitCreate = async () => {
         if (sessionId === '') return
@@ -630,18 +630,34 @@ window.__ModuleLoader__.load({
         }
       }
 
+      /**
+       * Wait for a run that this click started: the host answers the RPC
+       * immediately and finishes in the background, so poll its record until
+       * the run is no longer in flight (a fast run can finish before the first
+       * poll, which is why the page also refreshes once at the end).
+       */
+      const awaitRun = async (templateId) => {
+        for (let i = 0; i < 300; i += 1) {
+          await new Promise(resolve => setTimeout(resolve, 2000))
+          const value = await rpc('template', { sessionId, id: templateId }).catch(() => null)
+          if (value === null) break
+          setTpl(value)
+          if (value.running !== true) break
+        }
+        await reload().catch(() => {})
+      }
+
       const submitRun = async (templateId) => {
         setBusy('run')
         setNoteError('')
         try {
           await rpc('run', { sessionId, templateId })
-          // The poll effect picks it up; keep busy until the first refresh.
-          setTimeout(() => { reload().catch(() => {}) }, 1200)
         } catch (failure) {
           setBusy('')
           setNoteError(`${t('run')}：${String(failure?.message ?? failure)}`)
           return
         }
+        await awaitRun(templateId)
         setBusy('')
       }
 

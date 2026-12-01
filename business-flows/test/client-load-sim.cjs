@@ -348,9 +348,12 @@ async function main() {
   assert(lastLine !== undefined && /lastOk/.test(textOf(lastLine)), `last-run line shows success, got ${lastLine && textOf(lastLine)}`)
 
   // ---- 3. run now ----
+  const templateCallsBeforeRun = rpcCalls.filter(call => call.payload.action === 'template').length
   await buttonByText(tree, 'run').props.onClick()
-  await settle(() => FlowsPage({ ...props, t }))
+  tree = await settle(() => FlowsPage({ ...props, t }))
   assert(rpcCalls.some(call => call.payload.action === 'run' && call.payload.templateId === TEMPLATE_ID), 'run now reaches the host')
+  assert(rpcCalls.filter(call => call.payload.action === 'template').length > templateCallsBeforeRun,
+    'after a run the page refreshes the template itself (a fast run must not leave a stale page)')
 
   // ---- 4. schedule menu ----
   await buttonByText(tree, 'schedule').props.onClick()
