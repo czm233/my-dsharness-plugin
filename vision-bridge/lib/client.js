@@ -1,0 +1,167 @@
+// vision-bridge 设置页（浏览器半边）。
+//
+// 在「设置」左侧导航里注册一个「视觉桥」分区：选视觉模型、定启用策略。
+// 配置写回宿主（/api/vision-bridge/config），宿主每次用到配置时现读，改完即时生效。
+// 只有一个分区、三个控件；不写说明性文字。
+
+window.__ModuleLoader__.load({
+  id: '@local/vision-bridge',
+  factory(require) {
+    const React = require('react')
+    const { useState, useEffect } = React
+    const h = React.createElement
+
+    const NS = 'visionBridge'
+    const STATE_URL = 'api/vision-bridge/state'
+    const SAVE_URL = 'api/vision-bridge/config'
+
+    const zh = {
+      nav: '视觉桥',
+      model: '视觉模型',
+      strategy: '启用策略',
+      always: '全部走桥',
+      auto: '仅主模型不支持图片时',
+      off: '关闭',
+      save: '保存',
+      saved: '已保存',
+      failed: '保存失败',
+      loading: '加载中',
+      empty: '没有声明图片输入的模型',
+    }
+    const en = {
+      nav: 'Vision Bridge',
+      model: 'Vision model',
+      strategy: 'When to use',
+      always: 'Always',
+      auto: 'Only when the main model cannot see images',
+      off: 'Off',
+      save: 'Save',
+      saved: 'Saved',
+      failed: 'Save failed',
+      loading: 'Loading',
+      empty: 'No model declares image input',
+    }
+
+    const CSS = [
+      '.vb-sec{display:flex;flex-direction:column;gap:18px;padding:4px 0 24px}',
+      '.vb-title{margin:0;font-size:16px;font-weight:600;color:var(--dsw-alias-label-primary,#1f2329)}',
+      '.vb-field{display:flex;flex-direction:column;gap:8px}',
+      '.vb-label{font-size:13px;color:var(--dsw-alias-label-secondary,#5c6068)}',
+      '.vb-select{height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-normal,rgba(0,0,0,.12));background:var(--dsw-alias-bg-elevated,#fff);color:var(--dsw-alias-label-primary,#1f2329);font-size:14px}',
+      '.vb-radios{display:flex;flex-wrap:wrap;gap:14px}',
+      '.vb-radio{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--dsw-alias-label-primary,#1f2329);cursor:pointer}',
+      '.vb-row{display:flex;align-items:center;gap:12px}',
+      '.vb-btn{height:34px;padding:0 18px;border-radius:8px;border:none;background:var(--dsw-alias-bg-accent,#4d6bfe);color:#fff;font-size:14px;cursor:pointer}',
+      '.vb-btn:disabled{opacity:.5;cursor:default}',
+      '.vb-note{font-size:12px;color:var(--dsw-alias-label-secondary,#5c6068)}',
+    ].join('\n')
+
+    function loadState() {
+      return fetch(STATE_URL, { headers: { accept: 'application/json' } }).then((res) => {
+        if (!res.ok) throw new Error('HTTP ' + res.status)
+        return res.json()
+      })
+    }
+
+    function saveConfig(body) {
+      return fetch(SAVE_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then(async (res) => {
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status)
+        return data
+      })
+    }
+
+    function Section({ t }) {
+      const [models, setModels] = useState([])
+      const [selected, setSelected] = useState('')
+      const [strategy, setStrategy] = useState('always')
+      const [loading, setLoading] = useState(true)
+      const [note, setNote] = useState('')
+
+      useEffect(() => {
+        let alive = true
+        loadState()
+          .then((data) => {
+            if (!alive) return
+            const list = Array.isArray(data.models) ? data.models : []
+            setModels(list)
+            const cfg = data.config || {}
+            const current = cfg.provider && cfg.model ? cfg.provider + '\u0000' + cfg.model : ''
+            const has = list.some((m) => m.provider + '\u0000' + m.model === current)
+            setSelected(has ? current : list.length > 0 ? list[0].provider + '\u0000' + list[0].model : '')
+            setStrategy(['always', 'auto', 'off'].includes(cfg.strategy) ? cfg.strategy : 'always')
+          })
+          .catch((error) => alive && setNote(String(error && error.message ? error.message : error)))
+          .finally(() => alive && setLoading(false))
+        return () => { alive = false }
+      }, [])
+
+      const onSave = () => {
+        const [provider, model] = selected.split('\u0000')
+        setNote('')
+        saveConfig({ provider, model, strategy })
+          .then(() => setNote(t('saved')))
+          .catch(() => setNote(t('failed')))
+      }
+
+      return h('div', { className: 'vb-sec' },
+        h('h2', { className: 'vb-title' }, t('nav')),
+        h('label', { className: 'vb-field' },
+          h('span', { className: 'vb-label' }, t('model')),
+          loading
+            ? h('span', { className: 'vb-note' }, t('loading'))
+            : models.length === 0
+              ? h('span', { className: 'vb-note' }, t('empty'))
+              : h('select', {
+                  className: 'vb-select',
+                  value: selected,
+                  onChange: (event) => setSelected(event.target.value),
+                }, models.map((m) => h('option', {
+                  key: m.provider + '\u0000' + m.model,
+                  value: m.provider + '\u0000' + m.model,
+                }, m.label + ' · ' + m.provider)))),
+        h('div', { className: 'vb-field' },
+          h('span', { className: 'vb-label' }, t('strategy')),
+          h('div', { className: 'vb-radios' },
+            ['always', 'auto', 'off'].map((value) => h('label', { key: value, className: 'vb-radio' },
+              h('input', {
+                type: 'radio',
+                name: 'vb-strategy',
+                value,
+                checked: strategy === value,
+                onChange: () => setStrategy(value),
+              }),
+              t(value))))),
+        h('div', { className: 'vb-row' },
+          h('button', { className: 'vb-btn', type: 'button', onClick: onSave, disabled: loading || models.length === 0 }, t('save')),
+          note ? h('span', { className: 'vb-note' }, note) : null))
+    }
+
+    return {
+      inject: ['slots', 'locale'],
+      apply(ctx) {
+        const t = ctx.locale.bind(NS)
+        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'vision-bridge: dictionaries')
+        ctx.effect(() => {
+          const tag = document.createElement('style')
+          tag.dataset.plugin = '@local/vision-bridge'
+          tag.textContent = CSS
+          document.head.appendChild(tag)
+          return () => { tag.remove() }
+        }, 'vision-bridge: stylesheet')
+
+        ctx.slots.inject('settings.section', () => ctx.slots.register({
+          name: 'settings.section',
+          id: 'vision-bridge',
+          order: 60,
+          label: () => t('nav'),
+          locale: NS,
+        }, Section))
+      },
+    }
+  },
+})

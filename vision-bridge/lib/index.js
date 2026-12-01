@@ -11,11 +11,17 @@
 //   2. 未显式配置 -> 自动发现：扫描已注册 provider，选第一个声明 image 模态的模型；
 //   3. 都找不到 -> 挂载期抛错并给出修复指引。
 //
-// 零外部 import：纯用宿主服务（tools/fs/systemPrompt/llm/attachments）。
+// 设置页写入 ~/.dsh/storages/vision-bridge.json（视觉模型 + 启用策略），
+// 每次用到配置时现读，所以改完立即生效；bundle 配置只作为兜底。
+//
+// 零外部 import：纯用宿主服务（tools/fs/systemPrompt/llm/attachments/webServer）。
+
+import { STRATEGIES, readConfig } from './config.js'
+import { makeRoutes } from './routes.js'
 
 export const name = 'vision-bridge'
 
-export const inject = ['tools', 'fs', 'systemPrompt', 'llm']
+export const inject = ['tools', 'fs', 'systemPrompt', 'llm', 'webServer']
 
 const IMAGE_EXTENSIONS = {
   '.png': 'image/png',
@@ -54,7 +60,8 @@ function normalizeConfig(raw) {
   const discovery = config.discovery !== false
   const autoHideReadImage = config.autoHideReadImage !== false
   const transcribeImages = config.transcribeImages !== false
-  return { provider, model, prefer, discovery, autoHideReadImage, transcribeImages }
+  const strategy = STRATEGIES.includes(config.strategy) ? config.strategy : 'always'
+  return { provider, model, prefer, discovery, autoHideReadImage, transcribeImages, strategy }
 }
 
 /**
@@ -231,48 +238,62 @@ export async function apply(ctx, config) {
   const llm = ctx.get('llm')
   if (!llm) throw new Error('vision-bridge: no llm service mounted')
 
-  // ── 路由解析：显式配置 > 自动发现（用户配置优先 + failover） > 明确失败 ─
+  // ── 配置：bundle 兜底 + 设置页存储覆盖；每次用到现读，改完即生效 ─────
+  const base = { provider: cfg.provider, model: cfg.model, strategy: cfg.strategy }
+  const effective = () => readConfig(base)
+
   const providers = await waitForProviders(llm, 20000, 1000)
   const settings = ctx.get('settings')
-  let candidates = []
-  let visualLabel = ''
-  if (cfg.provider) {
-    if (!providers.includes(cfg.provider)) {
-      throw new Error(
-        'vision-bridge: configured provider ' + cfg.provider + ' is not registered (registered: [' + providers.join(', ') + ']). ' +
-        'Add the provider to settings and restart the profile.'
-      )
+
+  /** 当前生效的视觉模型候选（显式配置 > 自动发现）。 */
+  async function resolveCandidates() {
+    const current = effective()
+    if (current.provider && current.model) return [{ provider: current.provider, model: current.model }]
+    if (!cfg.discovery) return []
+    return collectVisualCandidates(llm, cfg.prefer, providers, settings)
+  }
+
+  /** 主模型自己能不能看图（判定失败按不能，交给桥兜底）。 */
+  async function mainModelImageCapable(agent) {
+    const ro = (agent && agent.options) || {}
+    if (!ro.provider || !ro.model) return false
+    try {
+      const info = await llm.resolveModelInfo(ro.provider, ro.model)
+      return Boolean(info.inputModalities && info.inputModalities.includes('image'))
+    } catch {
+      return false
     }
-    const info = await llm.resolveModelInfo(cfg.provider, cfg.model)
-    if (!(info.inputModalities && info.inputModalities.includes('image'))) {
-      throw new Error(
-        'vision-bridge: configured model ' + cfg.provider + '/' + cfg.model +
-        ' does not declare image input (inputModalities=' + JSON.stringify(info.inputModalities) + '). ' +
-        'Declare it as image-capable (e.g. add "input: [text, image]" to the model entry in settings.yaml) or set config.provider/config.model to an image-capable model.'
-      )
+  }
+
+  // 挂载期校验：配置写错时立刻报出可操作的错误，而不是等调用才崩。
+  {
+    const mount = effective()
+    if (mount.provider) {
+      if (!providers.includes(mount.provider)) {
+        throw new Error(
+          'vision-bridge: configured provider ' + mount.provider + ' is not registered (registered: [' + providers.join(', ') + ']). ' +
+          'Add the provider to settings and restart the profile.'
+        )
+      }
+      const info = await llm.resolveModelInfo(mount.provider, mount.model)
+      if (!(info.inputModalities && info.inputModalities.includes('image'))) {
+        throw new Error(
+          'vision-bridge: configured model ' + mount.provider + '/' + mount.model +
+          ' does not declare image input (inputModalities=' + JSON.stringify(info.inputModalities) + '). ' +
+          'Declare it as image-capable (e.g. add "input: [text, image]" to the model entry in settings.yaml) or pick another model in Settings → 视觉桥.'
+        )
+      }
+    } else if (cfg.discovery) {
+      if ((await resolveCandidates()).length === 0) {
+        const ids = providers.join(', ') || '(none)'
+        throw new Error(
+          'vision-bridge: no image-capable model found. 已注册 provider [' + ids + ']；' +
+          '请在多模态模型条目声明 "input: [text, image]"，或在 Settings → 视觉桥 里选一个视觉模型。'
+        )
+      }
+    } else {
+      throw new Error('vision-bridge: disabled in config: no provider/model and discovery is turned off')
     }
-    candidates = [{ provider: cfg.provider, model: cfg.model }]
-    visualLabel = cfg.provider + '/' + cfg.model
-  } else if (cfg.discovery) {
-    candidates = await collectVisualCandidates(llm, cfg.prefer, providers, settings)
-    if (candidates.length === 0) {
-      const ids = providers.join(', ') || '(none)'
-      throw new Error(
-        'vision-bridge: no image-capable model found. 已注册 provider [' + ids + ']；' +
-        '你在 settings.yaml 配置的 providers: ' + (() => {
-          let up = []
-          try {
-            const v = settings && typeof settings.get === 'function' ? settings.get('llm-pi-ai') : undefined
-            const provs = v && typeof v === 'object' ? v.providers : undefined
-            if (provs && typeof provs === 'object') up = Object.keys(provs)
-          } catch { /* ignore */ }
-          return up.length ? up.join(', ') : '(none)'
-        })() + '。请在多模态模型条目声明 "input: [text, image]"，或设 config.provider/config.model。'
-      )
-    }
-    visualLabel = candidates.map((c) => c.provider + '/' + c.model).join(', ')
-  } else {
-    throw new Error('vision-bridge: disabled in config: no provider/model and discovery is turned off')
   }
   const lastGoodRef = { current: null }
 
@@ -283,7 +304,7 @@ export async function apply(ctx, config) {
   // 的 restrict 随 agent 销毁自动 unwind；deniedAgents 记录已 deny 的 agent。
   const deniedAgents = new Map()
   async function syncHide(agent, provider, model) {
-    if (!cfg.autoHideReadImage || !agent || !provider || !model) return
+    if (!cfg.autoHideReadImage || effective().strategy === 'off' || !agent || !provider || !model) return
     const actx = agent.ctx
     if (!actx) return
     let imageCapable = false
@@ -333,6 +354,12 @@ export async function apply(ctx, config) {
       }
       if (!anyImage) return next()
       if (p.signal && p.signal.aborted) return next()
+      const current = effective()
+      if (current.strategy === 'off') return next()
+      // auto：主模型自己就能看图时，图原样交给它，桥不插手
+      if (current.strategy === 'auto' && (await mainModelImageCapable(p.agent))) return next()
+      const candidates = await resolveCandidates()
+      if (candidates.length === 0) return next()
       const out = []
       try {
         for (const m of msgs) {
@@ -355,11 +382,29 @@ export async function apply(ctx, config) {
     name: 'tool:vision',
     order: 96,
     text:
-      '本会话由 vision-bridge 提供图片能力，视觉模型候选：' + (visualLabel || '(none)') + '（自动按序尝试，失败自动切换）。' +
+      '本会话由 vision-bridge 提供图片能力。' +
       '遇到图片文件路径时，一律先用 vision 工具（file_path 指向单张图片，multi 张用 file_paths 传路径数组，instruction 说明要看什么）取得识别文本后再继续；' +
       '不要尝试用 read_image 或直接猜测图片内容。用户直接粘贴进对话的图片会被自动转述成文字，' +
       '模型看到以【图片转述】开头的文本即为转述结果。',
   })
+
+  // 设置页路由：读写配置、列出可用的视觉模型。
+  const webServer = ctx.get('webServer')
+  if (webServer) {
+    ctx.effect(() => {
+      const warn = (error) => {
+        try {
+          if (ctx.logger && typeof ctx.logger.warn === 'function') ctx.logger.warn(error)
+        } catch {
+          /* 日志失败不影响功能 */
+        }
+      }
+      const disposers = makeRoutes({ llm, base, warn }).map((route) => webServer.register(route))
+      return () => {
+        for (const dispose of disposers) dispose()
+      }
+    }, 'vision-bridge: routes')
+  }
 
   return ctx.tools.register({
     name: 'vision',
@@ -429,6 +474,8 @@ export async function apply(ctx, config) {
             ? DEFAULT_INSTRUCTION
             : '请按顺序分析以下 ' + refs.length + ' 张图片，分别描述每张的内容（标注编号 1..' + refs.length + '），包括主体、构图、风格、色调和氛围。'
 
+      const candidates = await resolveCandidates()
+      if (candidates.length === 0) throw new Error('vision: no visual model is configured; pick one in Settings → 视觉桥')
       const res = await callVisual(llm, candidates, lastGoodRef, instruction, refs, exec.signal)
       if (!res.ok) {
         throw new Error('vision: all visual models failed: ' + res.errors.join('; '))
