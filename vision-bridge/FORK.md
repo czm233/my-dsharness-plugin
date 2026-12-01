@@ -10,3 +10,9 @@
 
 - 0.6.0：新增设置页（`settings.section` 分区「视觉桥」）：视觉模型下拉（只列声明 image 的模型）+ 启用策略三档（全部走桥 / 仅主模型不支持图片时 / 关闭）。配置落 `~/.dsh/storages/vision-bridge.json`，运行时现读，改完即生效；bundle 配置降为兜底。宿主新增 `lib/config.js`、`lib/routes.js`、`lib/client.js`。
 - 待办：粘贴图片转述时把用户提问作为指令传给视觉模型（现在是写死的通用描述）。
+
+## 接入与验证记录
+
+- 2026-12-01：profile 换成 `@local/vision-bridge`（0.6.0），旧的 `dsh-auto-vision` 已移除；改前备份在 `~/.dsh/backups/*.bak-20261201-121621-before-vision-bridge`。
+- 宿主部分不重启也能生效：改 `~/.dsh/profiles/desktop/cordis.patch.yml` 会触发 HMR 重新组合并加载新插件；`GET /api/vision-bridge/state` 返回 200、`POST /api/vision-bridge/config` 写入 `~/.dsh/storages/vision-bridge.json` 并即时生效，已实测。
+- 客户端设置页仍需窗口重载一次（浏览器模块图不随宿主 HMR 替换）才会出现在「设置」里。
