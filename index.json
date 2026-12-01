@@ -2410,7 +2410,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "commit": "e2ffb4bb55984616fa798b584a7ad31b9f55374d",
+            "commit": "fcb5345b6c9f5738ea9bef271b435b32a0b54300",
             "path": "session-highlight"
           }
         }
