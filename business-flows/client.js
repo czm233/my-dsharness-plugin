@@ -76,6 +76,9 @@ window.__ModuleLoader__.load({
       'retry': '重试',
       'delta': '相对上一版',
       'gone': '（模板已删除）',
+      'triggerTimer': '定时',
+      'triggerCommit': '提交后',
+      'triggerManual': '手动',
       'firstVersion': '首版快照',
       'added': '新增',
       'removed': '移除',
@@ -129,6 +132,9 @@ window.__ModuleLoader__.load({
       'retry': 'Retry',
       'delta': 'vs previous',
       'gone': '(template deleted)',
+      'triggerTimer': 'scheduled',
+      'triggerCommit': 'on commit',
+      'triggerManual': 'manual',
       'firstVersion': 'First version',
       'added': 'Added',
       'removed': 'Removed',
@@ -1062,9 +1068,9 @@ window.__ModuleLoader__.load({
         const templateName = typeof detail.templateName === 'string' ? detail.templateName : ''
         const triggerText = (() => {
           const trigger = String(marker?.trigger ?? '')
-          if (trigger === 'timer') return '定时'
-          if (trigger === 'commit') return '提交后'
-          if (trigger === 'manual') return '手动'
+          if (trigger === 'timer') return t('triggerTimer')
+          if (trigger === 'commit') return t('triggerCommit')
+          if (trigger === 'manual') return t('triggerManual')
           return ''
         })()
         return h('div', { className: 'bfc-stage' },

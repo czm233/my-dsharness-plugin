@@ -820,13 +820,28 @@ function runStateOf(index, templateId) {
   }
 }
 
-async function patchRun(wsDir, templateId, patch) {
-  const index = (await readIndex(wsDir)) ?? { workspace: '', flows: [], runs: {} }
-  const runs = index.runs !== null && typeof index.runs === 'object' ? { ...index.runs } : {}
-  const current = runStateOf(index, templateId)
-  runs[templateId] = { ...current, ...patch }
-  await writeIndex(wsDir, { workspace: index.workspace, flows: index.flows, runs })
-  return runs[templateId]
+/** Serialize mutations per workspace: rapid double-collect must not lose a section. */
+const locks = new Map()
+function withLock(key, fn) {
+  const previous = locks.get(key) ?? Promise.resolve()
+  const next = previous.then(fn, fn)
+  locks.set(key, next.catch(() => {}))
+  return next
+}
+
+/**
+ * Read-modify-write the per-template run record under the workspace lock: two
+ * templates finishing at the same moment must not lose each other's entry.
+ */
+function patchRun(wsDir, templateId, patch) {
+  return withLock(wsDir, async () => {
+    const index = (await readIndex(wsDir)) ?? { workspace: '', flows: [], runs: {} }
+    const runs = index.runs !== null && typeof index.runs === 'object' ? { ...index.runs } : {}
+    const current = runStateOf(index, templateId)
+    runs[templateId] = { ...current, ...patch }
+    await writeIndex(wsDir, { workspace: index.workspace, flows: index.flows, runs })
+    return runs[templateId]
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -1156,14 +1171,6 @@ async function openFor(payload) {
   return { opened: true }
 }
 
-/** Serialize mutations per workspace: rapid double-collect must not lose a section. */
-const locks = new Map()
-function withLock(key, fn) {
-  const previous = locks.get(key) ?? Promise.resolve()
-  const next = previous.then(fn, fn)
-  locks.set(key, next.catch(() => {}))
-  return next
-}
 
 export function apply(ctx) {
   ctx.inject(['sessionQuery', 'connection'], (child) => {

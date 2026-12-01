@@ -376,7 +376,7 @@ async function main() {
 
   const metaText = byClass(tree, 'bfc-meta').map(node => textOf(node)).join(' | ')
   assert(metaText.includes('v2'), `snapshot meta shows the version, got ${metaText}`)
-  assert(metaText.includes('定时'), `snapshot meta shows how it ran, got ${metaText}`)
+  assert(metaText.includes('triggerTimer'), `snapshot meta shows how it ran, got ${metaText}`)
 
   const chips = byClass(tree, 'bfc-vchip').map(node => textOf(node))
   assert(chips.length === 2 && chips[0].startsWith('v2') && chips[1].startsWith('v1'), `version bar lists both versions, got ${chips}`)
