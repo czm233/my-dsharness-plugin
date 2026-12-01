@@ -144,23 +144,28 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
-        const t = ctx.locale.bind(NS)
-        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'vision-bridge: dictionaries')
-        ctx.effect(() => {
-          const tag = document.createElement('style')
-          tag.dataset.plugin = '@local/vision-bridge'
-          tag.textContent = CSS
-          document.head.appendChild(tag)
-          return () => { tag.remove() }
-        }, 'vision-bridge: stylesheet')
+        // 外层兜底：设置页出问题也不能把整个 GUI 的启动带崩。
+        try {
+          const t = ctx.locale.bind(NS)
+          ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'vision-bridge: dictionaries')
+          ctx.effect(() => {
+            const tag = document.createElement('style')
+            tag.dataset.plugin = '@local/vision-bridge'
+            tag.textContent = CSS
+            document.head.appendChild(tag)
+            return () => { tag.remove() }
+          }, 'vision-bridge: stylesheet')
 
-        ctx.slots.inject('settings.section', () => ctx.slots.register({
-          name: 'settings.section',
-          id: 'vision-bridge',
-          order: 60,
-          label: () => t('nav'),
-          locale: NS,
-        }, Section))
+          ctx.slots.inject('settings.section', () => ctx.slots.register({
+            name: 'settings.section',
+            id: 'vision-bridge',
+            order: 60,
+            label: () => t('nav'),
+            locale: NS,
+          }, Section))
+        } catch (error) {
+          console.error('[vision-bridge] settings section failed to register', error)
+        }
       },
     }
   },
