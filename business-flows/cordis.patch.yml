@@ -1,9 +1,11 @@
 # Host half of Business Flows: registers /api/business-flows/rpc over the
-# connection carrier — per-workspace note storage inside the user's Obsidian
-# vault (<vault>/business-flows/<project>/; 0.4.x data under
-# ~/.dsh/storages/business-flows is migrated in on first use), turn text folded
-# from the session log through the sessionQuery service. The Client half adds the
-# conversation.view tab and the turnTail collect button.
+# connection carrier — snapshots (<vault>/business-flows/<project>/), templates
+# (<vault>/business-flows/templates/), and a per-(project × template) run
+# scheduler that ticks inside the host process. A run creates its own session
+# under the project directory via sessionController and reads the answer back
+# through sessionQuery; 0.4.x data under ~/.dsh/storages/business-flows is
+# migrated into the vault on first use. The Client half adds the
+# conversation.view tab and the turn-tail collect button.
 - insert:
     - id: business-flows
       name: '@local/business-flows'

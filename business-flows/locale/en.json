@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Business Flows",
-    "description": "Per-workspace markdown notes: a Save button on each turn tail appends the question and answer, and the Business Flows tab lists notes on the left with an editable reader on the right; notes and images are stored in your Obsidian vault under business-flows/<project>/ with file names built from the date and title, browsable and searchable in Obsidian itself."
+    "description": "Snapshots × templates × scheduled runs: one click on a turn tail files it as a snapshot, a snapshot can be distilled into a template, and a template runs on demand or on a timer, writing each result as the next version of that template's snapshot for the current project, with what changed since the previous version. Everything lives in your Obsidian vault under business-flows/ and stays browsable and searchable there."
   }
 }

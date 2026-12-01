@@ -1,22 +1,18 @@
 /**
- * Client half of Business Flows (业务流程).
+ * Client half of Business Flows (业务流程) — snapshot × template × schedule.
  *
  * Two registrations:
- *   1. A `conversation.view` tab (the same seat family as the workflow
- *      canvas): left column lists this workspace's notes, right pane reads
- *      one note as markdown — collected sections keep the original question
- *      and answer, the whole body is editable in place (编辑 → textarea →
- *      保存), so appending notes by hand is the normal workflow.
- *   2. A `conversation.chat.assistant-actions` seat (the shipped per-turn
- *      action row, inline with copy / branch / usage): a 「收藏」 button. One
- *      click files that turn's question and answer into a brand-new note named
- *      after the current timestamp; no picker, no prompt. Nothing on screen is
- *      scraped — the host re-reads the turn from the session log.
+ *   1. A `conversation.view` tab: left column lists this project's snapshots
+ *      plus every template (templates are global, snapshots are per project),
+ *      right pane opens one snapshot or one template. A snapshot is rendered
+ *      markdown and can be edited in place; a template is an instruction that
+ *      can be run now or on a schedule, producing the next version of that
+ *      template's snapshot in this project.
+ *   2. A `conversation.chat.assistant-actions` seat: the 「收藏」 button. One
+ *      click files that turn's question and answer as a new snapshot.
  *
- * Images pasted (or dropped) into the editor upload into the note's
- * <flowId>.assets/ folder next to the .md file on disk and are referenced
- * relatively, so the note stays Obsidian-compatible; the reader swaps those
- * relative refs for the host asset route when rendering.
+ * images: pasted into the editor they upload next to the note and are
+ * referenced relatively, so the vault stays Obsidian-compatible.
  */
 
 window.__ModuleLoader__.load({
@@ -29,7 +25,7 @@ window.__ModuleLoader__.load({
     const NS = 'businessFlows'
     const RPC_CHANNEL = '/api'
     const RPC_METHOD = 'business-flows/rpc'
-    const ASSET_REF = /\.assets\//
+    const POLL_MS = 2000
 
     const primitives = (() => {
       try { return require('@deepseek-ai/dsh-client-ui-primitives') ?? null } catch (_unavailable) { return null }
@@ -43,7 +39,7 @@ window.__ModuleLoader__.load({
       'saved': '已收藏',
       'collectFailed': '收藏失败',
       'loadFailed': '读取失败',
-      'newFlow': '新建业务流程',
+      'newSnapshot': '新建快照',
       'searchPh': '搜索标题与正文',
       'cancel': '取消',
       'save': '保存',
@@ -54,8 +50,35 @@ window.__ModuleLoader__.load({
       'rename': '改名',
       'del': '删除',
       'confirmDelete': '删除？',
-      'empty': '这个工程还没有收藏',
-      'pickHint': '从左侧选择一条',
+      'empty': '还没有快照',
+      'templates': '模板',
+      'snapshots': '本项目快照',
+      'run': '立即执行',
+      'running': '执行中…',
+      'distill': '变成模板',
+      'distilling': '提炼中…',
+      'compare': '与上一版对比',
+      'compareTitle': '版本对比',
+      'back': '返回',
+      'schedule': '定时',
+      'scheduleOff': '关闭',
+      'every10': '每 10 分钟',
+      'every30': '每 30 分钟',
+      'every60': '每 1 小时',
+      'daily': '每天 09:00',
+      'weekly': '每周一 09:00',
+      'onCommit': '每次提交后',
+      'custom': '自定义',
+      'customPh': '分 时 日 月 周，例：0 9 * * *',
+      'lastOk': '上次成功',
+      'lastFail': '上次失败',
+      'lastSkip': '上次跳过',
+      'retry': '重试',
+      'delta': '相对上一版',
+      'gone': '（模板已删除）',
+      'firstVersion': '首版快照',
+      'added': '新增',
+      'removed': '移除',
       'markdown.copy': '复制',
       'markdown.copied': '已复制',
       'markdown.code': '代码',
@@ -69,7 +92,7 @@ window.__ModuleLoader__.load({
       'saved': 'Saved',
       'collectFailed': 'Save failed',
       'loadFailed': 'Load failed',
-      'newFlow': 'New flow',
+      'newSnapshot': 'New snapshot',
       'searchPh': 'Search titles and bodies',
       'cancel': 'Cancel',
       'save': 'Save',
@@ -80,8 +103,35 @@ window.__ModuleLoader__.load({
       'rename': 'Rename',
       'del': 'Delete',
       'confirmDelete': 'Delete?',
-      'empty': 'Nothing collected in this workspace yet',
-      'pickHint': 'Pick one on the left',
+      'empty': 'No snapshots yet',
+      'templates': 'Templates',
+      'snapshots': 'This project',
+      'run': 'Run now',
+      'running': 'Running…',
+      'distill': 'Make template',
+      'distilling': 'Distilling…',
+      'compare': 'Compare with previous',
+      'compareTitle': 'Version compare',
+      'back': 'Back',
+      'schedule': 'Schedule',
+      'scheduleOff': 'Off',
+      'every10': 'Every 10 min',
+      'every30': 'Every 30 min',
+      'every60': 'Every hour',
+      'daily': 'Daily 09:00',
+      'weekly': 'Mondays 09:00',
+      'onCommit': 'After each commit',
+      'custom': 'Custom',
+      'customPh': 'min hour day month weekday',
+      'lastOk': 'Last run OK',
+      'lastFail': 'Last run failed',
+      'lastSkip': 'Skipped',
+      'retry': 'Retry',
+      'delta': 'vs previous',
+      'gone': '(template deleted)',
+      'firstVersion': 'First version',
+      'added': 'Added',
+      'removed': 'Removed',
       'markdown.copy': 'Copy',
       'markdown.copied': 'Copied',
       'markdown.code': 'Code',
@@ -106,36 +156,33 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = `
-      /* 本视图挂载时隐藏常驻输入区与宽度拖柄，整块对话区归笔记页用（同流程画布契约） */
       [data-conversation-content]:has([data-business-flows-view]) [data-conversation-region=composer],[data-conversation-content]:has([data-business-flows-view]) [data-width-handle]{display:none !important}
-      /* 设计语言照 agent-workflow-board：顶部工具栏 + 左侧面板 + 可拖拽分隔条 + 统一 dsw token */
       .bfc{display:flex;flex-direction:column;height:100%;min-height:0;flex:1 1 0;overflow:hidden;
         color:var(--dsw-alias-label-primary,inherit);font-size:12px;line-height:18px;background:var(--dsw-alias-bg-layer-1,transparent)}
-      /* --- 顶部工具栏 --- */
       .bfc-toolbar{display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
       .bfc-brand{flex:0 0 auto;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;
         background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-layer-1);font-size:12px;font-weight:700}
       .bfc-title{flex:0 1 auto;min-width:60px;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .bfc-sub{flex:0 0 auto;color:var(--dsw-alias-label-tertiary);font-size:11px}
+      .bfc-proj{flex:0 0 auto;color:var(--dsw-alias-label-tertiary);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
       .bfc-spacer{flex:1 1 auto}
       .bfc-btn{border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-primary);
-        font:inherit;padding:2px 9px;border-radius:6px;cursor:pointer;white-space:nowrap}
+        font:inherit;font-size:12px;padding:2px 9px;border-radius:6px;cursor:pointer;white-space:nowrap}
       .bfc-btn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l2)}
       .bfc-btn:disabled{opacity:.4;cursor:not-allowed}
       .bfc-btn.primary{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
       .bfc-btn.danger{border-color:transparent;color:var(--dsw-alias-state-error-primary,#e5484d)}
-      /* --- 左侧面板 --- */
       .bfc-palette{flex:0 0 auto;width:240px;min-width:0;display:flex;flex-direction:column;min-height:0;
         border-right:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
-      .bfc-pal-head{display:flex;align-items:baseline;gap:6px;padding:10px 12px 6px}
-      .bfc-pal-title{font-weight:600;font-size:12px}
-      .bfc-pal-sub{color:var(--dsw-alias-label-tertiary);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      .bfc-pal-scroll{flex:1 1 auto;min-height:0;overflow:auto;padding:0 8px 10px;display:flex;flex-direction:column;gap:4px}
-      .bfc-card{position:relative;display:flex;align-items:center;gap:6px;padding:7px 8px;border-radius:8px;cursor:pointer;user-select:none}
+      .bfc-pal-scroll{flex:1 1 auto;min-height:0;overflow:auto;padding:0 8px 10px;display:flex;flex-direction:column;gap:2px}
+      .bfc-group{display:flex;align-items:baseline;gap:6px;padding:10px 6px 4px;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+      .bfc-group .cnt{opacity:.7}
+      .bfc-card{position:relative;display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:8px;cursor:pointer;user-select:none}
       .bfc-card:hover{background:var(--dsw-alias-bg-layer-2)}
       .bfc-card.active{background:var(--dsw-alias-bg-layer-2)}
       .bfc-card.active .bfc-card-title{color:var(--dsw-alias-brand-primary)}
       .bfc-card-title{flex:1 1 auto;min-width:0;font-weight:500;font-size:12px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .bfc-ver{flex:0 0 auto;font-size:10px;line-height:15px;padding:0 5px;border-radius:4px;
+        color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);font-variant-numeric:tabular-nums}
       .bfc-card-actions{display:none;flex:0 0 auto;gap:2px}
       .bfc-card:hover .bfc-card-actions,.bfc-card.active .bfc-card-actions{display:flex}
       .bfc-icon-btn{border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;
@@ -145,7 +192,7 @@ window.__ModuleLoader__.load({
       .bfc-input{flex:1 1 auto;min-width:0;font:inherit;font-size:12px;padding:2px 8px;border-radius:6px;
         border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);outline:none}
       .bfc-input:focus{border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2)}
-      .bfc-search{position:relative;display:flex;align-items:center}
+      .bfc-search{position:relative;display:flex;align-items:center;margin:10px 8px 4px}
       .bfc-search .bfc-input{padding-right:24px}
       .bfc-clear{position:absolute;right:4px;border:0;background:none;color:var(--dsw-alias-label-secondary);
         font-size:12px;line-height:1;padding:2px 4px;border-radius:4px;cursor:pointer}
@@ -155,19 +202,40 @@ window.__ModuleLoader__.load({
         color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;padding:5px 8px;border-radius:8px;cursor:pointer}
       .bfc-new-btn:hover:not(:disabled){color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l2)}
       .bfc-new-btn:disabled{opacity:.5;cursor:default}
-      /* --- 拖拽分隔条 --- */
       .bfc-resizer{flex:0 0 8px;cursor:col-resize;background:transparent;position:relative;z-index:5}
       .bfc-resizer:hover,.bfc-resizer.active{background:var(--dsw-alias-border-l1)}
-      /* --- 右侧内容 --- */
       .bfc-stage{flex:1 1 auto;display:flex;flex-direction:column;min-width:0;min-height:0}
       .bfc-reader{flex:1 1 auto;overflow:auto;padding:16px 20px 28px;min-height:0;font-size:13px;line-height:1.7}
       .bfc-reader-empty{height:100%;display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary);font-size:11px}
       .bfc-editor-wrap{flex:1 1 auto;display:flex;min-height:0}
       .bfc-editor{flex:1 1 auto;width:100%;box-sizing:border-box;resize:none;border:0;outline:none;background:transparent;
         color:var(--dsw-alias-label-primary);font:12px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;padding:14px 20px;min-height:0}
-      .bfc-note-error{padding:8px 20px;color:var(--dsw-alias-state-error-primary,#e5484d);font-size:11px}
+      .bfc-error{padding:8px 20px;color:var(--dsw-alias-state-error-primary,#e5484d);font-size:11px}
+      .bfc-head{display:flex;flex-direction:column;gap:6px;padding:14px 20px 0}
+      .bfc-head-row{display:flex;align-items:center;gap:8px;min-width:0}
+      .bfc-head-row h1{margin:0;font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .bfc-badge{flex:0 0 auto;font-size:10px;line-height:16px;padding:0 6px;border-radius:4px;
+        border:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary)}
+      .bfc-meta{font-size:11px;color:var(--dsw-alias-label-tertiary);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+      .bfc-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:10px 20px 0}
+      .bfc-last{font-size:11px;color:var(--dsw-alias-label-tertiary);display:flex;gap:6px;align-items:center;padding:6px 20px 0}
+      .bfc-last.fail{color:var(--dsw-alias-state-error-primary,#e5484d)}
+      .bfc-vbar{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:10px 20px 0;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+      .bfc-vchip{font:inherit;font-size:11px;padding:1px 7px;border-radius:5px;border:1px solid var(--dsw-alias-border-l1);
+        background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
+      .bfc-vchip:hover{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
+      .bfc-vchip.on{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}
+      .bfc-delta{margin:8px 20px 0;padding:5px 9px;border-radius:6px;font-size:11px;
+        background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary)}
+      .bfc-sched{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 20px 0}
+      .bfc-select{font:inherit;font-size:11.5px;padding:2px 6px;border-radius:6px;border:1px solid var(--dsw-alias-border-l2);
+        background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}
+      .bfc-field-label{font-size:11px;color:var(--dsw-alias-label-tertiary)}
+      .bfc-diff{padding:10px 20px 28px;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;overflow:auto}
+      .bfc-diff-line{white-space:pre-wrap;word-break:break-word;padding:0 4px;border-radius:3px}
+      .bfc-diff-line.add{background:rgba(46,164,79,.13)}
+      .bfc-diff-line.del{background:rgba(229,72,77,.13);text-decoration:line-through;opacity:.75}
       .bfc-a :first-child{margin-top:0}
-      /* --- 收藏按钮：坐在官方操作行里，尺寸随行高 --- */
       .bfc-tail-btn{border:none;background:none;color:var(--dsw-alias-label-tertiary,inherit);opacity:.9;font-size:12px;line-height:1;
         height:calc(24px + var(--dsh-content-font-delta,0px));padding:0 6px;border-radius:6px;cursor:pointer;
         display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
@@ -177,9 +245,7 @@ window.__ModuleLoader__.load({
       .bfc-mini-btn:hover:not(:disabled){opacity:1;background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.16))}
       .bfc-mini-btn:disabled{opacity:.4;cursor:default}
       .bfc-mini-btn.primary{opacity:1;font-weight:600}
-      .bfc-a{line-height:1.65}
-      .bfc-error{padding:10px 14px;color:var(--dsw-alias-state-error-primary,#e5484d)}
-`
+    `
 
     const ctxRef = { service: null }
 
@@ -198,9 +264,6 @@ window.__ModuleLoader__.load({
 
     /**
      * Split a note body into markdown / image segments at image-only lines.
-     * Image segments carry the asset NAME (as stored on disk next to the
-     * note); the images prop maps names to data URLs fetched over the
-     * authorized RPC channel — plain <img> GETs cannot authenticate.
      */
     function bodySegments(body) {
       const segments = []
@@ -221,11 +284,8 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Wrap bare absolute local paths (`/Users/…`, `/Volumes/…`) in markdown
-     * links with a custom `bfc-path:` scheme so they become clickable; the
-     * reader intercepts clicks on that scheme and asks the host to open the
-     * file with the platform default handler. Skips fenced code blocks and
-     * never touches the stored body — this is a render-time transform only.
+     * Wrap bare absolute local paths in markdown links with a custom
+     * `bfc-path:` scheme so they become clickable.
      */
     function linkifyPaths(text) {
       if (typeof text !== 'string' || text === '') return text ?? ''
@@ -238,6 +298,15 @@ window.__ModuleLoader__.load({
         if (inFence) return line
         return line.replace(/(^|[\s(（【「"'<])(\/(?:Users|Volumes|private|home|opt|tmp)[^\s()<>）】」"',；。！？]+)/g, (all, lead, target) => `${lead}[${target}](bfc-path:${encodeURIComponent(target)})`)
       }).join('\n')
+    }
+
+    /** The version marker line is bookkeeping — never rendered. */
+    function stripMarker(body) {
+      const lines = String(body ?? '').split('\n')
+      if (lines.length > 0 && /^<!--bfc tpl=/.test(lines[0].trim())) {
+        return lines.slice(1).join('\n').replace(/^\s*\n/, '')
+      }
+      return String(body ?? '')
     }
 
     function AnswerBody(props) {
@@ -261,7 +330,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** The 「收藏」 action: one click files this turn into a fresh timestamp-named note. */
+    /** The 「收藏」 action: one click files this turn into a fresh snapshot. */
     function CollectTail(props) {
       const { t, callRpc } = props
       const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
@@ -286,7 +355,6 @@ window.__ModuleLoader__.load({
         }
       }, [callRpc, disabled, messageId, sessionId])
 
-      // Failures are rare (turn without answer); brief inline label + full reason on hover.
       useEffect(() => {
         if (error === '') return undefined
         const timer = setTimeout(() => setError(''), 4000)
@@ -302,64 +370,141 @@ window.__ModuleLoader__.load({
       }, done ? t('saved') : error !== '' ? t('collectFailed') : `＋ ${t('collect')}`)
     }
 
-    /** Note pane: read (rendered markdown) or edit (raw textarea + paste images). */
+    // ---- small formatting helpers -----------------------------------------
+
+    function shortTime(ms) {
+      const n = Number(ms)
+      if (!Number.isFinite(n) || n <= 0) return ''
+      const d = new Date(n)
+      const pad = (v) => String(v).padStart(2, '0')
+      return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+    }
+
+    function clockTime(ms) {
+      const n = Number(ms)
+      if (!Number.isFinite(n) || n <= 0) return ''
+      const d = new Date(n)
+      const pad = (v) => String(v).padStart(2, '0')
+      return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+    }
+
+    function secondsOf(ms) {
+      const n = Number(ms)
+      if (!Number.isFinite(n) || n < 0) return ''
+      if (n < 1000) return '<1 秒'
+      return `${Math.round(n / 1000)} 秒`
+    }
+
+    const SCHEDULE_PRESETS = [
+      { value: 'off', labelKey: 'scheduleOff' },
+      { value: 'every:600', labelKey: 'every10' },
+      { value: 'every:1800', labelKey: 'every30' },
+      { value: 'every:3600', labelKey: 'every60' },
+      { value: 'cron:0 9 * * *', labelKey: 'daily' },
+      { value: 'cron:0 9 * * 1', labelKey: 'weekly' },
+      { value: 'commit', labelKey: 'onCommit' },
+      { value: 'custom', labelKey: 'custom' },
+    ]
+
+    /** Current select value for one schedule entry. */
+    function presetOf(schedule) {
+      if (schedule === null || schedule === undefined || schedule.enabled === false || schedule.mode === 'off') return 'off'
+      if (schedule.mode === 'commit') return 'commit'
+      if (schedule.mode === 'every') {
+        const known = ['600', '1800', '3600'].find(value => Number(value) === Number(schedule.everySeconds))
+        return known === undefined ? 'custom' : `every:${known}`
+      }
+      if (schedule.mode === 'cron') {
+        const known = ['0 9 * * *', '0 9 * * 1'].find(value => value === String(schedule.cron ?? '').trim())
+        return known === undefined ? 'custom' : `cron:${known}`
+      }
+      return 'off'
+    }
+
+    /** Note pane: open one snapshot or one template. */
     function FlowsPage(props) {
       const safeProps = props && typeof props === 'object' ? props : {}
       const t = typeof safeProps.t === 'function' ? safeProps.t : (key) => zh[key] || key
       const sessionId = typeof safeProps.sessionId === 'string' ? safeProps.sessionId : ''
       const rpc = typeof safeProps.callRpc === 'function' ? safeProps.callRpc : callRpc
 
-      const [flows, setFlows] = useState(null)
+      const [data, setData] = useState(null)
       const [error, setError] = useState('')
-      const [selectedId, setSelectedId] = useState('')
-      const [detail, setDetail] = useState(null)
-      const [creating, setCreating] = useState(false)
-      const [renameId, setRenameId] = useState('')
-      const [renameTitle, setRenameTitle] = useState('')
-      const [confirmId, setConfirmId] = useState('')
+      const [selected, setSelected] = useState(null) // { kind: 'snapshot'|'template', id }
+      const [detail, setDetail] = useState(null)     // snapshot detail
+      const [tpl, setTpl] = useState(null)           // template detail
       const [editing, setEditing] = useState(false)
       const [draft, setDraft] = useState('')
       const [noteError, setNoteError] = useState('')
       const [images, setImages] = useState({})
       const [query, setQuery] = useState('')
-      const [searching, setSearching] = useState(false)
-      const [results, setResults] = useState(null)
+      const [busy, setBusy] = useState('')           // '' | 'distill' | 'run' | 'save'
+      const [compare, setCompare] = useState(null)   // { lines, delta, a, b }
+      const [confirmId, setConfirmId] = useState('')
+      const [renameId, setRenameId] = useState('')
+      const [renameTitle, setRenameTitle] = useState('')
+      const [scheduleMenu, setScheduleMenu] = useState(false)
+      const [cronDraft, setCronDraft] = useState('')
       const taRef = useRef(null)
       const labels = markdownLabels(t)
 
-      // 搜索：输入防抖后走后台，标题与正文一起查
+      const selectedSnapshot = selected !== null && selected.kind === 'snapshot' ? selected.id : ''
+      const selectedTemplate = selected !== null && selected.kind === 'template' ? selected.id : ''
+
+      const reload = useCallback(async () => {
+        if (sessionId === '') { setData({ snapshots: [], templates: [], project: {} }); return }
+        try {
+          const value = await rpc('list', { sessionId })
+          setData(value)
+          setError('')
+        } catch (failure) {
+          setData({ snapshots: [], templates: [], project: {} })
+          setError(String(failure?.message ?? failure))
+        }
+      }, [rpc, sessionId])
+
+      // Reset the panes when the session (hence the project) changes.
       useEffect(() => {
-        const trimmed = query.trim()
-        if (trimmed === '' || sessionId === '') {
-          setSearching(false)
-          setResults(null)
-          return undefined
-        }
-        setSearching(true)
-        let cancelled = false
-        const timer = setTimeout(() => {
-          rpc('search', { sessionId, query: trimmed }).then(
-            (value) => {
-              if (cancelled) return
-              setSearching(false)
-              setResults(Array.isArray(value?.flows) ? value.flows : [])
-            },
-            () => {
-              if (cancelled) return
-              setSearching(false)
-              setResults([])
-            },
-          )
-        }, 250)
-        return () => {
-          cancelled = true
-          clearTimeout(timer)
-        }
-      }, [query, rpc, sessionId])
+        setSelected(null)
+        setDetail(null)
+        setTpl(null)
+        setEditing(false)
+        setCompare(null)
+        reload()
+      }, [sessionId])
 
-      const segmentList = detail === null ? [] : bodySegments(detail.body)
+      const openSnapshot = useCallback(async (id) => {
+        setSelected({ kind: 'snapshot', id })
+        setCompare(null)
+        setEditing(false)
+        setTpl(null)
+        setDetail(null)
+        try {
+          const value = await rpc('snapshot', { sessionId, id })
+          setDetail(value)
+        } catch (failure) {
+          setError(String(failure?.message ?? failure))
+        }
+      }, [rpc, sessionId])
 
-      // Fetch note images as data URLs over the authorized RPC channel.
+      const openTemplate = useCallback(async (id) => {
+        setSelected({ kind: 'template', id })
+        setCompare(null)
+        setEditing(false)
+        setDetail(null)
+        setTpl(null)
+        try {
+          const value = await rpc('template', { sessionId, id })
+          setTpl(value)
+          setCronDraft(String(value?.schedule?.cron ?? ''))
+        } catch (failure) {
+          setError(String(failure?.message ?? failure))
+        }
+      }, [rpc, sessionId])
+
+      // Snapshot images as data URLs over the authorized channel.
+      const detailBody = detail?.snapshot?.body ?? ''
+      const segmentList = detail === null ? [] : bodySegments(stripMarker(detailBody))
       useEffect(() => {
         if (detail === null || sessionId === '') {
           setImages({})
@@ -371,69 +516,77 @@ window.__ModuleLoader__.load({
           return undefined
         }
         let cancelled = false
-        rpc('assets', { sessionId, id: detail.id, names }).then(
+        rpc('assets', { sessionId, id: detail.snapshot.id, names }).then(
           (value) => { if (!cancelled) setImages(value?.images ?? {}) },
           () => { if (!cancelled) setImages({}) },
         )
         return () => { cancelled = true }
-      }, [detail?.id, detail?.body, rpc, sessionId])
+      }, [detail?.snapshot?.id, detailBody, rpc, sessionId])
 
-      const reload = useCallback(async () => {
-        if (sessionId === '') { setFlows([]); return }
-        try {
-          const value = await rpc('list', { sessionId })
-          setFlows(Array.isArray(value?.flows) ? value.flows : [])
-          setError('')
-        } catch (failure) {
-          setFlows([])
-          setError(String(failure?.message ?? failure))
-        }
-      }, [rpc, sessionId])
-
+      // Poll while anything runs, so the new version appears on its own.
+      const anyRunning = (tpl?.running === true) || busy === 'run' || busy === 'distill'
       useEffect(() => {
-        setSelectedId('')
-        setDetail(null)
-        setEditing(false)
-        reload()
-      }, [reload])
-
-      const openFlow = useCallback(async (id) => {
-        setSelectedId(id)
-        setDetail(null)
-        setEditing(false)
-        try {
-          const value = await rpc('flow', { sessionId, id })
-          setDetail(value?.flow ?? null)
-        } catch (failure) {
-          setError(String(failure?.message ?? failure))
-        }
-      }, [rpc, sessionId])
+        if (!anyRunning || sessionId === '') return undefined
+        let cancelled = false
+        const timer = setInterval(() => {
+          if (cancelled) return
+          reload().catch(() => {})
+          if (selectedTemplate !== '') {
+            rpc('template', { sessionId, id: selectedTemplate }).then((value) => {
+              if (!cancelled) setTpl(value)
+            }, () => {})
+          }
+        }, POLL_MS)
+        return () => { cancelled = true; clearInterval(timer) }
+      }, [anyRunning, reload, rpc, selectedTemplate, sessionId])
 
       const submitCreate = async () => {
-        if (sessionId === '' || creating) return
-        setCreating(true)
+        if (sessionId === '') return
         try {
           const value = await rpc('create', { sessionId })
           await reload()
-          if (value?.flow?.id) openFlow(value.flow.id)
+          if (value?.snapshot?.id) openSnapshot(value.snapshot.id)
         } catch (failure) {
           setError(String(failure?.message ?? failure))
-        } finally {
-          setCreating(false)
         }
       }
 
-      const submitRename = async () => {
-        const trimmed = renameTitle.trim()
-        if (trimmed === '' || renameId === '') return
-        try {
-          const value = await rpc('rename', { sessionId, id: renameId, title: trimmed })
-          setRenameId('')
-          setRenameTitle('')
-          await reload()
-          if (renameId === selectedId && value?.flow) setDetail(prev => prev === null ? prev : { ...prev, title: value.flow.title })
-        } catch (failure) {
-          setError(String(failure?.message ?? failure))
+      const startEdit = () => {
+        setDraft(typeof detail?.snapshot?.body === 'string' ? detail.snapshot.body : (typeof tpl?.template?.prompt === 'string' ? tpl.template.prompt : ''))
+        setNoteError('')
+        setEditing(true)
+      }
+
+      const submitSave = async () => {
+        if (selectedSnapshot !== '') {
+          if (detail === null) return
+          setBusy('save')
+          try {
+            await rpc('save', { sessionId, id: detail.snapshot.id, body: draft })
+            setDetail(prev => prev === null ? prev : { ...prev, snapshot: { ...prev.snapshot, body: draft } })
+            setEditing(false)
+            setNoteError('')
+            reload()
+          } catch (failure) {
+            setNoteError(`${t('saveFailed')}：${String(failure?.message ?? failure)}`)
+          } finally {
+            setBusy('')
+          }
+          return
+        }
+        if (selectedTemplate !== '') {
+          setBusy('save')
+          try {
+            const value = await rpc('saveTemplate', { sessionId, id: selectedTemplate, prompt: draft })
+            setTpl(prev => prev === null ? prev : { ...prev, template: value.template })
+            setEditing(false)
+            setNoteError('')
+            reload()
+          } catch (failure) {
+            setNoteError(`${t('saveFailed')}：${String(failure?.message ?? failure)}`)
+          } finally {
+            setBusy('')
+          }
         }
       }
 
@@ -442,32 +595,115 @@ window.__ModuleLoader__.load({
           await rpc('remove', { sessionId, id })
           setConfirmId('')
           await reload()
-          if (id === selectedId) { setSelectedId(''); setDetail(null); setEditing(false) }
+          if (id === selectedSnapshot) { setSelected(null); setDetail(null); setEditing(false) }
         } catch (failure) {
           setError(String(failure?.message ?? failure))
         }
       }
 
-      const startEdit = () => {
-        setDraft(typeof detail?.body === 'string' ? detail.body : '')
-        setNoteError('')
-        setEditing(true)
-      }
-
-      const submitSave = async () => {
-        if (detail === null) return
+      const submitRename = async () => {
+        const trimmed = renameTitle.trim()
+        if (trimmed === '' || renameId === '') return
         try {
-          await rpc('save', { sessionId, id: detail.id, body: draft })
-          setDetail(prev => prev === null ? prev : { ...prev, body: draft })
-          setEditing(false)
-          setNoteError('')
-          reload()
+          await rpc('rename', { sessionId, id: renameId, title: trimmed })
+          setRenameId('')
+          setRenameTitle('')
+          await reload()
+          if (renameId === selectedSnapshot && detail !== null) openSnapshot(renameId)
         } catch (failure) {
-          setNoteError(`${t('saveFailed')}：${String(failure?.message ?? failure)}`)
+          setError(String(failure?.message ?? failure))
         }
       }
 
-      /** Insert text at the editor cursor (used by the image upload path). */
+      const submitDistill = async () => {
+        if (selectedSnapshot === '') return
+        setBusy('distill')
+        setNoteError('')
+        try {
+          const value = await rpc('distill', { sessionId, id: selectedSnapshot })
+          await reload()
+          setBusy('')
+          if (value?.template?.id) openTemplate(value.template.id)
+        } catch (failure) {
+          setBusy('')
+          setNoteError(`${t('distill')}：${String(failure?.message ?? failure)}`)
+        }
+      }
+
+      const submitRun = async (templateId) => {
+        setBusy('run')
+        setNoteError('')
+        try {
+          await rpc('run', { sessionId, templateId })
+          // The poll effect picks it up; keep busy until the first refresh.
+          setTimeout(() => { reload().catch(() => {}) }, 1200)
+        } catch (failure) {
+          setBusy('')
+          setNoteError(`${t('run')}：${String(failure?.message ?? failure)}`)
+          return
+        }
+        setBusy('')
+      }
+
+      const submitRemoveTemplate = async (templateId) => {
+        try {
+          await rpc('removeTemplate', { sessionId, id: templateId })
+          setConfirmId('')
+          setTpl(null)
+          setSelected(null)
+          await reload()
+        } catch (failure) {
+          setError(String(failure?.message ?? failure))
+        }
+      }
+
+      const applySchedule = async (value) => {
+        if (selectedTemplate === '') return
+        try {
+          let mode = 'off'
+          let everySeconds = 0
+          let cron = ''
+          if (value === 'commit') mode = 'commit'
+          else if (value.startsWith('every:')) { mode = 'every'; everySeconds = Number(value.slice(6)) }
+          else if (value.startsWith('cron:')) { mode = 'cron'; cron = value.slice(5) }
+          else if (value === 'custom') { mode = 'cron'; cron = cronDraft.trim() }
+          const result = await rpc('schedule', { sessionId, templateId: selectedTemplate, mode, everySeconds, cron })
+          setTpl(prev => prev === null ? prev : { ...prev, schedule: result.schedule })
+          reload()
+        } catch (failure) {
+          setNoteError(`${t('schedule')}：${String(failure?.message ?? failure)}`)
+        }
+      }
+
+      const submitCompare = async () => {
+        if (detail === null) return
+        const versions = Array.isArray(detail.versions) ? detail.versions : []
+        const currentVersion = Number(detail?.marker?.version) || 0
+        const previous = versions.filter(item => Number(item.version) < currentVersion)
+          .reduce((best, item) => (best === null || Number(item.version) > Number(best.version) ? item : best), null)
+        if (previous === null || typeof previous.id !== 'string' || previous.id === '') {
+          setNoteError('这个版本没有上一版可比')
+          return
+        }
+        try {
+          const value = await rpc('diff', { sessionId, a: previous.id, b: detail.snapshot.id })
+          setCompare({ ...value, aTitle: previous.label ?? '', bTitle: '' })
+        } catch (failure) {
+          setNoteError(String(failure?.message ?? failure))
+        }
+      }
+
+      /** Switch the open snapshot to another version of the same template. */
+      const openVersion = async (versionEntry) => {
+        if (versionEntry === null || typeof versionEntry.id !== 'string' || versionEntry.id === '') {
+          setNoteError('这一版没有对应的文件')
+          return
+        }
+        await openSnapshot(versionEntry.id)
+      }
+
+      // ---- image paste -----------------------------------------------------
+
       const insertAtCursor = useCallback((text) => {
         const ta = taRef.current
         setDraft(prev => {
@@ -482,7 +718,7 @@ window.__ModuleLoader__.load({
       }, [])
 
       const uploadImage = useCallback(async (file) => {
-        if (detail === null) return
+        if (selectedSnapshot === '' || detail === null) return
         const type = String(file.type ?? '')
         const match = /^image\/(png|jpeg|jpg|gif|webp)$/.exec(type)
         if (match === null) {
@@ -501,21 +737,20 @@ window.__ModuleLoader__.load({
           const d = new Date()
           const pad = (n) => String(n).padStart(2, '0')
           const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`
-          const value = await rpc('upload', { sessionId, id: detail.id, name: `截图-${stamp}.${ext}`, dataBase64: dataUrl })
+          const value = await rpc('upload', { sessionId, id: detail.snapshot.id, name: `截图-${stamp}.${ext}`, dataBase64: dataUrl })
           if (typeof value?.name !== 'string' || value.name === '') throw new Error('no asset name returned')
-          const ref = `![${value.name}](${detail.id}.assets/${value.name})`
+          const ref = `![${value.name}](${detail.snapshot.id}.assets/${value.name})`
           if (editing) {
             insertAtCursor(`\n${ref}\n`)
           } else {
-            // reading view: append the image to the note and save right away
-            const body = `${typeof detail.body === 'string' ? detail.body : ''}${typeof detail.body === 'string' && detail.body !== '' && !detail.body.endsWith('\n') ? '\n' : ''}\n${ref}\n`
-            await rpc('save', { sessionId, id: detail.id, body })
-            setDetail(prev => prev === null ? prev : { ...prev, body })
+            const body = `${typeof detail.snapshot.body === 'string' ? detail.snapshot.body : ''}${detail.snapshot.body !== '' && !detail.snapshot.body.endsWith('\n') ? '\n' : ''}\n${ref}\n`
+            await rpc('save', { sessionId, id: detail.snapshot.id, body })
+            setDetail(prev => prev === null ? prev : { ...prev, snapshot: { ...prev.snapshot, body } })
           }
         } catch (failure) {
           setNoteError(`${t('uploadFailed')}：${String(failure?.message ?? failure)}`)
         }
-      }, [detail, editing, insertAtCursor, rpc, sessionId, t])
+      }, [detail, editing, insertAtCursor, rpc, selectedSnapshot, sessionId, t])
 
       const imageFromEvent = useCallback((transfer) => {
         if (!transfer) return null
@@ -549,7 +784,6 @@ window.__ModuleLoader__.load({
         uploadImage(file)
       }
 
-      /** Reading view: local-path and http(s) links open through the host. */
       const onReaderClick = (event) => {
         const target = event.target
         const anchor = target !== null && typeof target === 'object' && typeof target.closest === 'function'
@@ -558,16 +792,16 @@ window.__ModuleLoader__.load({
         if (anchor === null) return
         const href = typeof anchor.getAttribute === 'function' ? (anchor.getAttribute('href') ?? '') : ''
         if (href === '') return
-        let path = null
+        let target2 = null
         if (href.startsWith('bfc-path:')) {
-          try { path = decodeURIComponent(href.slice('bfc-path:'.length)) } catch { path = null }
+          try { target2 = decodeURIComponent(href.slice('bfc-path:'.length)) } catch { target2 = null }
         } else if (/^https?:\/\//i.test(href)) {
-          path = href
+          target2 = href
         }
-        if (path === null) return
+        if (target2 === null) return
         event.preventDefault()
         event.stopPropagation()
-        rpc('openPath', { sessionId, path }).then(
+        rpc('openPath', { sessionId, path: target2 }).then(
           () => setNoteError(''),
           (failure) => setNoteError(`${t('openFailed')}：${String(failure?.message ?? failure)}`),
         )
@@ -587,125 +821,353 @@ window.__ModuleLoader__.load({
         document.addEventListener('mouseup', onUp)
       }
 
-      const searchingActive = query.trim() !== ''
-      const rows = searchingActive ? (results ?? []) : (flows === null ? [] : flows)
+      // ---- left column ------------------------------------------------------
+
+      const templates = Array.isArray(data?.templates) ? data.templates : []
+      const snapshots = Array.isArray(data?.snapshots) ? data.snapshots : []
+      const q = query.trim().toLowerCase()
+      const shownTemplates = q === '' ? templates : templates.filter(item => item.name.toLowerCase().includes(q))
+      const shownSnapshots = q === '' ? snapshots : snapshots.filter(item => item.title.toLowerCase().includes(q) || item.templateName.toLowerCase().includes(q))
+
+      const projectName = (() => {
+        const cwd = data?.project?.cwd
+        if (typeof cwd !== 'string' || cwd === '') return ''
+        const parts = cwd.split('/').filter(Boolean)
+        return parts.length === 0 ? '' : parts[parts.length - 1]
+      })()
+
+      const headerTitle = compare !== null
+        ? t('compareTitle')
+        : tpl !== null
+          ? tpl.template.name
+          : detail !== null
+            ? detail.snapshot.title
+            : t('title')
+
+      const canEdit = detail !== null || tpl !== null
+
+      const leftPanel = h('div', { className: 'bfc-palette', style: { width: paletteW } },
+        h('div', { className: 'bfc-search' },
+          h('input', {
+            className: 'bfc-input',
+            value: query,
+            placeholder: t('searchPh'),
+            onChange: (event) => setQuery(event.target.value),
+          }),
+          query !== '' ? h('button', {
+            type: 'button',
+            className: 'bfc-clear',
+            title: t('cancel'),
+            onClick: () => setQuery(''),
+          }, '✕') : null,
+        ),
+        h('div', { className: 'bfc-pal-scroll' },
+          h('div', { className: 'bfc-group' }, t('templates'), h('span', { className: 'cnt' }, String(shownTemplates.length))),
+          shownTemplates.length === 0
+            ? null
+            : shownTemplates.map(item => h('div', {
+              key: item.id,
+              className: `bfc-card${selectedTemplate === item.id ? ' active' : ''}`,
+              onClick: () => openTemplate(item.id),
+              title: item.name,
+            },
+              h('span', { className: 'bfc-card-title' }, item.name),
+              item.latestVersion > 0 ? h('span', { className: 'bfc-ver' }, `v${item.latestVersion}`) : null,
+            )),
+          h('div', { className: 'bfc-group' }, t('snapshots'), h('span', { className: 'cnt' }, String(shownSnapshots.length))),
+          shownSnapshots.length === 0
+            ? null
+            : shownSnapshots.map(item => {
+              if (renameId === item.id) {
+                return h('div', { key: item.id, className: 'bfc-row-form' },
+                  h('input', {
+                    className: 'bfc-input',
+                    value: renameTitle,
+                    maxLength: 60,
+                    autoFocus: true,
+                    onChange: (event) => setRenameTitle(event.target.value),
+                    onKeyDown: (event) => {
+                      if (event.key === 'Enter') submitRename()
+                      if (event.key === 'Escape') setRenameId('')
+                    },
+                  }),
+                  h('button', { type: 'button', className: 'bfc-mini-btn primary', onClick: submitRename }, t('save')),
+                  h('button', { type: 'button', className: 'bfc-mini-btn', onClick: () => setRenameId('') }, t('cancel')),
+                )
+              }
+              if (confirmId === item.id) {
+                return h('div', { key: item.id, className: 'bfc-row-form' },
+                  h('span', { style: { flex: 1, fontSize: 12 } }, t('confirmDelete')),
+                  h('button', { type: 'button', className: 'bfc-mini-btn primary', style: { color: 'var(--dsw-alias-state-error-primary,#e5484d)' }, onClick: () => submitRemove(item.id) }, t('del')),
+                  h('button', { type: 'button', className: 'bfc-mini-btn', onClick: () => setConfirmId('') }, t('cancel')),
+                )
+              }
+              return h('div', {
+                key: item.id,
+                className: `bfc-card${selectedSnapshot === item.id ? ' active' : ''}`,
+                onClick: () => openSnapshot(item.id),
+                title: item.title,
+              },
+                h('span', { className: 'bfc-card-title' }, item.title),
+                item.version > 1 ? h('span', { className: 'bfc-ver' }, `v${item.version}`) : null,
+                h('span', { className: 'bfc-card-actions', onClick: (event) => event.stopPropagation() },
+                  h('button', {
+                    type: 'button',
+                    className: 'bfc-icon-btn',
+                    title: t('rename'),
+                    onClick: () => { setConfirmId(''); setRenameId(item.id); setRenameTitle(item.title) },
+                  }, '✎'),
+                  h('button', {
+                    type: 'button',
+                    className: 'bfc-icon-btn',
+                    title: t('del'),
+                    onClick: () => { setRenameId(''); setConfirmId(item.id) },
+                  }, '✕'),
+                ),
+              )
+            }),
+        ),
+        h('div', { className: 'bfc-pal-foot' },
+          h('button', { type: 'button', className: 'bfc-new-btn', onClick: submitCreate }, `＋ ${t('newSnapshot')}`),
+        ),
+      )
+
+      // ---- right column -----------------------------------------------------
+
+      const renderEmpty = () => h('div', { className: 'bfc-reader' },
+        h('div', { className: 'bfc-reader-empty' }, t('empty')))
+
+      const renderCompare = () => h('div', { className: 'bfc-stage' },
+        h('div', { className: 'bfc-head' },
+          h('div', { className: 'bfc-head-row' },
+            h('h1', null, t('compareTitle')),
+            h('span', { className: 'bfc-spacer' }),
+            h('button', { type: 'button', className: 'bfc-btn', onClick: () => setCompare(null) }, t('back')),
+          ),
+          compare.delta !== '' ? h('div', { className: 'bfc-meta' }, compare.delta) : null,
+        ),
+        h('div', { className: 'bfc-diff' }, (compare.lines ?? []).map((line, index) => h('div', {
+          key: `l${index}`,
+          className: `bfc-diff-line ${line.kind}`,
+        }, line.kind === 'add' ? `+ ${line.text}` : line.kind === 'del' ? `- ${line.text}` : `  ${line.text}`))),
+      )
+
+      const renderTemplate = () => {
+        const template = tpl.template
+        const versions = Array.isArray(tpl.versions) ? tpl.versions : []
+        const last = tpl.last
+        const runningNow = tpl.running === true || busy === 'run'
+        const currentPreset = presetOf(tpl.schedule)
+        const lastLine = (() => {
+          if (last === null || last === undefined || typeof last !== 'object') return null
+          const status = String(last.status ?? '')
+          const when = shortTime(last.at)
+          if (status === 'ok') return { text: `${t('lastOk')} · ${when} · ${secondsOf(last.durationMs)}`, fail: false }
+          if (status === 'skip') return { text: `${t('lastSkip')} · ${when} · ${String(last.delta ?? '')}`, fail: false }
+          if (status === 'fail') return { text: `${t('lastFail')} · ${when} · ${String(last.error ?? '')}`, fail: true }
+          return null
+        })()
+        return h('div', { className: 'bfc-stage' },
+          h('div', { className: 'bfc-head' },
+            h('div', { className: 'bfc-head-row' },
+              h('h1', null, template.name),
+            ),
+          ),
+          h('div', { className: 'bfc-actions' },
+            h('button', { type: 'button', className: 'bfc-btn primary', disabled: runningNow, onClick: () => submitRun(template.id) },
+              runningNow ? t('running') : t('run')),
+            h('button', {
+              type: 'button',
+              className: 'bfc-btn',
+              disabled: runningNow,
+              onClick: () => setScheduleMenu(!scheduleMenu),
+            }, t('schedule')),
+            h('span', { className: 'bfc-spacer' }),
+            confirmId === template.id
+              ? h(React.Fragment, null,
+                h('span', { className: 'bfc-field-label' }, t('confirmDelete')),
+                h('button', { type: 'button', className: 'bfc-btn danger', onClick: () => submitRemoveTemplate(template.id) }, t('del')),
+                h('button', { type: 'button', className: 'bfc-btn', onClick: () => setConfirmId('') }, t('cancel')))
+              : h('button', { type: 'button', className: 'bfc-btn danger', onClick: () => setConfirmId(template.id) }, t('del')),
+          ),
+          scheduleMenu
+            ? h('div', { className: 'bfc-sched' },
+              h('span', { className: 'bfc-field-label' }, t('schedule')),
+              h('select', {
+                className: 'bfc-select',
+                value: currentPreset,
+                onChange: (event) => {
+                  const value = event.target.value
+                  if (value === 'custom') return
+                  setScheduleMenu(false)
+                  applySchedule(value)
+                },
+              }, SCHEDULE_PRESETS.map(preset => h('option', { key: preset.value, value: preset.value }, t(preset.labelKey)))),
+              currentPreset === 'custom'
+                ? h(React.Fragment, null,
+                  h('input', {
+                    className: 'bfc-input',
+                    style: { maxWidth: 190 },
+                    value: cronDraft,
+                    placeholder: t('customPh'),
+                    onChange: (event) => setCronDraft(event.target.value),
+                    onKeyDown: (event) => {
+                      if (event.key === 'Enter') { setScheduleMenu(false); applySchedule('custom') }
+                    },
+                  }),
+                  h('button', { type: 'button', className: 'bfc-btn', onClick: () => { setScheduleMenu(false); applySchedule('custom') } }, t('save')))
+                : null,
+            )
+            : null,
+          lastLine === null ? null : h('div', { className: `bfc-last${lastLine.fail ? ' fail' : ''}` },
+            h('span', null, lastLine.text),
+            lastLine.fail ? h('button', {
+              type: 'button',
+              className: 'bfc-btn',
+              style: { marginLeft: 6 },
+              disabled: runningNow,
+              onClick: () => submitRun(template.id),
+            }, t('retry')) : null),
+          noteError !== '' ? h('div', { className: 'bfc-error' }, noteError) : null,
+          editing
+            ? h('div', { className: 'bfc-editor-wrap' },
+              h('textarea', {
+                ref: taRef,
+                className: 'bfc-editor',
+                value: draft,
+                autoFocus: true,
+                spellCheck: false,
+                onChange: (event) => setDraft(event.target.value),
+                onKeyDown: (event) => {
+                  if ((event.metaKey || event.ctrlKey) && event.key === 's') {
+                    event.preventDefault()
+                    submitSave()
+                  }
+                },
+              }))
+            : h('div', { className: 'bfc-reader', onClickCapture: onReaderClick },
+              String(template.prompt ?? '').trim() === ''
+                ? h('div', { className: 'bfc-reader-empty', style: { minHeight: 120 } }, '—')
+                : h(AnswerBody, { segments: bodySegments(template.prompt), labels, images: {} })),
+        )
+      }
+
+      const renderSnapshot = () => {
+        const note = detail.snapshot
+        const marker = detail.marker
+        const versions = Array.isArray(detail.versions) ? detail.versions : []
+        const currentVersion = Number(marker?.version) || 0
+        const sortedVersions = [...versions].sort((a, b) => Number(b.version) - Number(a.version))
+        const hasPrevious = sortedVersions.some(item => Number(item.version) < currentVersion)
+        const templateName = typeof detail.templateName === 'string' ? detail.templateName : ''
+        const triggerText = (() => {
+          const trigger = String(marker?.trigger ?? '')
+          if (trigger === 'timer') return '定时'
+          if (trigger === 'commit') return '提交后'
+          if (trigger === 'manual') return '手动'
+          return ''
+        })()
+        return h('div', { className: 'bfc-stage' },
+          h('div', { className: 'bfc-head' },
+            h('div', { className: 'bfc-head-row' },
+              h('h1', null, note.title),
+            ),
+            h('div', { className: 'bfc-meta' },
+              marker !== null && marker !== undefined
+                ? h(React.Fragment, null,
+                  h('span', null, `${templateName === '' ? t('gone') : templateName}${currentVersion > 0 ? ` · v${currentVersion}` : ''}${triggerText === '' ? '' : ` · ${triggerText}`}`))
+                : h('span', null, shortTime(note.createdAt)),
+            ),
+          ),
+          h('div', { className: 'bfc-actions' },
+            hasPrevious ? h('button', { type: 'button', className: 'bfc-btn', onClick: submitCompare }, t('compare')) : null,
+            marker === null || marker === undefined
+              ? h('button', {
+                type: 'button',
+                className: 'bfc-btn primary',
+                disabled: busy === 'distill',
+                onClick: submitDistill,
+              }, busy === 'distill' ? t('distilling') : t('distill'))
+              : null,
+            h('span', { className: 'bfc-spacer' }),
+            confirmId === note.id
+              ? h(React.Fragment, null,
+                h('span', { className: 'bfc-field-label' }, t('confirmDelete')),
+                h('button', { type: 'button', className: 'bfc-btn danger', onClick: () => submitRemove(note.id) }, t('del')),
+                h('button', { type: 'button', className: 'bfc-btn', onClick: () => setConfirmId('') }, t('cancel')))
+              : h('button', { type: 'button', className: 'bfc-btn danger', onClick: () => setConfirmId(note.id) }, t('del')),
+          ),
+          sortedVersions.length > 1
+            ? h('div', { className: 'bfc-vbar' },
+              sortedVersions.map(item => h('button', {
+                key: `v${item.version}`,
+                type: 'button',
+                className: `bfc-vchip${Number(item.version) === currentVersion ? ' on' : ''}`,
+                title: typeof item.delta === 'string' ? item.delta : '',
+                onClick: () => {
+                  if (Number(item.version) === currentVersion) return
+                  openVersion(item)
+                },
+              }, `v${item.version} · ${shortTime(item.at)}`)))
+            : null,
+          (() => {
+            const current = sortedVersions.find(item => Number(item.version) === currentVersion)
+            const delta = typeof current?.delta === 'string' ? current.delta : ''
+            if (delta === '') return null
+            return h('div', { className: 'bfc-delta' }, `${t('delta')}：${delta}`)
+          })(),
+          noteError !== '' ? h('div', { className: 'bfc-error' }, noteError) : null,
+          editing
+            ? h('div', { className: 'bfc-editor-wrap' },
+              h('textarea', {
+                ref: taRef,
+                className: 'bfc-editor',
+                value: draft,
+                autoFocus: true,
+                spellCheck: false,
+                onChange: (event) => setDraft(event.target.value),
+                onKeyDown: (event) => {
+                  if ((event.metaKey || event.ctrlKey) && event.key === 's') {
+                    event.preventDefault()
+                    submitSave()
+                  }
+                },
+                onPaste: onEditorPaste,
+                onDrop: onEditorDrop,
+              }))
+            : h('div', { className: 'bfc-reader', onDrop: onEditorDrop, onClickCapture: onReaderClick },
+              h(AnswerBody, { segments: segmentList, labels, images })),
+        )
+      }
+
+      const rightColumn = compare !== null
+        ? renderCompare()
+        : tpl !== null
+          ? renderTemplate()
+          : detail !== null
+            ? renderSnapshot()
+            : renderEmpty()
+
       return h('div', { className: 'bfc', 'data-business-flows-view': '' },
         h('div', { className: 'bfc-toolbar' },
           h('span', { className: 'bfc-brand' }, '流'),
-          h('span', { className: 'bfc-title' }, detail !== null ? detail.title : t('title')),
+          h('span', { className: 'bfc-title' }, headerTitle),
+          projectName === '' ? null : h('span', { className: 'bfc-proj' }, projectName),
           h('span', { className: 'bfc-spacer' }),
-          detail === null
-            ? null
-            : editing
-              ? h(React.Fragment, null,
-                h('button', { type: 'button', className: 'bfc-btn primary', onClick: submitSave }, t('save')),
-                h('button', { type: 'button', className: 'bfc-btn', onClick: () => setEditing(false) }, t('cancel')))
-              : h('button', { type: 'button', className: 'bfc-btn', onClick: startEdit }, t('edit')),
+          editing
+            ? h(React.Fragment, null,
+              h('button', { type: 'button', className: 'bfc-btn primary', disabled: busy === 'save', onClick: submitSave }, t('save')),
+              h('button', { type: 'button', className: 'bfc-btn', onClick: () => { setEditing(false); setNoteError('') } }, t('cancel')))
+            : canEdit
+              ? h('button', { type: 'button', className: 'bfc-btn', onClick: startEdit }, t('edit'))
+              : null,
         ),
         h('div', { style: { flex: '1 1 auto', display: 'flex', minHeight: 0 } },
-          h('div', { className: 'bfc-palette', style: { width: paletteW } },
-            h('div', { className: 'bfc-pal-head' },
-              h('span', { className: 'bfc-pal-title' }, t('title')),
-              flows !== null ? h('span', { className: 'bfc-pal-sub' }, String(rows.length)) : null,
-            ),
-            h('div', { style: { padding: '0 8px 6px' } },
-              h('div', { className: 'bfc-search' },
-                h('input', {
-                  className: 'bfc-input',
-                  value: query,
-                  placeholder: t('searchPh'),
-                  onChange: (event) => setQuery(event.target.value),
-                }),
-                query !== '' ? h('button', {
-                  type: 'button',
-                  className: 'bfc-clear',
-                  title: t('cancel'),
-                  onClick: () => setQuery(''),
-                }, '✕') : null,
-              ),
-            ),
-            h('div', { className: 'bfc-pal-scroll' },
-              rows.map((flow) => {
-                if (renameId === flow.id) {
-                  return h('div', { key: flow.id, className: 'bfc-row-form' },
-                    h('input', {
-                      className: 'bfc-input',
-                      value: renameTitle,
-                      maxLength: 60,
-                      autoFocus: true,
-                      onChange: (event) => setRenameTitle(event.target.value),
-                      onKeyDown: (event) => {
-                        if (event.key === 'Enter') submitRename()
-                        if (event.key === 'Escape') setRenameId('')
-                      },
-                    }),
-                    h('button', { type: 'button', className: 'bfc-mini-btn primary', onClick: submitRename }, t('save')),
-                    h('button', { type: 'button', className: 'bfc-mini-btn', onClick: () => setRenameId('') }, t('cancel')),
-                  )
-                }
-                if (confirmId === flow.id) {
-                  return h('div', { key: flow.id, className: 'bfc-row-form' },
-                    h('span', { style: { flex: 1, fontSize: 12 } }, t('confirmDelete')),
-                    h('button', { type: 'button', className: 'bfc-mini-btn primary', style: { color: 'var(--dsw-alias-state-error-primary,#e5484d)' }, onClick: () => submitRemove(flow.id) }, t('del')),
-                    h('button', { type: 'button', className: 'bfc-mini-btn', onClick: () => setConfirmId('') }, t('cancel')),
-                  )
-                }
-                return h('div', {
-                  key: flow.id,
-                  className: `bfc-card${selectedId === flow.id ? ' active' : ''}`,
-                  onClick: () => openFlow(flow.id),
-                },
-                  h('span', { className: 'bfc-card-title', title: flow.title }, flow.title),
-                  h('span', { className: 'bfc-card-actions', onClick: (event) => event.stopPropagation() },
-                    h('button', {
-                      type: 'button',
-                      className: 'bfc-icon-btn',
-                      title: t('rename'),
-                      onClick: () => { setConfirmId(''); setRenameId(flow.id); setRenameTitle(flow.title) },
-                    }, '✎'),
-                    h('button', {
-                      type: 'button',
-                      className: 'bfc-icon-btn',
-                      title: t('del'),
-                      onClick: () => { setRenameId(''); setConfirmId(flow.id) },
-                    }, '✕'),
-                  ),
-                )
-              }),
-            ),
-            h('div', { className: 'bfc-pal-foot' },
-              h('button', { type: 'button', className: 'bfc-new-btn', disabled: creating, onClick: submitCreate }, `＋ ${t('newFlow')}`),
-            ),
-          ),
+          leftPanel,
           h('div', { className: 'bfc-resizer', onMouseDown: startResize }),
-          h('div', { className: 'bfc-stage' },
-            error !== '' ? h('div', { className: 'bfc-error' }, `${t('loadFailed')}：${error}`) : null,
-            detail !== null && noteError !== '' ? h('div', { className: 'bfc-note-error' }, noteError) : null,
-            detail === null
-              ? h('div', { className: 'bfc-reader' },
-                h('div', { className: 'bfc-reader-empty' },
-                  rows.length === 0 && flows !== null ? t('empty') : (flows === null ? null : t('pickHint'))))
-              : editing
-                ? h('div', { className: 'bfc-editor-wrap' },
-                  h('textarea', {
-                    ref: taRef,
-                    className: 'bfc-editor',
-                    value: draft,
-                    autoFocus: true,
-                    spellCheck: false,
-                    onChange: (event) => setDraft(event.target.value),
-                    onKeyDown: (event) => {
-                      if ((event.metaKey || event.ctrlKey) && event.key === 's') {
-                        event.preventDefault()
-                        submitSave()
-                      }
-                    },
-                    onPaste: onEditorPaste,
-                    onDrop: onEditorDrop,
-                  }))
-                : h('div', { className: 'bfc-reader', onDrop: onEditorDrop, onClickCapture: onReaderClick },
-                  h(AnswerBody, { segments: segmentList, labels, images })),
-          ),
+          error !== ''
+            ? h('div', { className: 'bfc-stage' }, h('div', { className: 'bfc-error' }, `${t('loadFailed')}：${error}`))
+            : rightColumn,
         ),
       )
     }

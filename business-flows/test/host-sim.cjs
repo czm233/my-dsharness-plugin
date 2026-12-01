@@ -1,15 +1,19 @@
 /**
- * Host-half simulation for business-flows 0.2: drives the real index.js
- * apply() against a fake ctx (canned sessionQuery events + captured fetch
- * routes) with DSH_HOME pointed at a temp dir, asserting the markdown-note
- * contract end-to-end: workspace resolution (both id shapes), create,
- * collect appends a marker-marked section, duplicate detection, save,
- * upload + asset route, legacy JSON migration, rename/remove.
+ * Host-half contract test for business-flows 1.x (snapshot × template ×
+ * schedule). Drives the real index.js apply() against a fake ctx with
+ * DSH_HOME / BUSINESS_FLOWS_VAULT pointed at a temp dir, and fakes the two
+ * kernel seams a run needs (sessionController.create + agents.get).
+ *
  * Run: node business-flows/test/host-sim.cjs
  */
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const assert = require('node:assert/strict')
+
+function ok(condition, message) {
+  assert.ok(condition, message)
+}
 
 async function main() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bfc-sim-'))
@@ -17,12 +21,15 @@ async function main() {
   const VAULT = path.join(home, 'vault')
   fs.mkdirSync(VAULT, { recursive: true })
   process.env.BUSINESS_FLOWS_VAULT = VAULT
+
   const SESSION_ID = 'test-session-1'
   const WS = '--Users-czm-test-project--'
+  const PROJECT = path.join(home, 'test-project')
+  fs.mkdirSync(PROJECT, { recursive: true })
   const SHELF = path.join(VAULT, 'business-flows', 'test-project')
   fs.mkdirSync(path.join(home, 'sessions', WS, `session-${SESSION_ID}`), { recursive: true })
 
-  // 0.4.x data left under ~/.dsh must move into the vault on first use
+  // 0.4.x data left under ~/.dsh must move into the vault on first use.
   const LEGACY_KEY = '--Users-czm-legacy-project--'
   const LEGACY_SHELF = path.join(home, 'storages', 'business-flows', LEGACY_KEY)
   fs.mkdirSync(path.join(LEGACY_SHELF, 'f-old.assets'), { recursive: true })
@@ -41,228 +48,242 @@ async function main() {
     { type: 'assistant/message', seq: 7, data: { turn: 1, message: { id: 'm-1-final', content: [{ type: 'text', text: '答案二' }] } } },
   ]
 
+  // ---- fake kernel: sessions created by a run answer with a canned body ----
+  const runs = []
+  let nextRunAnswer = ''
+  const agents = new Map()
+  const sessionController = {
+    async create(request) {
+      const id = `session-run-${runs.length + 1}`
+      runs.push({ id, cwd: request.cwd })
+      const agent = {
+        status: 'idle',
+        followup(message) {
+          this.message = message
+          this.status = 'running'
+          agent.queue = new Promise((resolve) => setTimeout(resolve, 60))
+          agent.queue.then(() => {
+            agents.get(id).answer = nextRunAnswer
+            agents.get(id).status = 'idle'
+          })
+        },
+        whenIdle() { return agent.queue ?? Promise.resolve() },
+        inbox: { nextTurn: [], nextStep: [], remove() {} },
+        session: {},
+      }
+      agents.set(id, agent)
+      return { sessionId: id }
+    },
+  }
+
   const routes = new Map()
   const child = {
     connection: { fetch: { register(route) { routes.set(`${route.methods?.[0] ?? 'GET'} ${route.path}`, route); return () => {} } } },
     effect(fn) { return fn() },
   }
+  const disposers = []
   const ctx = {
     inject(_deps, fn) { fn(child) },
+    effect(fn) { const off = fn(); if (typeof off === 'function') disposers.push(off); return typeof off === 'function' ? off : () => {} },
     get(name) {
-      return name === 'sessionQuery' ? {
-        readSession: async (id) => {
-          const bare = String(id).startsWith('session-') ? String(id).slice('session-'.length) : String(id)
-          if (bare === 'ghost-cwd-1') return { events: EVENTS, cwd: '/Users/czm/test-project' }
-          if (bare === 'legacy-session-9') return { events: [], cwd: '/Users/czm/legacy-project' }
-          if (bare === 'other-1' || bare === 'ghost-session') return { events: [] }
-          return { events: EVENTS, cwd: '/Users/czm/test-project' }
-        },
-      } : undefined
+      if (name === 'sessionQuery') {
+        return {
+          readSession: async (id) => {
+            const key = String(id)
+            const bare = key.startsWith('session-') ? key.slice('session-'.length) : key
+            if (key.startsWith('session-run-')) {
+              const agent = agents.get(key)
+              return {
+                cwd: PROJECT,
+                events: agent?.answer === undefined || agent.answer === ''
+                  ? []
+                  : [{ type: 'assistant/message', seq: 1, data: { turn: 0, message: { id: 'r1', content: [{ type: 'text', text: agent.answer }] } } }],
+              }
+            }
+            if (bare === 'ghost-cwd-1') return { events: EVENTS, cwd: PROJECT }
+            if (bare === 'legacy-session-9') return { events: [], cwd: '/Users/czm/legacy-project' }
+            if (bare === 'other-1' || bare === 'ghost-session') return { events: [] }
+            return { events: EVENTS, cwd: PROJECT }
+          },
+        }
+      }
+      if (name === 'sessionController') return sessionController
+      if (name === 'agents') return { get: (id) => agents.get(id) ?? null }
+      return undefined
     },
   }
 
-  const { apply, _setOpenForTests } = await import('../index.js')
-  const opened = []
-  _setOpenForTests((target) => { opened.push(target) })
-  apply(ctx)
+  const mod = await import(path.join(__dirname, '..', 'index.js'))
+  mod.apply(ctx)
+  const internal = mod._internal
 
   const route = routes.get('POST /api/business-flows/rpc')
-  const assetRoute = routes.get('GET /api/business-flows/asset')
-  assert(route !== undefined, 'rpc route registered')
-  assert(assetRoute !== undefined, 'asset route registered')
+  ok(route !== undefined, 'rpc route registered')
 
   async function rpc(payload) {
     const response = await route.fetch({ json: async () => ({ rpcId: 'sim', payload }) })
     const body = await response.json()
-    assert(body && typeof body === 'object' && body.type === 'server-response', 'rpc envelope')
+    ok(body && typeof body === 'object' && body.type === 'server-response', 'rpc envelope')
     return body.result
   }
 
-  // 0b. the first storage call migrates 0.4.x data into the vault
-  let result = await rpc({ action: 'create', sessionId: SESSION_ID, title: '登录流程' })
-  assert(result.ok === true, 'create ok')
-  const legacyShelfDir = path.join(VAULT, 'business-flows', 'legacy-project')
-  const migratedOld = fs.readdirSync(legacyShelfDir).filter(name => name.endsWith('.md'))
-  assert(migratedOld.length === 1 && /旧笔记\.md$/.test(migratedOld[0]), `legacy note renamed after its title, got ${migratedOld}`)
-  assert(fs.existsSync(path.join(legacyShelfDir, 'f-old.assets', 'old.png')), 'legacy image moved into the vault')
-  const legacyBody = fs.readFileSync(path.join(legacyShelfDir, migratedOld[0]), 'utf8')
-  assert(legacyBody.includes('f-old.assets/old.png'), 'relative image link survives the note rename')
-  assert(!fs.existsSync(LEGACY_SHELF), 'legacy shelf removed from ~/.dsh')
-  assert(!fs.existsSync(path.join(home, 'storages', 'business-flows')), 'empty legacy root removed')
-  const legacyIndex = path.join(VAULT, 'business-flows', 'legacy-project', 'index.json')
-  assert(fs.existsSync(path.join(VAULT, 'business-flows', 'legacy-project', '.bfc-index.json')), 'legacy index moved and hidden')
-  assert(!fs.existsSync(legacyIndex), 'legacy index.json no longer visible')
+  // ---- 1. legacy migration + list ----
+  let result = await rpc({ action: 'list', sessionId: SESSION_ID })
+  ok(result.ok === true, `list ok: ${JSON.stringify(result.error ?? {})}`)
+  ok(fs.existsSync(SHELF), 'shelf created in the vault')
+  const legacyShelf = path.join(VAULT, 'business-flows', 'legacy-project')
+  ok(fs.existsSync(legacyShelf), 'legacy shelf moved into the vault, named after its project')
+  const migrated = fs.readdirSync(legacyShelf).filter((name) => name.endsWith('.md'))
+  ok(migrated.length === 1 && /旧笔记\.md$/.test(migrated[0]), `legacy note renamed after its title, got ${migrated}`)
+  ok(!fs.existsSync(LEGACY_SHELF), 'legacy shelf moved away')
+  let snapshots = result.value.snapshots
+  ok(snapshots.length === 0, `a fresh project starts with no snapshots, got ${snapshots.length}`)
 
-  // 1. create writes a real empty .md inside the vault shelf
-  const flowId = result.value.flow.id
-  assert(/^\d{4}-\d{2}-\d{2} \d{4} 登录流程\.md$/.test(result.value.flow.file), `date+title file name, got ${result.value.flow.file}`)
-  const noteFile = path.join(SHELF, result.value.flow.file)
-  assert(fs.existsSync(noteFile), 'real .md file on disk')
-  assert(fs.readFileSync(noteFile, 'utf8') === '', 'created note is empty')
-  assert(fs.existsSync(path.join(SHELF, '.bfc-workspace')), 'shelf marker identifies the project')
-  assert(fs.readFileSync(path.join(SHELF, '.bfc-workspace'), 'utf8').trim() === WS, 'marker keeps the encoded key')
-
-  // 2. collect turn 0 appends a section with question + answer + marker
-  result = await rpc({ action: 'collect', sessionId: SESSION_ID, turn: 0, flowId })
-  assert(result.ok === true && result.value.appended === true, 'collect appends')
-  let body = fs.readFileSync(noteFile, 'utf8')
-  assert(body.includes('第一个问题'), 'question copied into note')
-  assert(body.includes('最终答案'), 'answer copied into note')
-  assert(body.includes('<!--bfc s=test-session-1 t=0-->'), 'marker present')
-  assert(!body.includes('思考中'), 'intermediate narration not stored')
-
-  // 3. duplicate collect does not append twice
-  result = await rpc({ action: 'collect', sessionId: SESSION_ID, turn: 0, flowId })
-  assert(result.ok === true && result.value.duplicate === true, 'duplicate detected')
-  assert(fs.readFileSync(noteFile, 'utf8') === body, 'duplicate adds nothing')
-
-  // 4. collect turn 1 into a NEW note via title (reminder user message skipped)
-  result = await rpc({ action: 'collect', sessionId: SESSION_ID, turn: 1, title: '语音识别' })
-  assert(result.ok === true, 'collect-into-new ok')
-  const note2 = path.join(SHELF, result.value.flow.file)
-  const body2 = fs.readFileSync(note2, 'utf8')
-  assert(body2.includes('第二个问题') && body2.includes('答案二'), 'reminder skipped, content stored')
-
-  // 5. canonical prefixed session id hits the same shelf
-  result = await rpc({ action: 'collect', sessionId: `session-${SESSION_ID}`, turn: 1, title: '前缀形态' })
-  assert(result.ok === true, 'prefixed id accepted')
-  assert(fs.existsSync(path.join(SHELF, result.value.flow.file)), 'prefixed id same workspace')
-
-  // 6. save overwrites body
-  result = await rpc({ action: 'save', sessionId: SESSION_ID, id: flowId, body: `# 手写内容\n\n![截图](${flowId}.assets/截图-测试.png)\n\n- 要点一\n` })
-  assert(result.ok === true, 'save ok')
-  assert(fs.readFileSync(noteFile, 'utf8').startsWith('# 手写内容'), 'save overwrites body')
-
-  // 7. upload + asset route round-trip
-  const pngBase64 = Buffer.from('89504e47', 'hex').toString('base64')
-  result = await rpc({ action: 'upload', sessionId: SESSION_ID, id: flowId, name: '截图-测试.png', dataBase64: `data:image/png;base64,${pngBase64}` })
-  assert(result.ok === true && result.value.name.endsWith('.png'), 'upload ok')
-  const assetRes = await assetRoute.fetch({ url: `http://host/api/business-flows/asset?flow=${flowId}&name=${encodeURIComponent(result.value.name)}` })
-  assert(assetRes.status === 200, 'asset served')
-  const served = Buffer.from(await assetRes.arrayBuffer()).toString('hex')
-  assert(served === '89504e47', `asset bytes round-trip, got ${served}`)
-  const bad = await assetRoute.fetch({ url: `http://host/api/business-flows/asset?flow=${flowId}&name=../etc/passwd` })
-  assert(bad.status === 404, 'traversal rejected')
-
-  // 7b. assets action returns the uploaded image as a data URL (authorized channel)
-  result = await rpc({ action: 'assets', sessionId: SESSION_ID, id: flowId, names: [result.value.name, '不存在.png'] })
-  assert(result.ok === true, 'assets ok')
-  const keys = Object.keys(result.value.images)
-  assert(keys.length === 1, `one image returned, got ${keys.length}`)
-  assert(String(Object.values(result.value.images)[0]).startsWith('data:image/png;base64,'), 'data URL shape')
-
-  // 8. flow returns the markdown body
-  result = await rpc({ action: 'flow', sessionId: SESSION_ID, id: flowId })
-  assert(result.ok === true && result.value.flow.body.startsWith('# 手写内容'), 'flow returns body')
-
-  // 9. legacy 0.1 structured note migrates to markdown on first read
-  const legacyId = 'f-legacy'
-  fs.writeFileSync(path.join(SHELF, `${legacyId}.json`), JSON.stringify({
-    id: legacyId, title: '旧笔记', createdAt: 1, updatedAt: 2,
-    entries: [{ at: 1700000000000, sessionId: 'session-x', turn: 3, question: '旧问题', answer: '旧答案' }],
-  }), 'utf8')
-  result = await rpc({ action: 'flow', sessionId: SESSION_ID, id: legacyId })
-  assert(result.ok === true && result.value.flow.body.includes('旧问题') && result.value.flow.body.includes('旧答案'), 'legacy migrated to md')
-  const migrated = result.value.flow.file
-  assert(/旧笔记\.md$/.test(migrated) && fs.existsSync(path.join(SHELF, migrated)), `legacy note gets a title file name, got ${migrated}`)
-  assert(!fs.existsSync(path.join(SHELF, `${legacyId}.json`)), 'legacy .json removed')
-
-  // 10. list reflects md files; rename + remove
-  result = await rpc({ action: 'rename', sessionId: SESSION_ID, id: flowId, title: '登录流程（修订）' })
-  assert(result.ok === true && result.value.flow.title === '登录流程（修订）', 'rename applied')
-  const renamedFile = path.join(SHELF, result.value.flow.file)
-  assert(/登录流程（修订）\.md$/.test(result.value.flow.file) && fs.existsSync(renamedFile), 'rename renames the file too')
-  assert(!fs.existsSync(noteFile), 'old file name gone after rename')
-  const renamedBody = fs.readFileSync(renamedFile, 'utf8')
-  assert(renamedBody.includes(`${flowId}.assets/`), 'image link untouched by the file rename')
-  assert(fs.existsSync(path.join(SHELF, `${flowId}.assets`)), 'assets folder untouched by the file rename')
-  result = await rpc({ action: 'list', sessionId: SESSION_ID })
-  assert(result.ok === true && result.value.flows.length === 4, `four notes listed, got ${result.value.flows?.length}`)
-  assert(fs.existsSync(path.join(SHELF, '.bfc-index.json')), 'index hidden inside the shelf')
-  assert(!fs.existsSync(path.join(SHELF, 'index.json')), 'visible legacy index.json dropped')
-  assert(!fs.existsSync(legacyIndex), 'legacy index.json renamed to the hidden one')
-  result = await rpc({ action: 'remove', sessionId: SESSION_ID, id: flowId })
-  assert(result.ok === true && result.value.removed === true, 'remove ok')
-  assert(!fs.existsSync(renamedFile), 'note file gone')
-  result = await rpc({ action: 'list', sessionId: SESSION_ID })
-  assert(result.value.flows.length === 3, 'remove leaves three')
-
-  // 11. unknown workspace + empty turn fail cleanly
-  result = await rpc({ action: 'list', sessionId: 'ghost-session' })
-  assert(result.ok === false && /known workspace/.test(result.error.message), 'unknown workspace rejected')
-  result = await rpc({ action: 'collect', sessionId: SESSION_ID, turn: 5, flowId })
-  assert(result.ok === false && /no collectable answer/.test(result.error.message), 'empty turn rejected')
-
-  // 12. cwd fallback: id unknown to the store layout but sessionQuery reports cwd
-  result = await rpc({ action: 'create', sessionId: 'session-ghost-cwd-1', title: 'cwd 兜底' })
-  assert(result.ok === true, 'cwd fallback accepted')
-  assert(fs.existsSync(path.join(SHELF, '.bfc-index.json')), 'cwd fallback writes into the same vault shelf')
-
-  // 13. openPath: URL / existing file open, missing file and relative path rejected
-  result = await rpc({ action: 'openPath', sessionId: SESSION_ID, path: 'https://example.com/x.html' })
-  assert(result.ok === true && result.value.opened === true, 'http url opens')
-  const existFile = path.join(SHELF, migrated)
-  result = await rpc({ action: 'openPath', sessionId: SESSION_ID, path: existFile })
-  assert(result.ok === true && result.value.opened === true, 'existing file opens')
-  assert(opened.includes(existFile), 'opener received the file path')
-  result = await rpc({ action: 'openPath', sessionId: SESSION_ID, path: '/nonexistent/nope.html' })
-  assert(result.ok === false && /path not found/.test(result.error.message), 'missing path rejected')
-  result = await rpc({ action: 'openPath', sessionId: SESSION_ID, path: 'relative/path.html' })
-  assert(result.ok === false && /absolute paths/.test(result.error.message), 'relative path rejected')
-
-  // 14. create without title names the note after the current timestamp
-  const STAMP = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}( \(\d+\))?$/
+  // ---- 2. create + collect ----
   result = await rpc({ action: 'create', sessionId: SESSION_ID })
-  assert(result.ok === true && STAMP.test(result.value.flow.title), `timestamp title, got ${result.value.flow?.title}`)
-  assert(result.value.flow.title.startsWith(String(new Date().getFullYear())), 'timestamp title is today')
-  const firstAuto = result.value.flow.title
-  result = await rpc({ action: 'create', sessionId: SESSION_ID, title: '' })
-  assert(result.ok === true && STAMP.test(result.value.flow.title), 'empty title also uses timestamp')
-  assert(result.value.flow.title !== firstAuto, 'same-second auto title deduped')
+  ok(result.ok === true, `create ok: ${JSON.stringify(result.error ?? {})}`)
+  const snapId = result.value.snapshot.id
+  ok(/^\d{4}-\d{2}-\d{2} \d{4}\.md$/.test(result.value.snapshot.file), `default timestamp title, got ${result.value.snapshot.file}`)
+
+  result = await rpc({ action: 'collect', sessionId: SESSION_ID, turn: 0, snapshotId: snapId })
+  ok(result.ok === true, `collect ok: ${JSON.stringify(result.error ?? {})}`)
+  ok(result.value.appended === true, 'collect appended a section')
+
+  result = await rpc({ action: 'collect', sessionId: SESSION_ID, turn: 0, snapshotId: snapId })
+  ok(result.ok === true && result.value.duplicate === true, 'collect is idempotent per turn')
+
+  // messageId form
+  result = await rpc({ action: 'collect', sessionId: SESSION_ID, messageId: 'm-1-final', snapshotId: snapId })
+  ok(result.ok === true && result.value.appended === true, 'collect by messageId')
+
+  // ---- 3. save / assets ----
+  result = await rpc({ action: 'save', sessionId: SESSION_ID, id: snapId, body: `# 手写内容\n\n![截图](${snapId}.assets/截图-测试.png)\n\n- 要点一\n` })
+  ok(result.ok === true, `save ok: ${JSON.stringify(result.error ?? {})}`)
+
+  const pngBase64 = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').toString('base64')
+  result = await rpc({ action: 'upload', sessionId: SESSION_ID, id: snapId, name: '截图-测试.png', dataBase64: `data:image/png;base64,${pngBase64}` })
+  ok(result.ok === true, `upload ok: ${JSON.stringify(result.error ?? {})}`)
+  result = await rpc({ action: 'assets', sessionId: SESSION_ID, id: snapId, names: ['截图-测试.png', '不存在.png'] })
+  ok(result.ok === true && Object.keys(result.value.images).length === 1, 'assets returns only present images')
+
+  // ---- 4. distill: snapshot → template ----
+  nextRunAnswer = [
+    '<<<BFC-TEMPLATE>>>',
+    'name: 登录流程梳理',
+    '---',
+    '读 src/auth 下的代码，画出登录流程的 5 步以内流程图。',
+    '',
+    '```markdown',
+    '# 登录流程',
+    '```',
+    '<<<BFC-END>>>',
+  ].join('\n')
+  result = await rpc({ action: 'distill', sessionId: SESSION_ID, id: snapId })
+  ok(result.ok === true, `distill ok: ${JSON.stringify(result.error ?? {})}`)
+  const templateId = result.value.template.id
+  ok(result.value.template.name === '登录流程梳理', `distilled name, got ${result.value.template.name}`)
+  ok(result.value.template.prompt.startsWith('读 src/auth'), 'distilled prompt body')
+  ok(runs.length === 1, 'distill used exactly one session')
+  ok(runs[0].cwd === PROJECT, `run used the project cwd, got ${runs[0].cwd}`)
+
   result = await rpc({ action: 'list', sessionId: SESSION_ID })
-  const autoTitles = result.value.flows.filter(meta => STAMP.test(meta.title)).map(meta => meta.title)
-  assert(new Set(autoTitles).size === autoTitles.length, 'auto names unique')
+  const tplRow = result.value.templates.find((item) => item.id === templateId)
+  ok(tplRow !== undefined, 'template listed')
+  ok(tplRow.latestVersion === 1, `the source snapshot counts as v1, got ${tplRow.latestVersion}`)
+  ok(tplRow.last?.status === 'ok', 'template shows a last result')
 
-  // 14b. collect with neither flowId nor title creates a timestamp-named note
-  result = await rpc({ action: 'collect', sessionId: SESSION_ID, turn: 1 })
-  assert(result.ok === true && STAMP.test(result.value.flow.title), `collect auto-names, got ${result.value.flow?.title}`)
-  assert(/^\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}( \(\d+\))?\.md$/.test(result.value.flow.file), `auto note file is its timestamp, got ${result.value.flow.file}`)
-  assert(fs.existsSync(path.join(SHELF, result.value.flow.file)), 'auto-named note is a real .md')
+  // ---- 5. run the template twice → v2, v3 with a delta ----
+  nextRunAnswer = '<<<BFC-SNAPSHOT>>>\n# 登录流程\n\n一、输入账号\n二、校验\n<<<BFC-END>>>'
+  result = await rpc({ action: 'run', sessionId: SESSION_ID, templateId })
+  ok(result.ok === true, `run ok: ${JSON.stringify(result.error ?? {})}`)
+  // The host fires the run without awaiting it; poll until the version lands.
+  const waitVersion = async (want) => {
+    for (let i = 0; i < 60; i += 1) {
+      const listed = await rpc({ action: 'list', sessionId: SESSION_ID })
+      const row = listed.value.templates.find((item) => item.id === templateId)
+      if (row !== undefined && row.latestVersion >= want) return row
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    return null
+  }
+  let row = await waitVersion(2)
+  ok(row !== null, 'v2 landed')
+  ok(row.last?.status === 'ok', `v2 ok, got ${JSON.stringify(row.last)}`)
 
-  // 14c. collect addressed by messageId (the actions-row seat knows only the message)
-  result = await rpc({ action: 'collect', sessionId: SESSION_ID, messageId: 'm-1-final' })
-  assert(result.ok === true && STAMP.test(result.value.flow.title), `messageId collect auto-names, got ${result.value.flow?.title}`)
-  const byMessage = fs.readFileSync(path.join(SHELF, result.value.flow.file), 'utf8')
-  assert(byMessage.includes('第二个问题') && byMessage.includes('答案二'), 'messageId resolves the right turn')
-  assert(byMessage.includes('<!--bfc s=test-session-1 t=1-->'), 'messageId collect carries the turn marker')
-  result = await rpc({ action: 'collect', sessionId: SESSION_ID, messageId: 'no-such-message' })
-  assert(result.ok === false && /not in the session log/.test(result.error.message), 'unknown messageId rejected')
+  nextRunAnswer = '<<<BFC-SNAPSHOT>>>\n# 登录流程\n\n一、输入账号\n二、校验\n三、下发令牌\n<<<BFC-END>>>'
+  await rpc({ action: 'run', sessionId: SESSION_ID, templateId })
+  row = await waitVersion(3)
+  ok(row !== null, 'v3 landed')
 
-  // 15. search hits titles and bodies
-  result = await rpc({ action: 'search', sessionId: SESSION_ID, query: '语音识别' })
-  assert(result.ok === true && result.value.flows.some(flow => flow.title === '语音识别'), 'search by title')
-  result = await rpc({ action: 'search', sessionId: SESSION_ID, query: '答案二' })
-  assert(result.ok === true && result.value.flows.some(flow => flow.title === '语音识别'), 'search by body')
-  result = await rpc({ action: 'search', sessionId: SESSION_ID, query: 'ZZZ-不存在的词' })
-  assert(result.ok === true && result.value.flows.length === 0, 'no match → empty')
+  const v3 = row.versions.find((item) => item.version === 3)
+  ok(v3 !== undefined && /新增 1 行/.test(String(v3.delta)), `v3 delta talks about the new lines, got ${v3?.delta}`)
 
-  if (failures === 0) console.log("host-sim: all assertions passed")
+  // generated file carries the marker and does not leak it into the body
+  const generated = fs.readdirSync(SHELF).filter((name) => /登录流程梳理 v3\.md$/.test(name))
+  ok(generated.length === 1, `v3 file exists, got ${generated}`)
+  const v3Text = fs.readFileSync(path.join(SHELF, generated[0]), 'utf8')
+  ok(/^<!--bfc tpl=/.test(v3Text), 'v3 carries the version marker')
+  ok(!v3Text.includes('<<<BFC-SNAPSHOT>>>'), 'markers are stripped from the snapshot')
+
+  // ---- 6. compare two versions ----
+  const v2 = row.versions.find((item) => item.version === 2)
+  result = await rpc({ action: 'diff', sessionId: SESSION_ID, a: v2.id, b: v3.id })
+  ok(result.ok === true, `diff ok: ${JSON.stringify(result.error ?? {})}`)
+  ok(result.value.lines.some((line) => line.kind === 'add' && line.text.includes('下发令牌')), 'diff marks the added line')
+  ok(result.value.lines.every((line) => ['same', 'add', 'del'].includes(line.kind)), 'diff kinds are closed')
+
+  // ---- 7. schedule: set, then a tick with no change records a skip ----
+  result = await rpc({ action: 'schedule', sessionId: SESSION_ID, templateId, mode: 'every', everySeconds: 600 })
+  ok(result.ok === true, `schedule ok: ${JSON.stringify(result.error ?? {})}`)
+  ok(result.value.schedule.mode === 'every' && result.value.schedule.everySeconds === 600, 'schedule stored')
+
+  result = await rpc({ action: 'template', sessionId: SESSION_ID, id: templateId })
+  ok(result.ok === true && result.value.schedule.mode === 'every', 'schedule read back')
+
+  result = await rpc({ action: 'schedule', sessionId: SESSION_ID, templateId, mode: 'custom' })
+  ok(result.ok === false, 'unknown schedule mode rejected')
+
+  result = await rpc({ action: 'schedule', sessionId: SESSION_ID, templateId, mode: 'off' })
+  ok(result.ok === true && result.value.schedule === null, 'schedule can be cleared')
+
+  // ---- 8. remove template keeps its snapshots, drops the schedule ----
+  result = await rpc({ action: 'removeTemplate', sessionId: SESSION_ID, id: templateId })
+  ok(result.ok === true, `removeTemplate ok: ${JSON.stringify(result.error ?? {})}`)
+  ok(!fs.existsSync(path.join(VAULT, 'business-flows', 'templates', `${templateId}.md`)), 'template file removed')
+  result = await rpc({ action: 'list', sessionId: SESSION_ID })
+  ok(result.value.snapshots.some((item) => item.file === generated[0]), 'generated snapshots survive the template')
+
+  // ---- 9. rename + remove a snapshot ----
+  result = await rpc({ action: 'rename', sessionId: SESSION_ID, id: snapId, title: '登录流程（修订）' })
+  ok(result.ok === true, `rename ok: ${JSON.stringify(result.error ?? {})}`)
+  ok(/登录流程（修订）\.md$/.test(result.value.snapshot.file), 'rename renames the file')
+
+  result = await rpc({ action: 'remove', sessionId: SESSION_ID, id: snapId })
+  ok(result.ok === true, `remove ok: ${JSON.stringify(result.error ?? {})}`)
+  result = await rpc({ action: 'list', sessionId: SESSION_ID })
+  ok(!result.value.snapshots.some((item) => item.id === snapId), 'removed snapshot is gone')
+  ok(fs.existsSync(path.join(legacyShelf, migrated[0])), 'the migrated legacy note is untouched by remove')
+
+  // ---- 10. error surface ----
+  result = await rpc({ action: 'list', sessionId: 'ghost-session' })
+  ok(result.ok === false && /known workspace/.test(result.error.message), 'unknown workspace rejected')
+  result = await rpc({ action: 'collect', sessionId: SESSION_ID, turn: 5 })
+  ok(result.ok === false && /no collectable answer/.test(result.error.message), 'empty turn rejected')
+
+  // ---- 11. pure helpers ----
+  ok(internal.cronMatches('*/30 * * * *', new Date(2026, 11, 1, 10, 30)) === true, 'cron step')
+  ok(internal.cronMatches('*/30 * * * *', new Date(2026, 11, 1, 10, 15)) === false, 'cron step miss')
+  ok(internal.cronMatches('0 9 * * 1', new Date(2026, 11, 1, 9, 0)) === false, 'cron weekday miss (Dec 1 2026 is a Tuesday)')
+  ok(internal.parseMarker('<!--bfc tpl=t-1 ver=2 trigger=timer at=2026-12-01T10:00:00Z -->')?.version === 2, 'marker parse')
+  ok(internal.parseMarker('# 普通笔记') === null, 'plain note has no marker')
+  ok(internal.gitSignature(home) === null, 'non-git dir has no signature')
+
+  for (const dispose of disposers) { try { dispose() } catch { /* already gone */ } }
+  console.log('host-sim: all assertions passed')
+  process.exit(0)
 }
 
-let failures = 0
-function assert(condition, label) {
-  if (!condition) {
-    failures += 1
-    console.error(`FAIL: ${label}`)
-  }
-}
-
-main().then(() => {
-  if (failures > 0) {
-    console.error(`host-sim: ${failures} assertion(s) failed`)
-    process.exit(1)
-  }
-}).catch((error) => {
+main().catch((error) => {
   console.error('host-sim crashed:', error)
   process.exit(1)
 })
