@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Session highlight",
+    "description": "Marks the session currently on screen in the left sidebar with an accent plate, a bar on its left edge and an accent title. The shipped style paints it with the hover colour, so the open session is hard to spot."
+  }
+}

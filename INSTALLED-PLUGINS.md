@@ -20,6 +20,7 @@
 | image-reject-heal | 补丁·图片被拒自愈 | 0.1.4 | ✓ 0.1.4 |
 | edit-restart | 修改重发 | 0.22.4 | ✓ 0.22.4 |
 | side-chat | 侧边对话 | 0.5.0 | ✓ 0.5.0 |
+| session-highlight | 会话高亮 | 0.1.0 | ✓ 0.1.0 |
 | turn-cost | 本轮费用 | 1.18.0 | ✓ 1.18.0 |
 | turn-queue | 完成队列 | 0.6.2 | ✓ 0.6.2 |
 
