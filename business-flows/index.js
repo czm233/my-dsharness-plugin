@@ -1357,7 +1357,7 @@ export function apply(ctx) {
    * Run one prompt in a throwaway session whose working directory is the
    * project, wait for the turn to finish, and return its last assistant text.
    */
-  async function runPrompt(projectCwd, prompt) {
+  async function runPrompt(projectCwd, prompt, reuseSessionId = '') {
     const { controller, agents } = runnerServices()
     if (controller === undefined || controller === null || typeof controller.create !== 'function') {
       throw new Error('当前宿主没有会话创建接口，无法执行模板')
@@ -1365,8 +1365,25 @@ export function apply(ctx) {
     if (agents === undefined || agents === null || typeof agents.get !== 'function') {
       throw new Error('当前宿主没有 agent 注册表，无法执行模板')
     }
-    const created = await controller.create({ cwd: projectCwd })
-    const sessionId = String(created?.sessionId ?? '')
+    // One session per (project × template) keeps the session list clean: reuse
+    // the live handle, otherwise ask the host to reopen that same session, and
+    // only start a fresh one when neither works.
+    let sessionId = ''
+    if (reuseSessionId !== '') {
+      if (agents.get(reuseSessionId) !== null && agents.get(reuseSessionId) !== undefined) sessionId = reuseSessionId
+      else {
+        try {
+          const reopened = await controller.create({ cwd: projectCwd, sessionId: reuseSessionId })
+          sessionId = String(reopened?.sessionId ?? '')
+        } catch {
+          sessionId = ''
+        }
+      }
+    }
+    if (sessionId === '') {
+      const created = await controller.create({ cwd: projectCwd })
+      sessionId = String(created?.sessionId ?? '')
+    }
     if (sessionId === '') throw new Error('会话创建没有返回 id')
     let agent = null
     for (let i = 0; i < 40 && agent === null; i += 1) {
@@ -1408,13 +1425,6 @@ export function apply(ctx) {
       const text = textOfContent(event.data?.message?.content)
       if (text !== '') answer = text
     }
-    // Best effort: keep the left session list tidy.
-    try {
-      const registry = ctx.get('workspaceRegistry')
-      if (registry !== undefined && typeof registry.archiveSession === 'function') await registry.archiveSession(sessionId)
-    } catch {
-      /* archiving is optional */
-    }
     if (answer === '') throw new Error('这次执行没有产出任何文字')
     return { sessionId, answer }
   }
@@ -1442,7 +1452,7 @@ export function apply(ctx) {
     running.set(key, { startedAt, version, trigger })
     try {
       const prompt = buildRunPrompt({ templateName: template.name, prompt: template.prompt, version, previous: previousBody })
-      const { answer, sessionId } = await runPrompt(projectCwd, prompt)
+      const { answer, sessionId } = await runPrompt(projectCwd, prompt, state.sessionId)
       const markdown = betweenMarkers(answer, SNAP_OPEN, SNAP_CLOSE) || answer.trim()
       const at = new Date()
       const stamp = `${at.getFullYear()}-${pad2(at.getMonth() + 1)}-${pad2(at.getDate())}T${pad2(at.getHours())}:${pad2(at.getMinutes())}:${pad2(at.getSeconds())}Z`
@@ -1470,7 +1480,7 @@ export function apply(ctx) {
       const signature = gitSignature(projectCwd)
       await patchRun(wsDir, templateId, {
         versions,
-        sessionId: state.sessionId,
+        sessionId,
         signature: signature?.signature ?? state.signature ?? '',
         last: {
           at: record.at,

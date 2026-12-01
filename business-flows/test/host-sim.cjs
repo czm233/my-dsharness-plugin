@@ -215,6 +215,8 @@ async function main() {
   row = await waitVersion(3)
   ok(row !== null, 'v3 landed')
 
+  ok(runs.length === 2, `the second run reuses the template session instead of opening a new one, got ${runs.length} sessions`)
+
   const v3 = row.versions.find((item) => item.version === 3)
   ok(v3 !== undefined && /新增 1 行/.test(String(v3.delta)), `v3 delta talks about the new lines, got ${v3?.delta}`)
 
