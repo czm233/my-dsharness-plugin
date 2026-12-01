@@ -244,10 +244,10 @@ window.__ModuleLoader__.load({
         publish()
       }
 
-      /** Drop entries whose session disappeared (deleted, archived out of the list). */
+      /** Drop entries whose session disappeared or was archived. */
       const pruneMissing = () => {
         const before = entries.length
-        entries = entries.filter((entry) => exists(entry.id) && !(isPinned(entry) && isArchived(entry.id)))
+        entries = entries.filter((entry) => exists(entry.id) && !isArchived(entry.id))
         return entries.length !== before
       }
 
@@ -312,6 +312,9 @@ window.__ModuleLoader__.load({
         lastOnScreen = onScreen
         const nextUnread = new Map()
         for (const [id, row] of status) {
+          // An archived session is out of sight for good: no row, and no new
+          // event may bring one back.
+          if (isArchived(id)) continue
           const unread = row !== undefined && row !== null && row.completionUnread === true
           nextUnread.set(id, unread)
           const interaction = row?.pendingInteraction

@@ -541,7 +541,7 @@ function check(name, condition) {
   check('the row became hand-queued at the tail', raw[1].kind === 'manual')
 }
 
-// 21. Archiving a hand-queued session drops its row
+// 21. Archiving a session drops its row whatever the row's kind
 {
   const env = boot()
   env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
@@ -549,6 +549,21 @@ function check(name, condition) {
   env.archived.push('A')
   env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
   check('archived hand-queued row is dropped', env.storage.read().length === 0)
+
+  // An automatic completion row goes too, and the archived session cannot
+  // queue a new one after that.
+  const auto = boot()
+  auto.list.set([{ id: 'B', displayTitle: 'Session B', subagent: null }])
+  auto.setCurrent('Z')
+  const map = finishTurn(auto, 'B', new Map())
+  check('the finished session is queued', auto.storage.read().join(',') === 'B')
+  auto.archived.push('B')
+  auto.list.set([{ id: 'B', displayTitle: 'Session B', subagent: null }])
+  check('archived completion row is dropped', auto.storage.read().length === 0)
+  auto.status.set(new Map([['B', { running: false, completionUnread: true }]]))
+  check('an archived session does not queue again', auto.storage.read().length === 0)
+  auto.status.set(new Map([['B', { running: true, pendingInteraction: { key: 'q9' } }]]))
+  check('an archived question does not queue either', auto.storage.read().length === 0)
 }
 
 // 22. Automatic rows jump ahead of hand-queued rows, which keep their order
