@@ -5,9 +5,26 @@
 //
 // 客户端用相对路径调用（GUI 的 <base href="./"> 决定前缀），与官方客户端一致。
 
+import { appendFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { STRATEGIES, readConfig, writeConfig } from './config.js'
 
 const BODY_LIMIT = 64 * 1024
+
+/** 客户端诊断日志：桌面端没有控制台，页面把观测事件 POST 到这里落盘。 */
+function clientLogPath() {
+  return join(homedir(), '.dsh', 'storages', 'vision-bridge-client.log')
+}
+
+function recordClientEvent(body) {
+  try {
+    const line = JSON.stringify({ at: new Date().toISOString(), ...body })
+    appendFileSync(clientLogPath(), line + '\n')
+  } catch {
+    /* 诊断失败不影响功能 */
+  }
+}
 
 function writeJson(res, status, body) {
   const text = JSON.stringify(body)
@@ -83,6 +100,19 @@ async function listImageModels(llm) {
 export function makeRoutes(deps) {
   const { llm, base, warn } = deps
   return [
+    {
+      kind: 'exact',
+      path: '/api/vision-bridge/log',
+      handler: async (req, res) => {
+        if (req.method !== 'POST') return writeJson(res, 405, { error: 'method not allowed' })
+        try {
+          recordClientEvent(await readBody(req))
+        } catch {
+          recordClientEvent({ event: 'unparsable' })
+        }
+        writeJson(res, 200, { ok: true })
+      },
+    },
     {
       kind: 'exact',
       path: '/api/vision-bridge/state',

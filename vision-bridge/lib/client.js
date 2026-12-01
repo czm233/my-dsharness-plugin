@@ -14,6 +14,29 @@ window.__ModuleLoader__.load({
     const NS = 'visionBridge'
     const STATE_URL = 'api/vision-bridge/state'
     const SAVE_URL = 'api/vision-bridge/config'
+    const LOG_URL = 'api/vision-bridge/log'
+
+    /** 桌面端没有控制台：把关键节点 POST 到宿主落盘，便于排查。 */
+    function report(event, detail) {
+      try {
+        fetch(baseUrl(LOG_URL), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ event, detail }),
+          keepalive: true,
+        }).catch(() => {})
+      } catch {
+        /* 诊断失败不影响功能 */
+      }
+    }
+
+    function baseUrl(path) {
+      try {
+        return new URL(path, document.baseURI).toString()
+      } catch {
+        return path
+      }
+    }
 
     const zh = {
       nav: '视觉桥',
@@ -25,6 +48,8 @@ window.__ModuleLoader__.load({
       save: '保存',
       saved: '已保存',
       failed: '保存失败',
+      loadFailed: '加载失败',
+      timeout: '加载超时',
       loading: '加载中',
       empty: '没有声明图片输入的模型',
     }
@@ -38,6 +63,8 @@ window.__ModuleLoader__.load({
       save: 'Save',
       saved: 'Saved',
       failed: 'Save failed',
+      loadFailed: 'Load failed',
+      timeout: 'Load timed out',
       loading: 'Loading',
       empty: 'No model declares image input',
     }
@@ -58,14 +85,14 @@ window.__ModuleLoader__.load({
     ].join('\n')
 
     function loadState() {
-      return fetch(STATE_URL, { headers: { accept: 'application/json' } }).then((res) => {
+      return fetch(baseUrl(STATE_URL), { headers: { accept: 'application/json' } }).then((res) => {
         if (!res.ok) throw new Error('HTTP ' + res.status)
         return res.json()
       })
     }
 
     function saveConfig(body) {
-      return fetch(SAVE_URL, {
+      return fetch(baseUrl(SAVE_URL), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
@@ -85,20 +112,42 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         let alive = true
-        loadState()
-          .then((data) => {
-            if (!alive) return
-            const list = Array.isArray(data.models) ? data.models : []
-            setModels(list)
-            const cfg = data.config || {}
-            const current = cfg.provider && cfg.model ? cfg.provider + '\u0000' + cfg.model : ''
-            const has = list.some((m) => m.provider + '\u0000' + m.model === current)
-            setSelected(has ? current : list.length > 0 ? list[0].provider + '\u0000' + list[0].model : '')
-            setStrategy(['always', 'auto', 'off'].includes(cfg.strategy) ? cfg.strategy : 'always')
-          })
-          .catch((error) => alive && setNote(String(error && error.message ? error.message : error)))
-          .finally(() => alive && setLoading(false))
-        return () => { alive = false }
+        let timer = 0
+        const fail = (message) => {
+          if (!alive) return
+          clearTimeout(timer)
+          setNote(message)
+          setLoading(false)
+        }
+        report('mount', { base: document.baseURI, stateUrl: baseUrl(STATE_URL) })
+        timer = setTimeout(() => {
+          report('timeout', {})
+          fail(t('timeout'))
+        }, 6000)
+        try {
+          loadState()
+            .then((data) => {
+              if (!alive) return
+              report('state-ok', { models: Array.isArray(data.models) ? data.models.length : -1 })
+              const list = Array.isArray(data.models) ? data.models : []
+              setModels(list)
+              const cfg = data.config || {}
+              const current = cfg.provider && cfg.model ? cfg.provider + '\u0000' + cfg.model : ''
+              const has = list.some((m) => m.provider + '\u0000' + m.model === current)
+              setSelected(has ? current : list.length > 0 ? list[0].provider + '\u0000' + list[0].model : '')
+              setStrategy(['always', 'auto', 'off'].includes(cfg.strategy) ? cfg.strategy : 'always')
+              clearTimeout(timer)
+              setLoading(false)
+            })
+            .catch((error) => {
+              report('state-error', { message: String((error && error.message) || error) })
+              fail(t('loadFailed') + '：' + String((error && error.message) || error))
+            })
+        } catch (error) {
+          report('effect-throw', { message: String((error && error.message) || error) })
+          fail(t('loadFailed') + '：' + String((error && error.message) || error))
+        }
+        return () => { alive = false; clearTimeout(timer) }
       }, [])
 
       const onSave = () => {
