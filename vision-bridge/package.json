@@ -1,6 +1,6 @@
 {
   "name": "@local/vision-bridge",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "description": "视觉桥：纯文本主模型会话里提供 vision 工具，把图片交给多模态模型识别后以文本返回；粘贴图片自动转述；设置页可选视觉模型与启用策略。",
   "type": "module",
