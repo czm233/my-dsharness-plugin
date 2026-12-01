@@ -316,14 +316,11 @@ window.__ModuleLoader__.load({
           nextUnread.set(id, unread)
           const interaction = row?.pendingInteraction
           const working = row?.running === true
-          // A session the user is working in needs nothing from the queue: the
-          // moment a turn is running with no open question, its row is stale
-          // and leaves on its own - no right click needed. A hand-queued row
-          // the user never opened is left alone; that pin is still wanted.
-          // The row of the session on screen is left alone: pulling it out
-          // while the user is looking at it is the jump they feel. It is
-          // retired when they leave (see the hand-off above).
-          if (working && id !== onScreen && (interaction === undefined || interaction === null)) {
+          // A session with a turn in flight has nothing left for the queue to
+          // say - not even while the user is looking at it: the moment they
+          // send, the row is out. A hand-queued row nobody opened is the one
+          // exception; that pin is still wanted.
+          if (working && (interaction === undefined || interaction === null)) {
             const before = entries.length
             entries = entries.filter((entry) => !(entry.id === id
               && (entry.kind !== 'manual' || entry.parked === true)))

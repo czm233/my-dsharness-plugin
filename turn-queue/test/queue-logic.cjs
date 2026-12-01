@@ -694,7 +694,7 @@ function check(name, condition) {
   check('a pin that was worked in leaves as well', touched.storage.read().length === 0)
 }
 
-// 27. A turn running in the session on screen keeps its row; leaving retires it
+// 27. Sending in a queued session takes its row out at once, even on screen
 {
   const env = boot()
   env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
@@ -704,16 +704,16 @@ function check(name, condition) {
   check('the finished session is queued', env.storage.read().join(',') === 'A')
 
   env.switchTo('A')
+  check('opening it keeps the row', env.storage.read().join(',') === 'A')
+  check('opening it does not park the row', readRaw(env)[0].parked !== true)
+
+  // The user types a new question and sends: the turn is in flight, so the row
+  // is out - the queue must never show a session that is working.
   map.set('A', { running: true, completionUnread: false })
   env.status.set(new Map(map))
-  check('a turn running while the user watches keeps the row', env.storage.read().join(',') === 'A')
+  check('sending in the open session drops the row at once', env.storage.read().length === 0)
 
-  // Looking away settles it: a session that went busy under the user's eyes
-  // needs no row at all.
-  env.switchTo('Z')
-  check('leaving retires the row of a busy session', env.storage.read().length === 0)
-
-  // A session that is busy in the background still leaves on its own.
+  // Same rule for a session that is busy in the background.
   const background = boot()
   background.list.set([{ id: 'B', displayTitle: 'Session B', subagent: null }])
   background.setCurrent('Z')

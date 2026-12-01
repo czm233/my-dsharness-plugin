@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Turn Queue",
-    "description": "A session queue pinned in the conversation header: sessions waiting on you or just finished join automatically, and the sidebar right-click menu adds one by hand; a left click opens the row in place and it only settles when you leave that session (one that went busy while you watched retires on leaving), and a right click takes it out of the queue for good."
+    "description": "A session queue pinned in the conversation header: sessions waiting on you or just finished join automatically, and the sidebar right-click menu adds one by hand; a left click opens the row in place and it only settles when you leave that session, a session that starts working (you press send) leaves the queue at once, and a right click takes it out for good."
   }
 }
