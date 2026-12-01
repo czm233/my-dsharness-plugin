@@ -1894,6 +1894,16 @@
       },
       "versions": [
         {
+          "version": "0.6.1",
+          "publishTimestamp": 1796111132,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "2297121d50a97ca6ef45cea2acdc4d666cd1ad3b",
+            "path": "turn-queue"
+          }
+        },
+        {
           "version": "0.6.0",
           "publishTimestamp": 1796109785,
           "source": {
