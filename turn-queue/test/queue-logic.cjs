@@ -97,6 +97,11 @@ function boot() {
   const opened = []
   const registered = []
   const icons = []
+  const currentListeners = new Set()
+  const setCurrentKey = (id) => {
+    currentKey = id
+    for (const listener of [...currentListeners]) listener()
+  }
   const sandbox = {
     localStorage: storage,
     console: { log() {}, error() {}, warn() {} },
@@ -123,11 +128,15 @@ function boot() {
     },
     uiSession: {
       sessionStatus: status,
-      current: { getSnapshot: () => ({ key: currentKey }) },
+      current: {
+        getSnapshot: () => ({ key: currentKey }),
+        subscribe: (listener) => { currentListeners.add(listener); return () => currentListeners.delete(listener) },
+      },
     },
     effect(run) { const dispose = run(); return typeof dispose === 'function' ? dispose : () => {} },
     get(name) {
-      if (name === 'uiWorkspace') return { openSession: (id) => opened.push(id) }
+      // Opening a session switches the view, exactly like the real workspace.
+      if (name === 'uiWorkspace') return { openSession: (id) => { opened.push(id); setCurrentKey(id) } }
       return undefined
     },
     slots: {
@@ -149,7 +158,11 @@ function boot() {
     storage, list, status, opened, registered, icons, ctx, clock, menus, archived,
     styles: sandbox.__styles__ ?? [],
     setGoal: (phase) => { goalPhase = phase },
-    setCurrent: (id) => { currentKey = id },
+    setCurrent: setCurrentKey,
+    /** Force one sync pass (the plugin also polls, but tests drive it). */
+    poke: () => { status.set(status.getSnapshot()) },
+    /** The user opens another session: the one they left settles. */
+    switchTo: setCurrentKey,
   }
 }
 
@@ -303,20 +316,22 @@ function check(name, condition) {
   check('a background session is queued', env2.storage.read().join(',') === 'C')
 }
 
-// 10. Opening a session drops its row to the tail instead of clearing it
+// 10. A row keeps its place while its session is on screen, then drops to the tail
 {
   const env = boot()
   env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
   env.setCurrent('Z')
   const map = finishTurn(env, 'A')
   check('background session queued first', env.storage.read().join(',') === 'A')
-  env.setCurrent('A')
-  env.status.set(new Map(map))
-  check('switching to it keeps the row', env.storage.read().join(',') === 'A')
-  check('the row is now a parked glance', readRaw(env)[0].parked === true)
+  env.switchTo('A')
+  check('switching to it keeps the row where it is', env.storage.read().join(',') === 'A')
+  check('entering the session does not park the row', readRaw(env)[0].parked !== true)
+  env.switchTo('Z')
+  check('leaving the session keeps the row queued', env.storage.read().join(',') === 'A')
+  check('leaving is what parks the row', readRaw(env)[0].parked === true)
 }
 
-// 11. A glance keeps the row; a still-pending question returns to the front
+// 11. A glance keeps the row in place; leaving it parks it unless still waiting
 {
   const env = boot()
   env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
@@ -324,19 +339,18 @@ function check(name, condition) {
   env.status.set(new Map([['A', { running: true, pendingInteraction: { key: 'q1' } }]]))
   check('waiting event queued', env.storage.read().join(',') === 'A')
 
-  env.setCurrent('A')
+  env.switchTo('A')
   clickCell(env)
   check('clicking opens the session', env.opened.join(',') === 'A')
   check('a glance keeps the row queued', env.storage.read().join(',') === 'A')
-  check('the row is parked, not read', readRaw(env)[0].parked === true)
+  check('clicking does not park the row', readRaw(env)[0].parked !== true)
 
-  // Same question, still pending, still on screen: one row, still parked.
-  env.status.set(new Map([['A', { running: true, pendingInteraction: { key: 'q1' } }]]))
+  // Same question, still pending, still on screen: one row, still in place.
+  env.poke()
   check('the pending question does not duplicate the row', readRaw(env).length === 1)
 
   // Leaving the session: the question is still waiting, so it comes back up.
-  env.setCurrent('Z')
-  env.status.set(new Map([['A', { running: true, pendingInteraction: { key: 'q1' } }]]))
+  env.switchTo('Z')
   check('a still-pending question returns to the front', env.storage.read().join(',') === 'A')
   check('the returned row is no longer parked', readRaw(env)[0].parked !== true)
 
@@ -395,12 +409,17 @@ function check(name, condition) {
   button.props.onClick()
 
   check('left click opens that session', env.opened.join(',') === 'A')
-  check('left click moves the row to the tail', env.storage.read().join(',') === 'B,A')
-  check('the postponed row is parked', readRaw(env)[1].parked === true)
+  check('left click leaves the row where it is', env.storage.read().join(',') === 'A,B')
+  check('clicking does not park the row', readRaw(env)[0].parked !== true)
+
+  // Only switching away from it drops it to the tail.
+  env.switchTo('B')
+  check('leaving the session moves the row to the tail', env.storage.read().join(',') === 'B,A')
+  check('the left row is parked', readRaw(env)[1].parked === true)
 
   const treeAfter = env.registered[0].Component()
   const cellsAfter = Array.isArray(treeAfter.children[0]) ? treeAfter.children[0] : treeAfter.children
-  check('the next entry moves up to the first slot',
+  check('the next entry sits in the first slot',
     cellsAfter[0].props.title === 'Session B')
 
   let prevented = false
@@ -486,9 +505,10 @@ function check(name, condition) {
   const cells = Array.isArray(tree.children[0]) ? tree.children[0] : tree.children
   cells[0].props.onClick()
   check('click opens the automatic row first', env.opened.join(',') === 'A')
-  check('click parks that row behind the hand-queued one', env.storage.read().join(',') === 'B,A')
-  check('the clicked row is parked', readRaw(env)[1].parked === true)
-  env.setCurrent('B')
+  check('click keeps the automatic row in front', env.storage.read().join(',') === 'A,B')
+  env.switchTo('B')
+  check('leaving parks the row behind the hand-queued one', env.storage.read().join(',') === 'B,A')
+  check('the left row is parked', readRaw(env)[1].parked === true)
   env.status.set(new Map([['B', { running: false }]]))
   check('the hand-queued row stays', env.storage.read().join(',') === 'B,A')
 }
@@ -594,7 +614,9 @@ function check(name, condition) {
   finishTurn(env, 'A', map)
   check('an automatic row still jumps ahead', env.storage.read().join(',') === 'A,B,C')
   clickCell(env, 0)
-  check('the clicked row drops behind the hand-queued ones', env.storage.read().join(',') === 'B,C,A')
+  check('the click keeps the row in place', env.storage.read().join(',') === 'A,B,C')
+  env.switchTo('Z')
+  check('leaving drops it behind the hand-queued ones', env.storage.read().join(',') === 'B,C,A')
   finishTurn(env, 'D', map)
   check('a later event lands ahead of parked rows', env.storage.read().join(',') === 'D,B,C,A')
   finishTurn(env, 'A', map)
@@ -622,18 +644,17 @@ function check(name, condition) {
   check('nothing is marked while the queue is in the background',
     cells().every((cell) => cell === null || cell.props['data-current'] === undefined))
 
-  env.setCurrent('A')
-  env.status.set(new Map(map))
+  env.switchTo('A')
   const markedA = cells().filter((cell) => cell.props['data-current'] === 'true')
   check('the current session row is marked', markedA.length === 1
     && markedA[0].props.title === 'Session A')
-  check('the row is also parked at the tail', env.storage.read().join(',') === 'B,A')
+  check('the marked row stays where it is', env.storage.read().join(',') === 'A,B')
 
-  env.setCurrent('B')
-  env.status.set(new Map(map))
+  env.switchTo('B')
   const markedB = cells().filter((cell) => cell.props['data-current'] === 'true')
   check('the mark follows the session on screen', markedB.length === 1
     && markedB[0].props.title === 'Session B')
+  check('the row that was left is the one at the tail', env.storage.read().join(',') === 'B,A')
 }
 
 // 26. A session that is working drops its row without a right click
@@ -645,7 +666,9 @@ function check(name, condition) {
   finishTurn(env, 'A', map)
   check('finished session queued', env.storage.read().join(',') === 'A')
   clickCell(env)
-  check('the glance row is parked', readRaw(env)[0].parked === true)
+  check('the click does not park the row', readRaw(env)[0].parked !== true)
+  env.switchTo('Z')
+  check('leaving the session parks the row', readRaw(env)[0].parked === true)
 
   // The user types and sends: the turn is running again.
   map.set('A', { running: true, completionUnread: false })
@@ -665,7 +688,8 @@ function check(name, condition) {
   touched.setCurrent('Z')
   touched.menus[0].resolve({ sessionId: 'C' })[0].run()
   clickCell(touched)
-  check('the opened pin is parked', readRaw(touched)[0].parked === true)
+  touched.switchTo('Z')
+  check('the opened pin is parked once left', readRaw(touched)[0].parked === true)
   touched.status.set(new Map([['C', { running: true }]]))
   check('a pin that was worked in leaves as well', touched.storage.read().length === 0)
 }

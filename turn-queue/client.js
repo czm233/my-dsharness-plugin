@@ -171,6 +171,7 @@ window.__ModuleLoader__.load({
       const deferred = new Map()
       let baseline = true
       let read = new Map()
+      let lastOnScreen
       const listeners = new Set()
 
       const sessionRow = (id) => {
@@ -289,6 +290,15 @@ window.__ModuleLoader__.load({
         }
         const now = Date.now()
         const onScreen = currentId()
+        // Looking at a row does not move it: it stays exactly where it is
+        // while the session is on screen. Leaving that session is what drops
+        // it to the tail, so clicking a card never reorders the list under the
+        // cursor; the row only settles once the user looks away.
+        if (lastOnScreen !== undefined && lastOnScreen !== onScreen) {
+          const left = entries.find((entry) => entry.id === lastOnScreen && entry.parked !== true)
+          if (left !== undefined && markParked(left)) changed = true
+        }
+        lastOnScreen = onScreen
         const nextUnread = new Map()
         for (const [id, row] of status) {
           const unread = row !== undefined && row !== null && row.completionUnread === true
@@ -336,14 +346,6 @@ window.__ModuleLoader__.load({
         }
         unreadState = nextUnread
         baseline = false
-        // Looking at a session does not clear its row: the glance only drops it
-        // to the tail, so an untouched task stays on the list until the user
-        // takes it out with a right click.
-        if (onScreen !== undefined) {
-          const glanced = entries.find((entry) => entry.id === onScreen
-            && entry.parked !== true && !isPinned(entry))
-          if (glanced !== undefined && markParked(glanced)) changed = true
-        }
         // Drop entries whose task turned out to still belong to a live goal.
         const beforeGoalFilter = entries.length
         entries = entries.filter((entry) => entry.kind !== 'done' || !hasUnfinishedGoal(entry.id))
@@ -362,11 +364,6 @@ window.__ModuleLoader__.load({
         read.set(entryKey(entry.id, entry.token), Date.now())
         entries = entries.filter((item) => !(item.id === entry.id && item.token === entry.token))
         commit()
-      }
-
-      /** Opening a row only postpones it: the row falls to the tail, unread. */
-      const park = (entry) => {
-        if (markParked(entry)) commit()
       }
 
       /**
@@ -467,6 +464,15 @@ window.__ModuleLoader__.load({
         } catch (error) {
           console.error(LOG, 'session list subscribe failed', error)
         }
+        // Following the visible session keeps the "row settles when the user
+        // looks away" rule exact: the hand-off is recorded the moment the view
+        // switches, not whenever the next poll happens to land.
+        try {
+          const current = ctx.uiSession?.current
+          if (typeof current?.subscribe === 'function') disposers.push(current.subscribe(() => sync()))
+        } catch (error) {
+          console.error(LOG, 'current session subscribe failed', error)
+        }
         sync()
         // Status pushes are the primary source; the poll only guarantees the
         // queue still converges if a push is dropped or the subscription lands
@@ -481,7 +487,6 @@ window.__ModuleLoader__.load({
       return {
         start,
         dismiss,
-        park,
         queue,
         isQueued: (id) => entries.some((entry) => entry.id === id && entry.kind === 'manual'),
         subscribe: (listener) => {
@@ -588,9 +593,8 @@ window.__ModuleLoader__.load({
 
         const store = createQueueStore(ctx)
         store.open = (entry) => {
-          // Looking at a session is not the same as handling it: the row falls
-          // to the tail and stays queued until a right click takes it out.
-          store.park(entry)
+          // Opening only switches the view: the row keeps its place while the
+          // user is in that session and moves to the tail when they leave it.
           try {
             const workspace = ctx.get('uiWorkspace')
             workspace?.openSession?.(entry.id)
