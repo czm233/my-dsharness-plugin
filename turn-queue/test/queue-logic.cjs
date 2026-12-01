@@ -601,6 +601,40 @@ function check(name, condition) {
   check('the returned row is no longer parked', readRaw(env)[1].parked !== true)
 }
 
+// 25. The row of the session on screen is marked, and the mark follows it
+{
+  const env = boot()
+  env.list.set([
+    { id: 'A', displayTitle: 'Session A', subagent: null },
+    { id: 'B', displayTitle: 'Session B', subagent: null },
+  ])
+  env.setCurrent('Z')
+  const map = new Map()
+  finishTurn(env, 'A', map)
+  finishTurn(env, 'B', map)
+  check('two rows queued', env.storage.read().join(',') === 'A,B')
+
+  const cells = () => {
+    const tree = env.registered[0].Component()
+    return Array.isArray(tree.children[0]) ? tree.children[0] : tree.children
+  }
+  check('nothing is marked while the queue is in the background',
+    cells().every((cell) => cell === null || cell.props['data-current'] === undefined))
+
+  env.setCurrent('A')
+  env.status.set(new Map(map))
+  const markedA = cells().filter((cell) => cell.props['data-current'] === 'true')
+  check('the current session row is marked', markedA.length === 1
+    && markedA[0].props.title === 'Session A')
+  check('the row is also parked at the tail', env.storage.read().join(',') === 'B,A')
+
+  env.setCurrent('B')
+  env.status.set(new Map(map))
+  const markedB = cells().filter((cell) => cell.props['data-current'] === 'true')
+  check('the mark follows the session on screen', markedB.length === 1
+    && markedB[0].props.title === 'Session B')
+}
+
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed`)
   process.exit(1)

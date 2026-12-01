@@ -67,6 +67,10 @@ window.__ModuleLoader__.load({
         text-overflow: ellipsis;
         cursor: pointer;
       }
+      .tqCard[data-current="true"] {
+        box-shadow: 0 0 0 1.5px var(--dsw-alias-brand-primary, #4b7bf5);
+        color: var(--dsw-alias-label-primary, inherit);
+      }
       @media (hover: hover) {
         .tqCard:hover {
           background: var(--dsw-alias-interactive-bg-pressed, rgba(127, 127, 127, 0.26));
@@ -458,7 +462,7 @@ window.__ModuleLoader__.load({
       return typeof title === 'string' && title !== '' ? title : id
     }
 
-    function createQueueArea(store, sessions) {
+    function createQueueArea(store, sessions, uiSession) {
       return function QueueArea() {
         const subscribeQueue = React.useCallback(
           (listener) => store.subscribe(listener),
@@ -472,6 +476,16 @@ window.__ModuleLoader__.load({
         const snapshot = React.useSyncExternalStore(
           subscribeList,
           () => sessions.list.getSnapshot(),
+        )
+        // The row of the session on screen is marked, so the queue shows where
+        // the user currently is instead of hiding it.
+        const subscribeCurrent = React.useCallback((listener) => {
+          const subscribe = uiSession?.current?.subscribe
+          return typeof subscribe === 'function' ? subscribe(listener) : () => {}
+        }, [])
+        const currentKey = React.useSyncExternalStore(
+          subscribeCurrent,
+          () => uiSession?.current?.getSnapshot?.()?.key,
         )
 
         // Nothing queued means nothing to show: the header row disappears
@@ -492,6 +506,7 @@ window.__ModuleLoader__.load({
             'data-waiting': entry.kind === 'waiting' ? 'true' : undefined,
             'data-manual': entry.kind === 'manual' ? 'true' : undefined,
             'data-parked': entry.parked === true ? 'true' : undefined,
+            'data-current': entry.id === currentKey ? 'true' : undefined,
             // A left click opens the session and only postpones the row; a
             // right click is the explicit "handled" that takes it out.
             onClick: () => { void store.open(entry) },
@@ -582,7 +597,7 @@ window.__ModuleLoader__.load({
           name: 'conversation.session.header.utilities',
           id: '@local/turn-queue',
           order: -1000,
-        }, createQueueArea(store, ctx.sessions)))
+        }, createQueueArea(store, ctx.sessions, ctx.uiSession)))
 
         console.log(LOG, 'queue slot registered')
       },
