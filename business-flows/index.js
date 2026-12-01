@@ -1634,6 +1634,9 @@ export function apply(ctx) {
     }
   }
 
+  // Test seam: run exactly one scheduler pass on demand (never used by the UI).
+  _internal.tick = () => tick()
+
   /** Start the host-side tick once; disposed with the plugin fiber. */
   function startScheduler() {
     if (tickTimer !== null) return
@@ -1937,7 +1940,10 @@ export function apply(ctx) {
             enabled: payload.enabled !== false,
             everySeconds: Math.max(60, Number(payload.everySeconds) || 1800),
             cron: typeof payload.cron === 'string' ? String(payload.cron).trim().slice(0, 120) : '',
-            lastAt: Number(state.schedule?.lastAt) || 0,
+            // Re-arming starts a fresh clock: the next tick evaluates it at once
+            // (still gated by "did the project change"), instead of inheriting
+            // the previous schedule's timestamp.
+            lastAt: 0,
             lastSignature: sig?.signature ?? '',
             lastCommit: sig?.head ?? '',
             updatedAt: Date.now(),
