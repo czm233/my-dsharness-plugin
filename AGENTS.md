@@ -92,6 +92,16 @@
 5. **同步**:`index.json` 的 `title.zh`/`title.en` 与 locale 完全一致;`INSTALLED-PLUGINS.md` 该行中文名同样带「补丁·」,并在表下补丁类说明里列明。
 6. 补丁落地的同时,把该内核缺口记进 [PITFALLS.md](PITFALLS.md)(现象/根因/当前兜底/内核修好后要删什么),这样内核升级或被官方修掉时能直接对照清理。
 
+## 5.3 纯外观插件必须带「UI·」前缀(强制,2026-12-01 制定,用户口述)
+
+插件一多就分不清哪个是功能、哪个只是好看。**只改样式、不改任何行为的插件必须在显示名上标明**,让人一眼跳过,不用花时间了解。
+
+1. **定义**:只注入样式表,不读写会话、不新增命令/工具/入口、不改任何逻辑——去掉它界面只是回到原样,没有任何功能损失。改行为、加能力、加信息的一律算功能插件。
+2. **命名**:`locale/zh.json` 的 `meta.title` 以「UI·」开头(例:「UI·会话高亮」),`locale/en.json` 以「UI · 」开头(例:「UI · Session highlight」)。包名、目录名不加前缀,身份只体现在显示名与描述里。
+3. **描述**:第一句必须写明「纯外观,不改任何功能」,再说改了哪里、官方原样为什么不行、以及「卸载后完全恢复原样」。不写实现细节。
+4. **同步**:`index.json` 的 `title.zh`/`title.en`、`INSTALLED-PLUGINS.md` 该行中文名与 locale 完全一致。
+5. 与 §5.2 的补丁类互斥:补丁补的是内核缺口(有行为),UI 类只调外观。一个插件同时属于两类时,按补丁处理。
+
 ## 6. 用户环境红线(永久有效,任何 AI 会话不得违反)
 
 - **绝对不要让用户"按 F5 / 刷新页面"**。用户运行的是 **DeepSeek Harness 桌面客户端**,不是浏览器网页,界面上没有刷新手段,F5 无效。改完代码后的"刷新验证"一步由 AI 自己想办法(如通过工具触发重载),或明确告知用户需要**重启 DSH 应用**,禁止只说"刷新一下"。
@@ -134,7 +144,7 @@
 | business-flows | 1.0.3 | 业务流程;快照 × 模板 × 定时任务三层:回复尾部一键收藏成快照(可编辑、粘贴截图、改名、追加),快照可「变成模板」——后台跑一次会话把内容提炼成可复用指令(AI 起名、附原文范例),模板页只有标题/正文/立即执行/定时/删除;执行=自建会话发一条提示、等 idle、从会话日志取回标记之间的 Markdown,写成该模板在本工程的新一版快照(按 工程×模板 复用一个会话);定时档位 关闭/10分/30分/1小时/每天/每周/每次提交后/自定义 cron,宿主内 30 秒 tick,按 git 签名判断有无变化、上一次没跑完就跳过、10 分钟超时算失败;快照页有版本条(点任意一版)与「与上一版对比」行级 diff,相对上一版的变化单独存索引不写进正文;删模板只停定时、保留全部快照;全部存 Obsidian 库 business-flows/(快照按工程、模板在 templates/),0.4.x 旧数据首次使用自动迁入;改定时即重设时间钟、下一次 tick 立即评估;点「立即执行」后自己轮询到跑完才刷新(快跑也不会停在旧页面);门禁 `node business-flows/test/host-sim.cjs` + `node business-flows/test/client-load-sim.cjs`(后者带 hook 运行时渲染真实页面走完整交互) + `node business-flows/test/schedule-sim.cjs`(真 git 仓库上验证定时触发/无变化跳过/提交后模式/失败记录/工程隔离) |
 | turn-queue | 0.6.2 | 完成队列;对话标题栏里的会话队列:等待你回答、刚完成的会话自动入队,左栏右键可手动加入(0.4.9 起手动行降为低优先级),队列为空整行隐藏;0.5.0 起最多显示 5 条,左键点开时原地不动,离开该会话才挪到队尾(标记 parked,新事件会把它提回前排),右键才真正移出队列;0.5.1/0.5.3 当前所在会话的卡片按下态(同色深一档+内阴影,绿色行变深绿);0.5.2 正在工作的会话(回合运行中且没有待答问题)其队列行自动移除,手动加入且未打开过的行保留;0.6.2 会话一开始工作(点了发送、回合运行中且无待答问题)行立刻退队,正在看也一样——队列里不允许出现工作状态的会话 |
 | video-cards | 0.5.0 | 视频卡片;卡片由本轮出现的视频链接驱动(B站/YouTube/Vimeo/Dailymotion),web_search 引用或正文手贴的链接同样出卡;工具 video_search 匿名搜 **5 个平台**:B站、YouTube、Dailymotion(公开 API)、PeerTube(SepiaSearch 联邦索引)、Archive.org(公开检索),**不带条数参数、搜索页给多少显示多少**(0.4.0 去掉 DEFAULT/MAX 配额,每平台只剩 100 张的失控保护),PeerTube 封面按"搜到过的实例"动态放行,b23.tv 短链自动展开,其余封面按平台白名单由宿主代理;不登录、不存用户 Cookie;门禁:`node video-cards/test/host-sim.mjs` + `node video-cards/test/client-sim.mjs` |
-| session-highlight | 0.1.0 | 会话高亮;只注入一条样式表,把左栏当前会话那一行从「和悬停同色」改成品牌蓝底+左边缘 3px 色条+蓝色加粗标题;选择器走 `role=treeitem`+`data-row-key="session:<id>"`+`aria-selected="true"`,不用 workspace 包里按构建哈希变化的 `JoiKIa_*` 类名;颜色取主题变量 `--dsw-alias-link`(浅色 deepseek-500/深色 deepseek-400),深色主题自动跟随;门禁:`node session-highlight/test/dom-sim.cjs`(校验注入与卸载,并对 app.asar 里 workspace 的产物做 DOM 契约检查,DSH 改了行结构会直接报错) |
+| session-highlight | 0.1.1 | UI·会话高亮;纯外观,不改任何功能,只注入一条样式表,把左栏当前会话那一行从「和悬停同色」改成品牌蓝底+左边缘 3px 色条+蓝色加粗标题;选择器走 `role=treeitem`+`data-row-key="session:<id>"`+`aria-selected="true"`,不用 workspace 包里按构建哈希变化的 `JoiKIa_*` 类名;颜色取主题变量 `--dsw-alias-link`(浅色 deepseek-500/深色 deepseek-400),深色主题自动跟随;门禁:`node session-highlight/test/dom-sim.cjs`(校验注入与卸载,并对 app.asar 里 workspace 的产物做 DOM 契约检查,DSH 改了行结构会直接报错) |
 | image-reject-heal | 0.1.4 | 补丁·图片被拒自愈：内核在图片被网关判不当后无自愈出口(4xx 不重试、请求重放历史),本补丁在 `agent/request-error` 上遮蔽含图那段(切点只落在人发消息,0.1.2 起保住本轮新消息)、留一行提示并重试一次,每轮上限 2;内核能自愈后应卸载;门禁 `node --test image-reject-heal/test/sim.mjs` |
 
 **已移除**: quote-selection(0.5.7,2026-11-19 删除;DSH 官方已内置划词引用,插件不再维护;源码与历史版本见 git 历史,PITFALLS #13 保留作经验记录)。

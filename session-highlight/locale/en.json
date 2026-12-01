@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Session highlight",
-    "description": "Marks the session currently on screen in the left sidebar with an accent plate, a bar on its left edge and an accent title. The shipped style paints it with the hover colour, so the open session is hard to spot."
+    "title": "UI · Session highlight",
+    "description": "Appearance only, no behaviour change: the session currently on screen gets an accent plate, a bar on its left edge and an accent title in the left sidebar, so it is easy to find. DSH paints the selected row with the same colour as hover, which is why the open session barely stands out. Uninstalling restores the stock look."
   }
 }

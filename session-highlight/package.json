@@ -1,9 +1,9 @@
 {
   "name": "@local/session-highlight",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
-  "description": "Makes the open session stand out in the left sidebar: accent plate, accent bar on the left edge and an accent title, instead of the hover colour the shipped style uses.",
+  "description": "Appearance-only tweak (no behaviour change): marks the open session in the left sidebar with an accent plate, a left edge bar and an accent title, because the shipped style paints it with the hover colour.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
