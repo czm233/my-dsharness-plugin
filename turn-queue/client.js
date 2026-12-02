@@ -845,12 +845,16 @@ window.__ModuleLoader__.load({
         // Set only by a deliberate dismissal (Esc, picking a row). Leaving the
         // pill must never latch: coming straight back has to reopen.
         const latched = React.useRef(null)
-        const covers = (node, x, y, slack) => {
+        // Hit testing is generous vertically (the counter's own box is only
+        // 20px tall inside a 28px row, so the few pixels above and below it
+        // must count as "on the counter") and exact horizontally, so moving
+        // across the pair never grabs the neighbour by accident.
+        const covers = (node, x, y, padX, padY) => {
           if (node === null || node === undefined || typeof node.getBoundingClientRect !== 'function') return false
           const rect = node.getBoundingClientRect()
           if (rect.width === 0 && rect.height === 0) return false
-          return x >= rect.left - slack && x <= rect.right + slack
-            && y >= rect.top - slack && y <= rect.bottom + slack
+          return x >= rect.left - padX && x <= rect.right + padX
+            && y >= rect.top - padY && y <= rect.bottom + padY
         }
         const insidePanel = (node) => {
           const panel = panelNode.current
@@ -888,10 +892,12 @@ window.__ModuleLoader__.load({
             const x = event?.clientX
             const y = event?.clientY
             if (typeof x !== 'number' || typeof y !== 'number') return
-            const hovered = ['pending', 'working', 'recover'].find((kind) => covers(pillNodes.current[kind], x, y, 2))
+            const hovered = ['pending', 'working', 'recover'].find((kind) => covers(pillNodes.current[kind], x, y, 0, 6))
             if (menuRef.current !== null) {
-              if (covers(panelNode.current, x, y, 3)) return
-              if (hovered === menuRef.current) return
+              // Wider margin on the way out than on the way in: a pointer
+              // grazing the border must not chatter the list open and shut.
+              if (covers(panelNode.current, x, y, 6, 6)) return
+              if (covers(pillNodes.current[menuRef.current], x, y, 6, 10)) return
               if (hovered === undefined) { closeMenu('pointer-out'); return }
               latched.current = null
               openAt(hovered)

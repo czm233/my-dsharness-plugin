@@ -978,10 +978,12 @@ function check(name, condition) {
   openMenu(env, 'pending')
   check('the first counter is open', menuItems(env).length === 2)
   env.moveTo(175, 30)
-  check('leaving the pill for the gap closes the list', menuOf(env) === null)
+  check('a pointer grazing the edge keeps the list up', menuOf(env) !== null)
   env.moveTo(215, 30)
-  check('the next counter opens as the pointer reaches it', menuOf(env) !== null)
+  check('the next counter takes over as the pointer reaches it', menuOf(env) !== null)
   check('the new list belongs to the working counter', menuItems(env).length === 1)
+  env.moveTo(400, 500)
+  check('leaving for good closes it', menuOf(env) === null)
 
   // Moving away sideways and straight back must work every time: the list
   // closes on the way out and reopens on the way in, with nothing latching.
@@ -995,8 +997,22 @@ function check(name, condition) {
   env.moveTo(135, 30)
   check('a second round trip behaves the same', menuOf(env) !== null)
 
+  // The counter's own box is 20px tall inside a 28px row: the few pixels just
+  // above and below it belong to the counter too, otherwise the row's edge
+  // flickers the list on and off while the pointer travels along it.
+  openMenu(env, 'pending')
+  env.moveTo(110, 44)
+  check('just below the pill still counts as on it', menuOf(env) !== null)
+  env.moveTo(110, 41)
+  check('drifting a pixel does not drop the list', menuOf(env) !== null)
+  env.moveTo(110, 43)
+  check('drifting back does not drop the list either', menuOf(env) !== null)
+  env.moveTo(110, 70)
+  check('a real departure closes it', menuOf(env) === null)
+
   // Dropping into the list and climbing back out keeps it open, and the pane
   // is wide enough that sliding down from the pill never falls through a gap.
+  openMenu(env, 'pending')
   env.moveTo(200, 120)
   check('sliding down into the list keeps it open', menuOf(env) !== null)
   env.moveTo(135, 30)
