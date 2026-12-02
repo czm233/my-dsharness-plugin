@@ -79,7 +79,7 @@ window.__ModuleLoader__.load({
       .tqCounts {
         display: flex;
         align-items: center;
-        gap: 6px;
+        gap: 0;
         height: 28px;
         padding: 0 2px;
         box-sizing: border-box;
@@ -102,6 +102,16 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-state-warn-primary, #f59e0b);
         background: color-mix(in srgb, currentColor 16%, transparent);
         cursor: pointer;
+      }
+      /* The counters sit flush: square the corners that touch so the row reads
+         as one block instead of three lozenges. */
+      .tqCountWrap + .tqCountWrap .tqCount {
+        border-top-left-radius: 0;
+        border-bottom-left-radius: 0;
+      }
+      .tqCountWrap:not(:last-child) .tqCount {
+        border-top-right-radius: 0;
+        border-bottom-right-radius: 0;
       }
       @media (hover: hover) {
         .tqCount:hover {
