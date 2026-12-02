@@ -165,7 +165,7 @@ function humanMessageById(events, messageId) {
     .find((event) => isHumanMessage(event) && String(event.data?.id ?? '') === messageId)
 }
 
-/** 从目标之后还有几条人发消息（用于客户端发旧消息前的破坏性确认）。 */
+/** 从目标之后还有几条人发消息（影响范围的客观描述，发送不再做二次确认）。 */
 function laterHumansOf(events, target) {
   const list = Array.isArray(events) ? events : []
   const at = list.indexOf(target)
@@ -198,7 +198,7 @@ async function resolveMessage(ctx, request) {
   const events = Array.isArray(snapshot?.events) ? snapshot.events : []
   const target = humanMessageById(events, messageId)
   if (!target) return { found: false }
-  // 从目标到表面末尾会被整段 replace：告诉客户端这条之后还有几条人发消息，用来做破坏性确认。
+  // 从目标到表面末尾会被整段 replace：把「这条之后还有几条人发消息」一并回给客户端，供诊断/展示影响范围。
   // readSession 在旧宿主上拿不到当前表面，返回 null 让客户端按「未知，必须确认」处理。
   const laterHumans = onSurface ? laterHumansOf(events, target) : null
   return { found: true, initial: messageText(target), seq: target.seq, laterHumans }

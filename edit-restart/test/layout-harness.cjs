@@ -444,7 +444,7 @@ console.log('[4] 连续点击 / 晚到超时 不得覆盖已打开的编辑器')
   check('普通回车：不归档、不切会话', calls.archived.length === 0 && calls.opened.length === 0,
     JSON.stringify({ archived: calls.archived, opened: calls.opened }))
 
-  console.log('[7] 旧消息：每条都能改，发送前必须确认（后面全遮）')
+  console.log('[7] 旧消息：每条都能改，发送直接落地（不再二次确认）')
   rpcCalls.resend.length = 0
   const firstBtn = buttonOf(other.first)
   check('第一条消息也有「修改」按钮', firstBtn !== null)
@@ -454,31 +454,16 @@ console.log('[4] 连续点击 / 晚到超时 不得覆盖已打开的编辑器')
   const oldBox = oldLayer && oldLayer.querySelector('textarea')
   check('编辑框回填的是第一条的正文', oldBox !== undefined && oldBox.value === '你好',
     JSON.stringify(oldBox && oldBox.value))
-  check('旧消息编辑器显示破坏性警告', oldLayer !== undefined
-    && oldLayer.querySelector('.dsh-edit-restart-warn') !== null)
+  check('旧消息编辑器不再有确认/警告行', oldLayer !== undefined
+    && oldLayer.querySelector('.dsh-edit-restart-warn') === null)
   const firstSend = oldLayer && oldLayer.querySelector('button.dsh-edit-restart-send')
   check('旧消息有发送按钮', firstSend !== undefined)
+  check('发送按钮就是普通发送态（没有「确认重发」）',
+    firstSend !== null && firstSend.getAttribute('data-edit-restart-mode') === 'send',
+    String(firstSend && firstSend.getAttribute('data-edit-restart-mode')))
   if (firstSend !== undefined) await firstSend.onClick()
-  check('第一次点发送只进入确认态，不发 RPC', rpcCalls.resend.length === 0,
+  check('旧消息一次点击直接发出（不再二次确认）', rpcCalls.resend.length === 1,
     JSON.stringify(rpcCalls.resend))
-  const confirmLayer = roots[0].container.children[0]
-  const confirmSend = confirmLayer && confirmLayer.querySelector('button.dsh-edit-restart-send')
-  const backBtn = confirmLayer && confirmLayer.querySelector('button.dsh-edit-restart-cancel')
-  check('确认态出现「确认重发」与「返回」',
-    confirmSend !== null && confirmSend.getAttribute('data-edit-restart-mode') === 'confirm'
-    && backBtn !== null && backBtn.getAttribute('data-edit-restart-mode') === 'back',
-    `${confirmSend && confirmSend.getAttribute('data-edit-restart-mode')} / ${backBtn && backBtn.getAttribute('data-edit-restart-mode')}`)
-  if (backBtn !== undefined) await backBtn.onClick()
-  const backLayer = roots[0].container.children[0]
-  const backSend = backLayer && backLayer.querySelector('button.dsh-edit-restart-send')
-  check('返回后回到普通发送态且仍未发 RPC',
-    backSend !== null && backSend.getAttribute('data-edit-restart-mode') === 'send' && rpcCalls.resend.length === 0,
-    JSON.stringify({ mode: backSend && backSend.getAttribute('data-edit-restart-mode'), calls: rpcCalls.resend.length }))
-  if (backSend !== undefined) await backSend.onClick()
-  const finalLayer = roots[0].container.children[0]
-  const finalSend = finalLayer && finalLayer.querySelector('button.dsh-edit-restart-send')
-  if (finalSend !== undefined) await finalSend.onClick()
-  check('确认后才发出旧消息的 resend', rpcCalls.resend.length === 1, JSON.stringify(rpcCalls.resend))
   check('旧消息 resend 带的是它自己的 id',
     rpcCalls.resend[0]?.messageId === 'flow-1' && rpcCalls.resend[0]?.sessionId === 'sess-2',
     JSON.stringify(rpcCalls.resend[0]))

@@ -9,7 +9,7 @@
  * 交互：
  *   1. 每条用户消息的复制行旁边都有「修改」按钮；
  *   2. 点它就地展开编辑框（气泡列竖排：气泡 → 修改 → 复制 → 编辑框 → 标记）；
- *      改旧消息时，发送前会提示「这条之后还有 N 条消息会一起隐藏」，并要求再确认一次；
+ *      回车（或点发送）直接落地，改旧消息也一样——不再有二次确认；
  *   3. 点发送：走 Host RPC（action 'resend'）在【同一会话内】追加遮蔽标记，盖住被改消息
  *      及其后的全部内容（与官方 /compact 同一条 surface replace 管线），再追加修改后的
  *      新消息——不 fork、不归档、不切会话，侧栏永远只有一条；被遮内容留在日志里可审计；
@@ -59,11 +59,7 @@ window.__ModuleLoader__.load({
       'timeout': '读取会话超时，请稍后重试',
       'close': '知道了',
       'sendFailed': '重发失败：{message}',
-      'warning': '这条之后还有 {count} 条消息，发送后会一起隐藏，且不可撤销。',
-      'warningUnknown': '发送会隐藏这条之后的全部内容，且不可撤销。',
       'shadowed': '已移出上下文（修改重发）',
-      'confirm': '确认重发',
-      'back': '返回',
     }
     const en = {
       'action': 'Edit',
@@ -78,11 +74,7 @@ window.__ModuleLoader__.load({
       'timeout': 'Reading the session timed out. Try again.',
       'close': 'OK',
       'sendFailed': 'Resend failed: {message}',
-      'warning': '{count} message(s) after this one will be hidden too. This cannot be undone.',
-      'warningUnknown': 'Sending hides everything after this message. This cannot be undone.',
       'shadowed': 'No longer in context (edit & resend)',
-      'confirm': 'Resend anyway',
-      'back': 'Back',
     }
 
     /** 正在重发的源会话 id。 */
@@ -234,8 +226,6 @@ window.__ModuleLoader__.load({
   border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-tertiary);font:inherit;line-height:0;}`,
       `.${P}-action:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);}`,
       `.${P}-action svg{width:calc(15px + var(--dsh-content-font-delta,0px));height:calc(15px + var(--dsh-content-font-delta,0px));display:block;}`,
-      // 旧消息发送前的一次确认：这条之后的内容会一起被遮掉
-      `.${P}-warn{font-size:12px;line-height:18px;color:var(--dsw-alias-state-warning-primary,#e0a33e);}`,
       // 官方对「后面还跟着用户消息」的行把操作行藏到悬停才亮（opacity:0）：
       // 「修改」就在操作行里，于是只有最新一条看得见、点得到。我们装饰过的行直接常亮，
       // 时间 / 复制 / 修改对每条消息都一致可用。
@@ -274,23 +264,15 @@ window.__ModuleLoader__.load({
 
     /** 编辑框：回车发送（direct），或点「保存草稿」交给 Host（save）。 */
     function MessageLayer(props) {
-      const { t, initial, laterHumans, onClose, onSubmit } = props
+      const { t, initial, onClose, onSubmit } = props
       const [text, setText] = React.useState(initial)
       const [error, setError] = React.useState('')
       const [busy, setBusy] = React.useState(false)
-      // 旧消息 = 发送会遮掉这条之后的内容：先给警告，再要一次明确确认（不可撤销）。
-      const [confirming, setConfirming] = React.useState(false)
       const boxRef = React.useRef(null)
       // 原生监听登记 + 最新按键处理器（处理器每次渲染都换，闭包里要拿到最新的 text/busy）
       const listenersRef = React.useRef(null)
       const keyHandlerRef = React.useRef(null)
       const closedRef = React.useRef(false)
-      const gated = laterHumans === null || laterHumans > 0
-      const warning = laterHumans === null
-        ? t('warningUnknown')
-        : laterHumans > 0
-          ? t('warning').replace('{count}', String(laterHumans))
-          : ''
 
       // 输入区随内容长高（不多出滚动条），并自动聚焦到末尾
       const autosize = () => {
@@ -319,10 +301,6 @@ window.__ModuleLoader__.load({
         const next = text.trim()
         if (next === '') {
           setError(t('needText'))
-          return
-        }
-        if (gated && !confirming) {
-          setConfirming(true)
           return
         }
         setBusy(true)
@@ -406,24 +384,23 @@ window.__ModuleLoader__.load({
           'aria-label': t('title'),
           onChange: (event) => setText(event.target.value),
         }),
-        warning !== '' ? h('div', { className: `${P}-warn` }, warning) : null,
         h('div', { className: `${P}-bar` },
           error !== '' ? h('span', { className: `${P}-note` }, error)
             : busy ? h('span', { className: `${P}-hint` }, t('sending')) : null,
           h('button', {
             type: 'button',
             className: `${P}-cancel`,
-            'data-edit-restart-mode': confirming ? 'back' : 'cancel',
+            'data-edit-restart-mode': 'cancel',
             disabled: busy,
-            onClick: confirming ? () => setConfirming(false) : cancel,
-          }, confirming ? t('back') : t('cancel')),
+            onClick: cancel,
+          }, t('cancel')),
           h('button', {
             type: 'button',
             className: `${P}-send`,
-            'data-edit-restart-mode': confirming ? 'confirm' : 'send',
+            'data-edit-restart-mode': 'send',
             disabled: busy,
             onClick: submit,
-          }, busy ? t('sending') : confirming ? t('confirm') : t('send'))))
+          }, busy ? t('sending') : t('send'))))
     }
 
     // ---- 诊断：桌面端没有控制台，客户端把面包屑 POST 到 Host 落盘（~/.dsh/storages/edit-restart/client.log） ----
@@ -765,7 +742,6 @@ window.__ModuleLoader__.load({
         layerRoot.render(h(MessageLayer, {
           t,
           initial: target.initial,
-          laterHumans: target.laterHumans ?? null,
           onClose: () => closeEditor(),
           onSubmit: (text) => resend(id, messageId, text),
         }))
@@ -913,7 +889,7 @@ window.__ModuleLoader__.load({
 
       const observer = new MutationObserver(schedule)
       observer.observe(document.body, { childList: true, subtree: true })
-      diag('boot 0.22.5', `host=${describe(document.querySelector('[data-conversation-content]'))}`, `fetch=${typeof fetch}`)
+      diag('boot 0.22.6', `host=${describe(document.querySelector('[data-conversation-content]'))}`, `fetch=${typeof fetch}`)
       scan()
 
       return () => {
