@@ -85,15 +85,20 @@ function load(sandbox) {
         useRef: (value) => ({ current: value }),
       }
     }
+    if (name === 'react-dom') {
+      // No real DOM in the harness: a portal simply renders where it stands.
+      return { createPortal: (node) => node }
+    }
     if (name === '@deepseek-ai/dsh-client-ui-primitives') {
       return { IconQueueOutlineRegular: function IconQueueOutlineRegular() { return null } }
     }
     throw new Error(`unexpected require ${name}`)
   }
   sandbox.document = {
+    body: {},
     createElement: () => ({ dataset: {}, style: {}, remove() {} }),
     head: { appendChild(element) { (sandbox.__styles__ ??= []).push(element) } },
-    querySelector: () => null,
+    querySelector: (selector) => (selector === '[data-turn-queue-menu]' ? sandbox.__panel__ ?? null : null),
     querySelectorAll: () => [],
   }
   vm.createContext(sandbox)
@@ -171,6 +176,7 @@ function boot() {
   mod.apply(ctx)
   return {
     storage, list, status, opened, registered, icons, ctx, clock, menus, archived, hooks,
+    setPanel: (node) => { sandbox.__panel__ = node },
     styles: sandbox.__styles__ ?? [],
     setGoal: (phase) => { goalPhase = phase },
     setCurrent: setCurrentKey,
@@ -897,7 +903,11 @@ function check(name, condition) {
   // The list hangs flush off the counter and is its child, so leaving the
   // counter closes it at once instead of after a delay.
   const workingWrap = counterNodes(env).find((node) => counterButton(node).props['data-count'] === 'working')
-  workingWrap.props.onMouseLeave()
+  const row = { closest: () => row }
+  env.setPanel({ contains: (node) => node === row })
+  workingWrap.props.onMouseLeave({ relatedTarget: row })
+  check('heading from the pill into the list keeps it open', menuOf(env) !== null)
+  workingWrap.props.onMouseLeave({ relatedTarget: null })
   check('leaving the counter closes the list at once', menuOf(env) === null)
 
   const empty = boot()
@@ -905,7 +915,7 @@ function check(name, condition) {
   const blank = menuItems(empty)
   check('an empty counter shows one inert row',
     blank.length === 1 && blank[0].props['data-empty'] === 'true')
-  check('the dropdown hangs flush under the counter', menuOf(empty).props.style.top === '40px')
+  check('the dropdown hangs flush under the counter', menuOf(empty).props.style.top === '39px')
 }
 
 if (failures > 0) {

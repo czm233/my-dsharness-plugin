@@ -21,6 +21,7 @@ window.__ModuleLoader__.load({
   id: '@local/turn-queue',
   factory(require) {
     const React = require('react')
+    const ReactDOM = require('react-dom')
     const { IconQueueOutlineRegular: IconQueue } = require('@deepseek-ai/dsh-client-ui-primitives')
     const h = React.createElement
 
@@ -656,13 +657,24 @@ window.__ModuleLoader__.load({
         // the pointer travel from the counter down into the panel.
         const [menu, setMenu] = React.useState(null)
         const [anchor, setAnchor] = React.useState({ left: 0, top: 0 })
+        // The header sits inside a containment box, so a panel rendered there
+        // is painted below the tab strip and the transcript: the pointer would
+        // hit those instead. The list goes into a portal on <body> instead.
+        const panelNode = () => (typeof document === 'undefined' ? null : document.querySelector('[data-turn-queue-menu]'))
+        const insidePanel = (node) => {
+          const panel = panelNode()
+          if (panel === null || node === null || node === undefined) return false
+          if (typeof panel.contains !== 'function') return false
+          return panel.contains(node)
+        }
+        const insideCounter = (node) => node !== null && node !== undefined
+          && typeof node.closest === 'function' && node.closest('[data-turn-queue-counts]') !== null
         const openFor = (kind, element) => {
           if (element !== null && element !== undefined && typeof element.getBoundingClientRect === 'function') {
             const rect = element.getBoundingClientRect()
-            // Flush with the counter's bottom edge: the pointer travels from
-            // the pill straight into the panel without crossing empty space,
-            // so the list can vanish the very moment the pointer leaves.
-            setAnchor({ left: Math.round(rect.left), top: Math.round(rect.bottom) })
+            // A hair of overlap keeps the pointer from ever crossing bare
+            // space on its way from the pill into the list.
+            setAnchor({ left: Math.round(rect.left), top: Math.round(rect.bottom) - 1 })
           }
           setMenu(kind)
         }
@@ -722,15 +734,22 @@ window.__ModuleLoader__.load({
           }, item.title))
         }
 
-        // The panel is a child of the counter, so leaving for the list never
-        // counts as leaving; both vanish together as soon as the pointer goes.
+        // Leaving the pill for the list is not leaving: the list closes the
+        // instant the pointer goes anywhere else.
         const counter = (kind, label, value) => h('span', {
           key: kind,
           className: 'tqCountWrap',
-          onMouseLeave: () => { setMenu(null) },
+          onMouseLeave: (event) => {
+            if (insidePanel(event?.relatedTarget)) return
+            setMenu(null)
+          },
           onBlur: (event) => {
             const next = event?.relatedTarget
-            if (next === null || next === undefined || event.currentTarget.contains?.(next) === false) setMenu(null)
+            // Focusing a row in the list is not leaving the counter; closing
+            // here would unmount the row before its click could land.
+            if (insidePanel(next)) return
+            if (next !== null && next !== undefined && event.currentTarget.contains?.(next) !== false) return
+            setMenu(null)
           },
         },
         h('button', {
@@ -743,13 +762,7 @@ window.__ModuleLoader__.load({
           'aria-expanded': menu === kind ? 'true' : 'false',
           onMouseEnter: (event) => { openFor(kind, event?.currentTarget) },
           onFocus: (event) => { openFor(kind, event?.currentTarget) },
-        }, label, h('span', { className: 'tqNum' }, String(value))),
-        menu === kind ? h('div', {
-          className: 'tqMenu',
-          'data-turn-queue-menu': '',
-          role: 'menu',
-          style: { left: `${anchor.left}px`, top: `${anchor.top}px` },
-        }, listOf(kind)) : null)
+        }, label, h('span', { className: 'tqNum' }, String(value))))
 
         const counts = h('span', {
           className: 'tqCounts',
@@ -758,8 +771,19 @@ window.__ModuleLoader__.load({
         counter('pending', t('count.pending'), pendingItems.length),
         counter('working', t('count.working'), workingItems.length))
 
+        const menuNode = menu === null ? null : ReactDOM.createPortal(h('div', {
+          className: 'tqMenu',
+          'data-turn-queue-menu': '',
+          role: 'menu',
+          style: { left: `${anchor.left}px`, top: `${anchor.top}px` },
+          onMouseLeave: (event) => {
+            if (insideCounter(event?.relatedTarget)) return
+            setMenu(null)
+          },
+        }, listOf(menu)), document.body)
+
         // Nothing queued means no strip: the counters stay on their own.
-        if (entries.length === 0) return [null, counts]
+        if (entries.length === 0) return [null, counts, menuNode]
         const cells = []
         const count = Math.min(VISIBLE, entries.length)
         for (let index = 0; index < count; index += 1) {
@@ -785,7 +809,7 @@ window.__ModuleLoader__.load({
             },
           }, label))
         }
-        return [h('div', { className: 'tqFrame', 'data-turn-queue': '' }, cells), counts]
+        return [h('div', { className: 'tqFrame', 'data-turn-queue': '' }, cells), counts, menuNode]
       }
     }
 
