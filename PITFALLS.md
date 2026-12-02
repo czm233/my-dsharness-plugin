@@ -611,3 +611,11 @@ strings "/Applications/DeepSeek Harness.app/Contents/Resources/app.asar" | grep 
 - 客户端热重载走 `/plugins/events` 的 SSE（`dsh-client-hmr`），`client.js` 改动会自己 `entries.reload(id, rev)`；但 `index.js` / `package.json` 变了仍必须 `plugin_manager` remove+install 才重新组合 Host 半。
 
 **规则**：插件做「后台自动跑一轮」时，按上面 1–5 的顺序写，别去碰 subagent 创建；给单次执行设超时，超时算失败而不是无限等。
+
+## 37. 把「输入法组合中」缓存成布尔值：漏一次 compositionend，之后每个回车都被吞成换行（2026-12-02，edit-restart 0.22.4→0.22.5）
+
+- **现象**：点「修改」打开编辑框、改完按回车，不发送，只落一个换行；必须用鼠标点「发送」。日志里能对上：编辑框 11:39:10 打开，`resend` 到 11:39:21 才发生（用户改点按钮了），中间没有任何按键记录。中文输入法、系统拼音、语音输入法混用时都会出现，且一旦出现就**每次都复现**。
+- **根因**：编辑框用 `composingRef` + `onCompositionStart/onCompositionEnd` 自己记「是否在组合中」。这个布尔值只有 `compositionend` 会复位；一旦某次组合被 React 重渲染、粘贴、失焦或输入法自身异常打断而没有派发 `compositionend`，它就永久停在 `true`，`imeEnter()` 之后对**每一个**回车都返回「这是上屏」，于是既不发送、也不拦默认行为——浏览器就把回车当成换行插进 textarea。
+- **解法**：① 不缓存组合状态，只认**当前这一下事件**自带的 `isComposing` / `keyCode === 229`（官方内联编辑器也是这么判的）；② `compositionend` 只记时间戳，用于识别「先上屏、再补派发同一下回车」的输入法——这一下只 `preventDefault()` 吞掉，**不再放行换行**，也不发送；③ 按键改用原生捕获监听挂在卡片上（`ref` 回调里 `addEventListener('keydown', fn, true)`），不依赖 React 合成事件：编辑框嵌在官方消息行里，合成事件要先冒泡到插件自己的 React 根，链路上任何一层被上层截断就静默失效；④ 每次回车落一条诊断（`shift`、`sinceCompositionEnd`），下次再出问题能直接从 `~/.dsh/storages/edit-restart/client.log` 分辨是「事件没到」还是「被判定成上屏」。
+- **门禁**：`node edit-restart/test/layout-harness.cjs` 里补了四条：组合中不发送且不拦、上屏后 120ms 内不发送但拦掉默认行为、Shift+回车不拦、普通回车发送并拦掉默认行为。假 DOM 的 `fire()` 改成沿父链冒泡，否则挂在卡片上的捕获监听测不到。
+- **教训**：任何「输入法/焦点/按下状态」都不要用自己维护的布尔值做判据，浏览器在每次事件里都带了权威字段；自己维护的那份只会在异常路径上永久卡死，而表现是「功能静默变成另一个功能」（发送 → 换行），比报错难查得多。
