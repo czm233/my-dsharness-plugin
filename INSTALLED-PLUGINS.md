@@ -23,7 +23,7 @@
 | session-highlight | UI·会话高亮 | 0.1.1 | ✓ 0.1.1 |
 | session-inspector | 会话巡检 | 0.1.0 | ✓ 0.1.0 |
 | turn-cost | 本轮费用 | 1.18.0 | ✓ 1.18.0 |
-| turn-queue | 完成队列 | 0.9.5 | ✓ 0.9.5 |
+| turn-queue | 完成队列 | 0.9.6 | ✓ 0.9.6 |
 
 ## 第三方插件（npm 包）
 
