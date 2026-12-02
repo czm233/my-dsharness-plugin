@@ -7,10 +7,21 @@
  * signals are counts and string comparisons over events that already exist.
  */
 
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { applyEvent, createSession, evaluate, levelOf, prune, RULES } from './logic.js'
 
 const TICK_MS = 5_000
 const MAX_SESSIONS = 200
+
+/** Diagnostics go outside the workspace: the desktop client has no console. */
+function stateRoot() {
+  const base = process.platform === 'darwin'
+    ? join(homedir(), 'Library', 'Application Support')
+    : join(homedir(), '.dsh-session-inspector')
+  return join(base, 'dsh-session-inspector')
+}
 
 function isChildSession(header) {
   return !!header && (header.origin === 'subagent' || header.parentSession !== undefined && header.parentSession !== null)
@@ -97,6 +108,41 @@ export function apply(ctx) {
   })
 
   // Time-based rules (minutes, lingering finished sessions) need their own tick.
+  const buildSnapshot = (now) => {
+    const sessions = []
+    let alerts = 0
+    let watches = 0
+    let running = 0
+    for (const record of records.values()) {
+      try {
+        const entry = snapshotEntry(record, now)
+        if (entry.running) {
+          running += 1
+          if (entry.startedAt === 0) entry.startedAt = now
+        }
+        if (entry.level === 'alert') alerts += 1
+        else if (entry.level === 'watch') watches += 1
+        if (entry.level !== null || entry.running) sessions.push(entry)
+      } catch { /* skip a malformed record rather than fail the whole view */ }
+    }
+    sessions.sort((a, b) => {
+      const rank = (value) => (value === 'alert' ? 0 : value === 'watch' ? 1 : 2)
+      const byLevel = rank(a.level) - rank(b.level)
+      return byLevel !== 0 ? byLevel : b.minutes - a.minutes
+    })
+    return {
+      now,
+      sweptAt: lastSweep,
+      counts: { alert: alerts, watch: watches, running },
+      thresholds: {
+        stepWarn: RULES.stepWarn,
+        minutesWarn: RULES.minutesWarn,
+        repeatWarn: RULES.repeatWarn,
+      },
+      sessions,
+    }
+  }
+
   const timer = setInterval(() => {
     const now = Date.now()
     lastSweep = now
@@ -111,6 +157,10 @@ export function apply(ctx) {
         }
       } catch { /* one broken record must not stop the sweep */ }
     }
+    try {
+      mkdirSync(stateRoot(), { recursive: true })
+      writeFileSync(join(stateRoot(), 'state.json'), JSON.stringify(buildSnapshot(now)), 'utf8')
+    } catch { /* diagnostics only; never disturb the sweep */ }
   }, TICK_MS)
   if (typeof timer.unref === 'function') timer.unref()
 
@@ -123,41 +173,7 @@ export function apply(ctx) {
         path: '/api/session-inspector/state',
         methods: ['GET'],
         requestBody: 'buffered',
-        fetch: () => {
-          const now = Date.now()
-          const sessions = []
-          let alerts = 0
-          let watches = 0
-          let running = 0
-          for (const record of records.values()) {
-            try {
-              const entry = snapshotEntry(record, now)
-              if (entry.running) {
-                running += 1
-                if (entry.startedAt === 0) entry.startedAt = now
-              }
-              if (entry.level === 'alert') alerts += 1
-              else if (entry.level === 'watch') watches += 1
-              if (entry.level !== null || entry.running) sessions.push(entry)
-            } catch { /* skip a malformed record rather than fail the whole view */ }
-          }
-          sessions.sort((a, b) => {
-            const rank = (value) => (value === 'alert' ? 0 : value === 'watch' ? 1 : 2)
-            const byLevel = rank(a.level) - rank(b.level)
-            return byLevel !== 0 ? byLevel : b.minutes - a.minutes
-          })
-          return Response.json({
-            now,
-            sweptAt: lastSweep,
-            counts: { alert: alerts, watch: watches, running },
-            thresholds: {
-              stepWarn: RULES.stepWarn,
-              minutesWarn: RULES.minutesWarn,
-              repeatWarn: RULES.repeatWarn,
-            },
-            sessions,
-          })
-        },
+        fetch: () => Response.json(buildSnapshot(Date.now())),
       })
       return () => { if (typeof dispose === 'function') dispose() }
     }, 'session-inspector: state route')
