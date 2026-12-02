@@ -62,7 +62,26 @@ window.__ModuleLoader__.load({
           document.head.appendChild(style)
           return () => { style.remove() }
         }, 'ui-subagent-settled: stylesheet')
+        report()
+        setTimeout(report, 8000)
       },
+    }
+
+    // 临时诊断：把页面实况 POST 给 host 半落盘，选择器确认后随 index.js 一起移除
+    function report() {
+      const counts = {
+        workflowRunRoots: document.querySelectorAll('[data-workflow-run]').length,
+        teamPanels: document.querySelectorAll('[data-team-panel]').length,
+        settledRows: document.querySelectorAll(WR_SEL).length,
+        teamMatches: document.querySelectorAll(TEAM_SEL).length,
+      }
+      try {
+        fetch('/api/ui-subagent-settled/log', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ event: 'client-loaded', href: location.href, lang: document.documentElement.lang || '', counts }),
+        }).catch(() => {})
+      } catch {}
     }
   },
 })

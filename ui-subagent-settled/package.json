@@ -1,6 +1,6 @@
 {
   "name": "@local/ui-subagent-settled",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Appearance-only tweak (no behaviour change): subagent rows whose run has settled (completed / failed / cancelled / interrupted) are dimmed and get a small Settled badge, so the agent-run panels no longer read as if everything were still running.",

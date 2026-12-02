@@ -52,6 +52,7 @@ function makeDocument(lang) {
         remove() { this.removed = true },
       }
     },
+    querySelectorAll() { return [] },
   }
 }
 
@@ -67,6 +68,8 @@ function runClient(lang) {
     document: doc,
     window: { __ModuleLoader__: moduleLoader },
     __ModuleLoader__: moduleLoader,
+    fetch() { return Promise.resolve() },
+    setTimeout,
   }
   vm.createContext(sandbox)
   vm.runInContext(SOURCE, sandbox, { filename: 'client.js' })
