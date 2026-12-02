@@ -746,6 +746,15 @@ window.__ModuleLoader__.load({
         } catch (error) {
           console.error(LOG, 'session list subscribe failed', error)
         }
+        // Archiving happens in the sidebar and pushes no session event, so the
+        // archive set has to be watched on its own or the row would sit in the
+        // queue until something unrelated redrew it.
+        try {
+          const workspaceList = ctx.workspaces?.list
+          if (typeof workspaceList?.subscribe === 'function') disposers.push(workspaceList.subscribe(sync))
+        } catch (error) {
+          console.error(LOG, 'workspace subscribe failed', error)
+        }
         // Following the visible session keeps the "row settles when the user
         // looks away" rule exact: the hand-off is recorded the moment the view
         // switches, not whenever the next poll happens to land.
@@ -1061,7 +1070,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'sessions', 'uiSession', 'contextMenus', 'locale'],
+      inject: ['slots', 'sessions', 'uiSession', 'contextMenus', 'locale', 'workspaces'],
       apply(ctx) {
         const t = typeof ctx.locale?.bind === 'function'
           ? ctx.locale.bind(NS)

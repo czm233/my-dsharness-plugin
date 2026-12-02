@@ -188,13 +188,19 @@ function boot(existing) {
   let goalPhase = 'complete'
   let currentKey
   const archived = []
+  const workspaceListeners = new Set()
   const menus = []
   const ctx = {
     sessions: {
       list,
       binding: () => ({ session: { projections: { faceOf: () => ({ getSnapshot: () => ({ goal: { phase: goalPhase } }) }) } } }),
     },
-    workspaces: { list: { getSnapshot: () => ({ archivedSessionIds: archived }) } },
+    workspaces: {
+      list: {
+        getSnapshot: () => ({ archivedSessionIds: archived }),
+        subscribe: (listener) => { workspaceListeners.add(listener); return () => workspaceListeners.delete(listener) },
+      },
+    },
     contextMenus: { register: (input) => { menus.push(input); return () => {} } },
     locale: {
       register() {},
@@ -230,6 +236,17 @@ function boot(existing) {
   mod.apply(ctx)
   return {
     storage, list, status, opened, registered, icons, ctx, clock, menus, archived, hooks,
+    // The sidebar archived one Session: the archive set changes and only the
+    // workspace store announces it (no session event is emitted).
+    archive: (id) => {
+      if (!archived.includes(id)) archived.push(id)
+      for (const listener of [...workspaceListeners]) listener()
+    },
+    unarchive: (id) => {
+      const index = archived.indexOf(id)
+      if (index !== -1) archived.splice(index, 1)
+      for (const listener of [...workspaceListeners]) listener()
+    },
     setPanel: (box) => { PANEL_BOX = box },
     moveTo: (x, y) => {
       for (const item of [...sandbox.__listeners__]) {
@@ -1110,6 +1127,44 @@ function check(name, condition) {
   again.poke()
   check('the trail outlives a restart',
     again.storage.getItem('turn-queue.log.v1').includes('"boot"'))
+}
+
+// 34. Archiving a session in the sidebar takes its row out, and it stays out
+{
+  const env = boot()
+  env.list.set([
+    { id: 'A', displayTitle: 'Session A', subagent: null },
+    { id: 'B', displayTitle: 'Session B', subagent: null },
+  ])
+  env.setCurrent('Z')
+  finishTurn(env, 'A', new Map())
+  finishTurn(env, 'B', new Map())
+  check('two rows are queued', env.storage.read().join(',') === 'A,B')
+
+  env.archive('A')
+  check('archiving drops that row at once', env.storage.read().join(',') === 'B')
+
+  // A late completion event for the archived session must not bring it back.
+  env.setCurrent('Z')
+  finishTurn(env, 'A', new Map())
+  check('an archived session never returns to the queue', env.storage.read().join(',') === 'B')
+
+  env.archive('B')
+  check('archiving the last row empties the queue', env.storage.read().join(',') === '')
+}
+
+// 35. Unarchiving brings the session back as pending work
+{
+  const env = boot()
+  env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
+  env.setCurrent('Z')
+  finishTurn(env, 'A', new Map())
+  env.archive('A')
+  check('the row is gone while archived', env.storage.read().join(',') === '')
+  env.unarchive('A')
+  // Coming back from the archive means the session is on screen again, and it
+  // is still an unfinished piece of work, so it returns as a pending row.
+  check('unarchiving brings the session back as pending work', env.storage.read().join(',') === 'A')
 }
 
 if (failures > 0) {
