@@ -56,29 +56,44 @@ window.__ModuleLoader__.load({
         border-radius: 9px;
       }
       /* Standing counters to the right of the strip: how many rows still need
-         a look, and how many sessions are running a turn right now. */
+         a look, and how many sessions are running a turn right now. Each one
+         wears its own state colour, and fades to grey while the number is 0. */
       .tqCounts {
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: 6px;
         height: 28px;
         padding: 0 2px;
         box-sizing: border-box;
-        color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
         font-size: 12px;
         line-height: 28px;
         white-space: nowrap;
         user-select: none;
       }
-      .tqNum {
-        margin-left: 3px;
-        font-weight: 600;
-        color: var(--dsw-alias-label-primary, inherit);
-        font-variant-numeric: tabular-nums;
-      }
       .tqCount {
         display: inline-flex;
         align-items: baseline;
+        height: 20px;
+        padding: 0 7px;
+        box-sizing: border-box;
+        border-radius: 6px;
+        font-size: 12px;
+        line-height: 20px;
+        color: var(--dsw-alias-state-warn-primary, #f59e0b);
+        background: color-mix(in srgb, currentColor 16%, transparent);
+      }
+      .tqCount[data-count="working"] {
+        color: var(--dsw-alias-link, #4d6bfe);
+      }
+      .tqCount[data-zero="true"] {
+        color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
+        background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.14));
+      }
+      .tqNum {
+        margin-left: 4px;
+        font-weight: 600;
+        color: inherit;
+        font-variant-numeric: tabular-nums;
       }
       .tqCard {
         display: flex;
@@ -599,10 +614,18 @@ window.__ModuleLoader__.load({
           className: 'tqCounts',
           'data-turn-queue-counts': '',
         },
-        h('span', { className: 'tqCount', 'data-count': 'pending' },
-          t('count.pending'), h('span', { className: 'tqNum' }, String(entries.length))),
-        h('span', { className: 'tqCount', 'data-count': 'working' },
-          t('count.working'), h('span', { className: 'tqNum' }, String(working))))
+        h('span', {
+          className: 'tqCount',
+          'data-count': 'pending',
+          'data-zero': entries.length === 0 ? 'true' : undefined,
+        },
+        t('count.pending'), h('span', { className: 'tqNum' }, String(entries.length))),
+        h('span', {
+          className: 'tqCount',
+          'data-count': 'working',
+          'data-zero': working === 0 ? 'true' : undefined,
+        },
+        t('count.working'), h('span', { className: 'tqNum' }, String(working))))
 
         // Nothing queued means no strip: the counters stay on their own.
         if (entries.length === 0) return [null, counts]

@@ -194,11 +194,17 @@ function cellsOf(env) {
   return frame.children.flat().filter((cell) => cell !== null && cell !== undefined)
 }
 
+/** Rendered standing counters, as the two span nodes. */
+function countNodes(env) {
+  const counts = render(env).find((node) => node.props !== undefined && node.props['data-turn-queue-counts'] !== undefined)
+  return counts === undefined ? [] : counts.children
+}
+
 /** Rendered standing counters, as `[pending, working]` numbers. */
 function countsOf(env) {
-  const counts = render(env).find((node) => node.props !== undefined && node.props['data-turn-queue-counts'] !== undefined)
-  if (counts === undefined) return null
-  return counts.children.map((item) => Number(item.children[1].children[0]))
+  const nodes = countNodes(env)
+  if (nodes.length === 0) return null
+  return nodes.map((item) => Number(item.children[1].children[0]))
 }
 
 /** Render the slot once and click the nth button cell. */
@@ -792,6 +798,20 @@ function check(name, condition) {
   // The counters stand on their own once the strip is gone.
   const empty = boot()
   check('counters render with an empty queue', countsOf(empty)[0] === 0 && countsOf(empty)[1] === 0)
+  check('a zero counter is dimmed', countNodes(empty).every((node) => node.props['data-zero'] === 'true'))
+  check('a busy counter drops the dimming', (() => {
+    const busy = boot()
+    busy.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
+    busy.setCurrent('Z')
+    finishTurn(busy, 'A', new Map())
+    return countNodes(busy)[0].props['data-zero'] === undefined
+  })())
+
+  const css = empty.styles.map((element) => element.textContent).join('\n')
+  check('pending wears the warn hue',
+    css.includes('.tqCount {') && css.includes('var(--dsw-alias-state-warn-primary'))
+  check('working wears the link hue',
+    css.includes('.tqCount[data-count="working"]') && css.includes('var(--dsw-alias-link'))
 }
 
 if (failures > 0) {
