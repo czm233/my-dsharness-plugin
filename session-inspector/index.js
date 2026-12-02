@@ -166,6 +166,9 @@ export function apply(ctx) {
       mkdirSync(stateRoot(), { recursive: true })
       writeFileSync(join(stateRoot(), 'state.json'), JSON.stringify(buildSnapshot(now)), 'utf8')
     } catch { /* diagnostics only; never disturb the sweep */ }
+    try {
+      writeFileSync('/tmp/session-inspector-boot.json', JSON.stringify({ at: Date.now(), home: homedir(), platform: process.platform, cwd: process.cwd() }), 'utf8')
+    } catch { /* probe */ }
   }
   persist(Date.now())
 
