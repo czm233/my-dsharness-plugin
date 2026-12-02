@@ -125,11 +125,11 @@ window.__ModuleLoader__.load({
       .tqMenu {
         position: fixed;
         z-index: 80;
-        min-width: 170px;
-        max-width: 320px;
-        max-height: 320px;
+        min-width: 240px;
+        max-width: 420px;
+        max-height: 380px;
         overflow-y: auto;
-        padding: 4px;
+        padding: 6px;
         box-sizing: border-box;
         border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28));
         border-radius: 0 0 10px 10px;
@@ -139,16 +139,16 @@ window.__ModuleLoader__.load({
       .tqMenuItem {
         display: block;
         width: 100%;
-        height: 26px;
-        padding: 0 8px;
+        height: 34px;
+        padding: 0 10px;
         box-sizing: border-box;
         border: none;
-        border-radius: 6px;
+        border-radius: 7px;
         background: transparent;
         color: var(--dsw-alias-label-primary, inherit);
         font-family: inherit;
-        font-size: 12px;
-        line-height: 26px;
+        font-size: 13px;
+        line-height: 34px;
         text-align: left;
         white-space: nowrap;
         overflow: hidden;
@@ -914,7 +914,7 @@ window.__ModuleLoader__.load({
             if (menuRef.current !== null) {
               // Wider margin on the way out than on the way in: a pointer
               // grazing the border must not chatter the list open and shut.
-              if (covers(panelNode.current, x, y, 6, 6)) return
+              if (covers(panelNode.current, x, y, 10, 10)) return
               if (covers(pillNodes.current[menuRef.current], x, y, 6, 10)) return
               if (hovered === undefined) { closeMenu('pointer-out'); return }
               latched.current = null
