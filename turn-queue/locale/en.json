@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Turn Queue",
-    "description": "A session queue pinned in the conversation header: sessions waiting on you or just finished join automatically, and the sidebar right-click menu adds one by hand; a left click opens the row in place and it only settles when you leave that session, a session that starts working (you press send) leaves at once, archived sessions are cleared from the queue, and a right click takes a row out for good; two standing counters at its right drop open a list of those sessions on hover, and picking one jumps straight to it."
+    "description": "A session queue pinned in the conversation header: sessions waiting on you or just finished join automatically, and the sidebar right-click menu adds one by hand; a left click opens the row in place and it only settles when you leave that session, a session that starts working (you press send) leaves at once, archived sessions are cleared from the queue, and a right click takes a row out for good; two standing counters at its right drop open a list of those sessions on hover, and picking one jumps straight to it; the queue is stored locally and survives a restart, and a session whose turn was cut off by closing the app comes back as Recover; every change is also written to ~/Library/Application Support/dsh-turn-queue/ so it can be read afterwards."
   }
 }

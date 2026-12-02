@@ -31,12 +31,15 @@ function makeStorage() {
 }
 
 function makeList() {
-  const state = { phase: 'ready', ids: [], byId: {} }
+  // Same as the platform: the roster starts pending and turns ready once the
+  // first load lands, so nothing is "missing" before it is known.
+  const state = { phase: 'pending', ids: [], byId: {} }
   const subs = new Set()
   return {
     getSnapshot: () => state,
     subscribe(listener) { subs.add(listener); return () => subs.delete(listener) },
     set(rows) {
+      state.phase = 'ready'
       state.ids = rows.map((row) => row.id)
       state.byId = Object.fromEntries(rows.map((row) => [row.id, row]))
       for (const listener of [...subs]) listener()
@@ -107,9 +110,9 @@ function load(sandbox) {
   return captured
 }
 
-function boot() {
-  const clock = { now: 100000 }
-  const storage = makeStorage()
+function boot(existing) {
+  const clock = existing?.clock ?? { now: 100000 }
+  const storage = existing?.storage ?? makeStorage()
   const list = makeList()
   const status = makeStatus()
   const opened = []
@@ -916,6 +919,81 @@ function check(name, condition) {
   check('an empty counter shows one inert row',
     blank.length === 1 && blank[0].props['data-empty'] === 'true')
   check('the dropdown hangs flush under the counter', menuOf(empty).props.style.top === '39px')
+}
+
+// 31. A restart keeps the rows that were still waiting
+{
+  const first = boot()
+  first.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null },
+    { id: 'B', displayTitle: 'Session B', subagent: null }])
+  first.setCurrent('Z')
+  const map = new Map()
+  finishTurn(first, 'A', map)
+  finishTurn(first, 'B', map)
+  check('two rows queued before the restart', first.storage.read().join(',') === 'A,B')
+
+  const second = boot({ storage: first.storage, clock: { now: 400000 } })
+  second.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null },
+    { id: 'B', displayTitle: 'Session B', subagent: null }])
+  second.setCurrent('Z')
+  second.poke()
+  check('the rows come back after a restart', second.storage.read().join(',') === 'A,B')
+  check('the counters see them again', countsOf(second)[0] === 2)
+}
+
+// 32. A turn cut off by closing the app is offered back as 待恢复
+{
+  const first = boot()
+  first.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
+  first.setCurrent('Z')
+  first.status.set(new Map([['A', { running: true, completionUnread: false }]]))
+  first.poke()
+  check('the running session is remembered on disk',
+    first.storage.getItem('turn-queue.running.v1').includes('"A"'))
+
+  const second = boot({ storage: first.storage, clock: { now: 400000 } })
+  second.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
+  second.setCurrent('Z')
+  second.status.set(new Map([['A', { running: false, completionUnread: false }]]))
+  second.poke()
+
+  check('nothing is working after the restart', countsOf(second)[1] === 0)
+  check('the cut-off session surfaces as 待恢复', countsOf(second)[2] === 1)
+  check('it is not queued as pending work', countsOf(second)[0] === 0)
+  check('the running mark is spent', second.storage.getItem('turn-queue.running.v1') === '{}')
+
+  openMenu(second, 'recover')
+  const rows = menuItems(second)
+  check('the 待恢复 list names the session', rows.length === 1 && rows[0].children[0] === 'Session A')
+  rows[0].props.onClick()
+  check('opening it jumps to that session', second.opened.join(',') === 'A')
+  check('the 待恢复 counter disappears once opened', render(second).every(
+    (node) => node.props === undefined || node.props['data-count'] === undefined
+      || node.props['data-count'] !== 'recover'))
+
+  // The same storage booted again must not resurrect it.
+  const third = boot({ storage: second.storage, clock: { now: 500000 } })
+  third.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
+  third.setCurrent('Z')
+  third.status.set(new Map([['A', { running: false, completionUnread: false }]]))
+  third.poke()
+  check('an opened session is not offered again', countNodes(third).length === 2)
+}
+
+// 33. The trail records what the queue did and survives a restart
+{
+  const env = boot()
+  env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
+  env.setCurrent('Z')
+  finishTurn(env, 'A', new Map())
+  const raw = env.storage.getItem('turn-queue.log.v1')
+  check('the trail is on disk', typeof raw === 'string' && raw.includes('"enqueue"'))
+  const again = boot({ storage: env.storage, clock: { now: 400000 } })
+  again.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
+  again.setCurrent('Z')
+  again.poke()
+  check('the trail outlives a restart',
+    again.storage.getItem('turn-queue.log.v1').includes('"boot"'))
 }
 
 if (failures > 0) {

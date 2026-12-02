@@ -32,17 +32,29 @@ window.__ModuleLoader__.load({
         'menu.queue': '加入队列',
         'count.pending': '待处理',
         'count.working': '工作中',
+        'count.recover': '待恢复',
         'count.empty': '没有',
       },
       en: {
         'menu.queue': 'Add to queue',
         'count.pending': 'Pending',
         'count.working': 'Working',
+        'count.recover': 'Recover',
         'count.empty': 'None',
       },
     }
     const STORAGE_KEY = 'turn-queue.entries.v1'
     const READ_KEY = 'turn-queue.read.v1'
+    // Sessions whose turn was in flight when the page last ran. One that is no
+    // longer running on the next start was interrupted by the app closing.
+    const RUNNING_KEY = 'turn-queue.running.v1'
+    // Interrupted sessions still waiting for the user to pick them back up.
+    const INTERRUPTED_KEY = 'turn-queue.interrupted.v1'
+    // A small ring of what the queue did, mirrored to a Host file so it can be
+    // read after the fact (the desktop client has no console).
+    const LOG_KEY = 'turn-queue.log.v1'
+    const LOG_URL = '/api/turn-queue/log'
+    const MAX_LOG = 200
     const MAX_ENTRIES = 50
     const MAX_READ = 300
     const VISIBLE = 5
@@ -145,6 +157,9 @@ window.__ModuleLoader__.load({
       .tqCount[data-count="working"] {
         color: var(--dsw-alias-link, #4d6bfe);
       }
+      .tqCount[data-count="recover"] {
+        color: var(--dsw-alias-state-error-primary, #e5484d);
+      }
       .tqCount[data-zero="true"] {
         color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
         background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.14));
@@ -234,6 +249,50 @@ window.__ModuleLoader__.load({
 
     const entryKey = (id, token) => `${id}|${token}`
 
+    // ---- diagnostics -------------------------------------------------------
+    // Keep a bounded trail in localStorage (survives a restart) and forward it
+    // to the Host half, which appends it to a file nobody has to open a
+    // console to read.
+    let logRing = []
+    let logPending = []
+    let logTimer
+    try {
+      const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(LOG_KEY)
+      const parsed = raw === null ? null : JSON.parse(raw)
+      if (Array.isArray(parsed)) logRing = parsed.slice(-MAX_LOG)
+    } catch { /* a broken trail must never break the queue */ }
+
+    const flushLog = () => {
+      if (logTimer !== undefined) return
+      logTimer = setTimeout(() => {
+        logTimer = undefined
+        if (logPending.length === 0) return
+        const lines = logPending.splice(0, logPending.length)
+        try {
+          fetch(LOG_URL, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ lines }),
+          }).catch(() => {})
+        } catch { /* diagnostics stay silent */ }
+      }, 1200)
+    }
+
+    /** One trail entry; `ev` is the verb, `id` the session, `k` free detail. */
+    const trace = (ev, id, k) => {
+      try {
+        const line = { t: Date.now(), ev }
+        if (typeof id === 'string' && id !== '') line.id = id
+        if (k !== undefined && k !== null) line.k = String(k)
+        logRing.push(line)
+        if (logRing.length > MAX_LOG) logRing = logRing.slice(logRing.length - MAX_LOG)
+        if (typeof localStorage !== 'undefined') localStorage.setItem(LOG_KEY, JSON.stringify(logRing))
+        logPending.push(line)
+        if (logPending.length > 500) logPending = logPending.slice(logPending.length - 500)
+        flushLog()
+      } catch { /* diagnostics stay silent */ }
+    }
+
     function readEntries() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY)
@@ -270,16 +329,53 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function readRunning() {
+      try {
+        const raw = localStorage.getItem(RUNNING_KEY)
+        const parsed = raw === null ? null : JSON.parse(raw)
+        return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+      } catch {
+        return {}
+      }
+    }
+
+    function writeRunning(map) {
+      try {
+        localStorage.setItem(RUNNING_KEY, JSON.stringify(map))
+      } catch { /* storage unavailable */ }
+    }
+
+    function readInterrupted() {
+      try {
+        const raw = localStorage.getItem(INTERRUPTED_KEY)
+        const parsed = raw === null ? null : JSON.parse(raw)
+        if (!Array.isArray(parsed)) return []
+        return parsed.filter((item) => item !== null && typeof item === 'object' && typeof item.id === 'string')
+          .map((item) => ({ id: item.id, at: typeof item.at === 'number' ? item.at : 0 }))
+      } catch {
+        return []
+      }
+    }
+
     /** Queue state shared by the header slot and the plugin lifetime. */
     function createQueueStore(ctx) {
       let entries = []
-      let snapshot = []
+      let snapshot = { entries: [], interrupted: [] }
       let unreadState = new Map()
       let tokenSeq = 0
       const deferred = new Map()
       let baseline = true
       let read = new Map()
       let lastOnScreen
+      let interrupted = readInterrupted()
+      let runningMap = readRunning()
+      let recovered = false
+      const bootAt = Date.now()
+      const persistInterrupted = () => {
+        try {
+          localStorage.setItem(INTERRUPTED_KEY, JSON.stringify(interrupted))
+        } catch { /* storage unavailable */ }
+      }
       const listeners = new Set()
 
       const sessionRow = (id) => {
@@ -336,7 +432,7 @@ window.__ModuleLoader__.load({
       }
 
       const publish = () => {
-        snapshot = entries.slice()
+        snapshot = { entries: entries.slice(), interrupted: interrupted.slice() }
         for (const listener of listeners) listener()
       }
       const persist = () => {
@@ -355,7 +451,11 @@ window.__ModuleLoader__.load({
       /** Drop entries whose session disappeared or was archived. */
       const pruneMissing = () => {
         const before = entries.length
-        entries = entries.filter((entry) => exists(entry.id) && !isArchived(entry.id))
+        entries = entries.filter((entry) => {
+          if (exists(entry.id) && !isArchived(entry.id)) return true
+          trace('drop', entry.id, isArchived(entry.id) ? 'archived' : 'missing')
+          return false
+        })
         return entries.length !== before
       }
 
@@ -418,6 +518,7 @@ window.__ModuleLoader__.load({
           }
         }
         lastOnScreen = onScreen
+        const runningNow = new Set()
         const nextUnread = new Map()
         for (const [id, row] of status) {
           // An archived session is out of sight for good: no row, and no new
@@ -432,10 +533,14 @@ window.__ModuleLoader__.load({
           // send, the row is out. A hand-queued row nobody opened is the one
           // exception; that pin is still wanted.
           if (working && (interaction === undefined || interaction === null)) {
+            runningNow.add(id)
             const before = entries.length
             entries = entries.filter((entry) => !(entry.id === id
               && (entry.kind !== 'manual' || entry.parked === true)))
-            if (entries.length !== before) changed = true
+            if (entries.length !== before) {
+              changed = true
+              trace('drop', id, 'working')
+            }
           }
           if (interaction !== undefined && interaction !== null) {
             // A session blocked on the user is worth surfacing immediately, even
@@ -474,15 +579,57 @@ window.__ModuleLoader__.load({
         if (entries.length !== beforeGoalFilter) changed = true
         if (pruneMissing()) changed = true
         if (pruneRead()) changed = true
+
+        // A session that was mid-turn when the app closed is not running now:
+        // it never left a row behind, so it is remembered as interrupted and
+        // offered back as "待恢复" instead of silently vanishing.
+        let stateChanged = false
+        if (!recovered && (listReady() || now - bootAt > 3000)) {
+          recovered = true
+          const left = []
+          for (const id of Object.keys(runningMap)) {
+            if (runningNow.has(id)) continue
+            if (!exists(id) || isArchived(id) || isSubagent(id)) {
+              delete runningMap[id]
+              stateChanged = true
+              continue
+            }
+            delete runningMap[id]
+            stateChanged = true
+            if (interrupted.some((item) => item.id === id)) continue
+            interrupted.push({ id, at: now })
+            trace('interrupted', id, 'restart')
+          }
+          if (stateChanged) writeRunning(runningMap)
+        }
+        if (recovered) {
+          let mapChanged = false
+          for (const id of runningNow) {
+            if (!(id in runningMap)) { runningMap[id] = now; mapChanged = true }
+          }
+          for (const id of Object.keys(runningMap)) {
+            if (runningNow.has(id)) continue
+            delete runningMap[id]
+            mapChanged = true
+          }
+          if (mapChanged) { writeRunning(runningMap); stateChanged = true }
+          const before = interrupted.length
+          interrupted = interrupted.filter((item) => !runningNow.has(item.id)
+            && exists(item.id) && !isArchived(item.id) && !isSubagent(item.id))
+          if (interrupted.length !== before) stateChanged = true
+          if (stateChanged) persistInterrupted()
+        }
         if (entries.length > MAX_ENTRIES) {
           entries = entries.slice(entries.length - MAX_ENTRIES)
           changed = true
         }
         if (changed) commit()
+        else if (stateChanged) publish()
       }
 
       /** Mark one event read so it can never come back, and drop it from the row. */
       const dismiss = (entry) => {
+        trace('dismiss', entry.id, entry.kind)
         read.set(entryKey(entry.id, entry.token), Date.now())
         entries = entries.filter((item) => !(item.id === entry.id && item.token === entry.token))
         commit()
@@ -514,6 +661,7 @@ window.__ModuleLoader__.load({
       const markParked = (entry) => {
         const index = entries.findIndex((item) => item.id === entry.id && item.token === entry.token)
         if (index === -1 || entries[index].parked === true) return false
+        trace('park', entry.id)
         const next = { ...entries[index], parked: true }
         entries = entries.filter((_item, cursor) => cursor !== index)
         insertInLane(next)
@@ -529,6 +677,7 @@ window.__ModuleLoader__.load({
       const merge = (id, kind, token) => {
         const index = entries.findIndex((entry) => entry.id === id)
         if (index === -1) {
+          trace('enqueue', id, kind)
           insertInLane({ id, kind, token, at: Date.now() })
           return true
         }
@@ -574,6 +723,7 @@ window.__ModuleLoader__.load({
         const stored = readEntries().slice(-MAX_ENTRIES)
         entries = stored.filter((entry) => exists(entry.id) && !(isPinned(entry) && isArchived(entry.id)))
         if (entries.length !== stored.length) persist()
+        trace('boot', undefined, `rows=${entries.length}`)
         publish()
         const disposers = []
         try {
@@ -606,10 +756,22 @@ window.__ModuleLoader__.load({
         }
       }
 
+      /** Forget one interrupted session (the user opened it or resumed it). */
+      const clearInterrupted = (id) => {
+        const before = interrupted.length
+        interrupted = interrupted.filter((item) => item.id !== id)
+        if (interrupted.length === before) return false
+        persistInterrupted()
+        publish()
+        return true
+      }
+
       return {
         start,
         dismiss,
         queue,
+        clearInterrupted,
+        getInterrupted: () => snapshot.interrupted,
         isQueued: (id) => entries.some((entry) => entry.id === id && entry.kind === 'manual'),
         subscribe: (listener) => {
           listeners.add(listener)
@@ -633,7 +795,8 @@ window.__ModuleLoader__.load({
           (listener) => store.subscribe(listener),
           [],
         )
-        const entries = React.useSyncExternalStore(subscribeQueue, store.getSnapshot)
+        const state = React.useSyncExternalStore(subscribeQueue, store.getSnapshot)
+        const entries = state.entries ?? []
         const subscribeList = React.useCallback(
           (listener) => sessions.list.subscribe(listener),
           [],
@@ -713,7 +876,15 @@ window.__ModuleLoader__.load({
           id: entry.id,
           title: titleOf(snapshot, entry.id),
         }))
-        const itemsOf = (kind) => (kind === 'working' ? workingItems : pendingItems)
+        // Sessions whose turn was cut off by the app closing: they belong to
+        // nobody's "working" list any more, but they still need a look.
+        const recoverItems = (state.interrupted ?? []).map((item) => ({
+          id: item.id,
+          title: titleOf(snapshot, item.id),
+        }))
+        const itemsOf = (kind) => (kind === 'working'
+          ? workingItems
+          : kind === 'recover' ? recoverItems : pendingItems)
 
         const listOf = (kind) => {
           const items = itemsOf(kind)
@@ -769,7 +940,8 @@ window.__ModuleLoader__.load({
           'data-turn-queue-counts': '',
         },
         counter('pending', t('count.pending'), pendingItems.length),
-        counter('working', t('count.working'), workingItems.length))
+        counter('working', t('count.working'), workingItems.length),
+        recoverItems.length > 0 ? counter('recover', t('count.recover'), recoverItems.length) : null)
 
         const menuNode = menu === null ? null : ReactDOM.createPortal(h('div', {
           className: 'tqMenu',
@@ -854,6 +1026,7 @@ window.__ModuleLoader__.load({
             console.error(LOG, 'openSession failed', error)
           }
           revealInSidebar(entry.id)
+          if (store.clearInterrupted(entry.id)) trace('resume', entry.id, 'opened')
         }
         ctx.effect(() => store.start(), 'turn-queue: queue syncing')
 
