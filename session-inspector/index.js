@@ -157,12 +157,17 @@ export function apply(ctx) {
         }
       } catch { /* one broken record must not stop the sweep */ }
     }
+    persist(now)
+  }, TICK_MS)
+  if (typeof timer.unref === 'function') timer.unref()
+
+  function persist(now) {
     try {
       mkdirSync(stateRoot(), { recursive: true })
       writeFileSync(join(stateRoot(), 'state.json'), JSON.stringify(buildSnapshot(now)), 'utf8')
     } catch { /* diagnostics only; never disturb the sweep */ }
-  }, TICK_MS)
-  if (typeof timer.unref === 'function') timer.unref()
+  }
+  persist(Date.now())
 
   const onDispose = () => clearInterval(timer)
   if (typeof ctx.effect === 'function') ctx.effect(() => onDispose, 'session-inspector: sweep timer')
