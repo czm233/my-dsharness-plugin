@@ -21,7 +21,7 @@
     "icon.svg"
   ],
   "scripts": {
-    "test": "node test/logic-sim.mjs"
+    "test": "node test/logic-sim.mjs && node test/host-sim.mjs"
   },
   "dsh": {
     "bundle": {

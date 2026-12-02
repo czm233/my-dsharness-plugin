@@ -311,11 +311,12 @@ function finding(code, level, label, detail) {
  * linear in a 40-item window, so this is cheap enough to run per event.
  */
 export function evaluate(state, now = Date.now()) {
+  if (!state.running) return state.findings
   const findings = []
   const calls = state.calls
   const results = state.results
 
-  if (state.running) {
+  {
     const recent = calls.slice(-RULES.repeatWindow)
     const noGain = repeatedNoGain(recent, results)
     if (noGain !== null) {
