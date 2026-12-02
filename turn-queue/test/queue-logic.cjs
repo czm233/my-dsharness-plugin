@@ -26,6 +26,10 @@ const PILL_BOXES = {
 }
 const PILL_POINT = { pending: [135, 30], working: [215, 30], recover: [295, 30] }
 
+// The dropdown, and the one node inside it that stands for a row.
+let PANEL_BOX = { left: 120, top: 39, right: 290, bottom: 300 }
+const PANEL_ROW = {}
+
 function makeStorage() {
   const map = new Map()
   return {
@@ -91,12 +95,14 @@ function load(sandbox) {
           const element = { type, props: props ?? {}, children }
           if (typeof element.props.ref === 'function') {
             const kind = element.props['data-count']
-            const box = PILL_BOXES[kind] ?? { left: 0, top: 0, right: 0, bottom: 0 }
+            const isMenu = element.props['data-turn-queue-menu'] !== undefined
+            const box = isMenu ? PANEL_BOX : (PILL_BOXES[kind] ?? { left: 0, top: 0, right: 0, bottom: 0 })
             element.props.ref({
               getBoundingClientRect: () => ({
                 left: box.left, top: box.top, right: box.right, bottom: box.bottom,
                 width: box.right - box.left, height: box.bottom - box.top,
               }),
+              contains: (node) => isMenu && node === PANEL_ROW,
             })
           }
           return element
@@ -224,7 +230,7 @@ function boot(existing) {
   mod.apply(ctx)
   return {
     storage, list, status, opened, registered, icons, ctx, clock, menus, archived, hooks,
-    setPanel: (node) => { sandbox.__panel__ = node },
+    setPanel: (box) => { PANEL_BOX = box },
     moveTo: (x, y) => {
       for (const item of [...sandbox.__listeners__]) {
         if (item.type === 'mousemove') item.handler({ clientX: x, clientY: y })
@@ -961,9 +967,7 @@ function check(name, condition) {
 
   // Openness follows the pointer's position, so moving from the pill onto the
   // list keeps it up and moving anywhere else drops it at once.
-  env.setPanel({
-    getBoundingClientRect: () => ({ left: 120, top: 39, right: 290, bottom: 300, width: 170, height: 261 }),
-  })
+  env.setPanel({ left: 120, top: 39, right: 290, bottom: 300 })
   env.moveTo(200, 120)
   check('the pointer over the list keeps it open', menuOf(env) !== null)
   env.moveTo(200, 600)
@@ -979,7 +983,28 @@ function check(name, condition) {
   check('the next counter opens as the pointer reaches it', menuOf(env) !== null)
   check('the new list belongs to the working counter', menuItems(env).length === 1)
 
+  // Moving away sideways and straight back must work every time: the list
+  // closes on the way out and reopens on the way in, with nothing latching.
+  openMenu(env, 'pending')
+  check('the list is up again', menuOf(env) !== null)
+  env.moveTo(60, 30)
+  check('moving left off the counter closes it', menuOf(env) === null)
+  env.moveTo(135, 30)
+  check('moving straight back reopens it', menuOf(env) !== null)
+  env.moveTo(60, 30)
+  env.moveTo(135, 30)
+  check('a second round trip behaves the same', menuOf(env) !== null)
+
+  // Dropping into the list and climbing back out keeps it open, and the pane
+  // is wide enough that sliding down from the pill never falls through a gap.
+  env.moveTo(200, 120)
+  check('sliding down into the list keeps it open', menuOf(env) !== null)
+  env.moveTo(135, 30)
+  check('climbing back to the counter keeps it open', menuOf(env) !== null)
+
   // Escape dismisses it for good until the pointer leaves and comes back.
+  openMenu(env, 'working')
+  check('the working list is open before the escape', menuItems(env).length === 1)
   env.key('Escape')
   check('escape closes the list', menuOf(env) === null)
   env.moveTo(215, 30)

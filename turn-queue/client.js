@@ -824,12 +824,17 @@ window.__ModuleLoader__.load({
         // is painted below the tab strip and the transcript: the pointer would
         // hit those instead. The list goes into a portal on <body> instead.
         const pillNodes = React.useRef({})
-        const suppressed = React.useRef(false)
+        // The list is portalled to <body>, so it is not a descendant of this
+        // component: keep our own handle on it instead of querying the
+        // document, which would also find another view's list.
+        const panelNode = React.useRef(null)
         // Mirrors `menu` synchronously: pointer events arrive in bursts, and a
         // state that only settles on the next render would let the same move
         // open or close the list many times over.
         const menuRef = React.useRef(null)
-        const panelNode = () => (typeof document === 'undefined' ? null : document.querySelector('[data-turn-queue-menu]'))
+        // Set only by a deliberate dismissal (Esc, picking a row). Leaving the
+        // pill must never latch: coming straight back has to reopen.
+        const latched = React.useRef(null)
         const covers = (node, x, y, slack) => {
           if (node === null || node === undefined || typeof node.getBoundingClientRect !== 'function') return false
           const rect = node.getBoundingClientRect()
@@ -838,7 +843,7 @@ window.__ModuleLoader__.load({
             && y >= rect.top - slack && y <= rect.bottom + slack
         }
         const insidePanel = (node) => {
-          const panel = panelNode()
+          const panel = panelNode.current
           if (panel === null || node === null || node === undefined) return false
           return typeof panel.contains === 'function' && panel.contains(node)
         }
@@ -849,9 +854,9 @@ window.__ModuleLoader__.load({
           if (rect.width === 0 && rect.height === 0) return
           // A hair of overlap keeps the pointer from ever crossing bare space
           // on its way from the pill into the list.
+          setAnchor({ left: Math.round(rect.left), top: Math.round(rect.bottom) - 1 })
           if (menuRef.current === kind) return
           menuRef.current = kind
-          setAnchor({ left: Math.round(rect.left), top: Math.round(rect.bottom) - 1 })
           trace('menu', kind, 'open')
           setMenu(kind)
         }
@@ -859,10 +864,8 @@ window.__ModuleLoader__.load({
           const closing = menuRef.current
           if (closing === null) return
           menuRef.current = null
+          if (reason !== 'pointer-out') latched.current = closing
           trace('menu', closing, `close:${reason}`)
-          // Until the pointer leaves the counters, a closed list stays closed:
-          // otherwise the next pixel of movement would reopen it immediately.
-          suppressed.current = closing
           setMenu(null)
         }
         // Openness follows one thing only: where the pointer is. Hovering a
@@ -877,18 +880,16 @@ window.__ModuleLoader__.load({
             if (typeof x !== 'number' || typeof y !== 'number') return
             const hovered = ['pending', 'working', 'recover'].find((kind) => covers(pillNodes.current[kind], x, y, 2))
             if (menuRef.current !== null) {
-              if (covers(panelNode(), x, y, 3)) return
-              if (hovered === undefined) { closeMenu('pointer-out'); return }
+              if (covers(panelNode.current, x, y, 3)) return
               if (hovered === menuRef.current) return
-              suppressed.current = null
+              if (hovered === undefined) { closeMenu('pointer-out'); return }
+              latched.current = null
               openAt(hovered)
               return
             }
-            if (hovered === undefined) { suppressed.current = null; return }
-            // Only the pill whose list was just dismissed stays shut; moving on
-            // to another counter opens that one straight away.
-            if (suppressed.current === hovered) return
-            suppressed.current = null
+            if (hovered === undefined) { latched.current = null; return }
+            if (latched.current === hovered) return
+            latched.current = null
             openAt(hovered)
           }
           const onKey = (event) => { if (event?.key === 'Escape') closeMenu('escape') }
@@ -981,7 +982,7 @@ window.__ModuleLoader__.load({
           'data-open': menu === kind ? 'true' : undefined,
           'aria-haspopup': 'menu',
           'aria-expanded': menu === kind ? 'true' : 'false',
-          onFocus: () => { suppressed.current = null; openAt(kind) },
+          onFocus: () => openAt(kind),
         }, label, h('span', { className: 'tqNum' }, String(value))))
 
         const counts = h('span', {
@@ -1007,6 +1008,7 @@ window.__ModuleLoader__.load({
         const menuNode = menu === null ? null : ReactDOM.createPortal(h('div', {
           className: 'tqMenu',
           'data-turn-queue-menu': '',
+          ref: (node) => { panelNode.current = node },
           role: 'menu',
           style: { left: `${spot.left}px`, top: `${spot.top}px` },
         }, listOf(menu)), document.body)
