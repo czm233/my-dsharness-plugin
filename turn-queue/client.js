@@ -872,6 +872,17 @@ window.__ModuleLoader__.load({
           return x >= rect.left - padX && x <= rect.right + padX
             && y >= rect.top - padY && y <= rect.bottom + padY
         }
+        // The list hangs below its counter: it may claim slack on three sides,
+        // but never above itself, or it would swallow the header row and stop
+        // the pointer from ever reaching the neighbouring counter.
+        const onPanel = (x, y) => {
+          const node = panelNode.current
+          if (node === null || node === undefined || typeof node.getBoundingClientRect !== 'function') return false
+          const rect = node.getBoundingClientRect()
+          if (rect.width === 0 && rect.height === 0) return false
+          return x >= rect.left - 10 && x <= rect.right + 10
+            && y >= rect.top - 1 && y <= rect.bottom + 12
+        }
         const insidePanel = (node) => {
           const panel = panelNode.current
           if (panel === null || node === null || node === undefined) return false
@@ -914,7 +925,7 @@ window.__ModuleLoader__.load({
             if (menuRef.current !== null) {
               // Wider margin on the way out than on the way in: a pointer
               // grazing the border must not chatter the list open and shut.
-              if (covers(panelNode.current, x, y, 10, 10)) return
+              if (onPanel(x, y)) return
               if (covers(pillNodes.current[menuRef.current], x, y, 6, 10)) return
               if (hovered === undefined) { closeMenu('pointer-out'); return }
               latched.current = null

@@ -1068,7 +1068,7 @@ function check(name, condition) {
   check('drifting a pixel does not drop the list', menuOf(env) !== null)
   env.moveTo(110, 43)
   check('drifting back does not drop the list either', menuOf(env) !== null)
-  env.moveTo(110, 70)
+  env.moveTo(60, 200)
   check('a real departure closes it', menuOf(env) === null)
 
   // Dropping into the list and climbing back out keeps it open, and the pane
