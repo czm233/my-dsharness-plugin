@@ -281,6 +281,9 @@ window.__ModuleLoader__.load({
       // 旧消息 = 发送会遮掉这条之后的内容：先给警告，再要一次明确确认（不可撤销）。
       const [confirming, setConfirming] = React.useState(false)
       const boxRef = React.useRef(null)
+      // 原生监听登记 + 最新按键处理器（处理器每次渲染都换，闭包里要拿到最新的 text/busy）
+      const listenersRef = React.useRef(null)
+      const keyHandlerRef = React.useRef(null)
       const closedRef = React.useRef(false)
       const gated = laterHumans === null || laterHumans > 0
       const warning = laterHumans === null
@@ -335,20 +338,17 @@ window.__ModuleLoader__.load({
         }
       }
 
-      // 输入法里的回车先归输入法：中文/日文上屏那一下必须放过去，不能当成「发送」。
-      const composingRef = React.useRef(false)
+      // 输入法上屏的时间点：只用来识别「刚上屏的同一下回车」，不再用「组合中」布尔标记
+      // （标记一旦因为漏掉 compositionend 卡住，之后所有回车都会被当成上屏吞掉）。
       const compositionEndAt = React.useRef(0)
 
-      /** 这一下回车是不是输入法正在用它上屏（含刚上屏完的瞬间）。 */
-      const imeEnter = (event) => {
-        const native = event.nativeEvent ?? {}
-        if (composingRef.current || native.isComposing === true || event.isComposing === true) return true
-        // Chromium 在输入法组合期间派发的 keydown 一律是 229
-        if (native.keyCode === 229 || event.keyCode === 229) return true
-        // 有的输入法先结束组合、再派发这同一下回车：上屏后极短时间的回车仍算上屏
-        return Date.now() - compositionEndAt.current < 120
-      }
-
+      /**
+       * 回车 = 发送；Shift+回车 = 换行。
+       *
+       * 按键走原生监听（捕获阶段挂在整张卡片上），不走 React 的合成事件：
+       * 编辑框嵌在官方消息行里，合成事件要先冒泡到本插件的 React 根，链路上任何一层
+       * 被上层截断都会静默失效；原生捕获只要按键进了卡片就一定先到这里。
+       */
       const onKeyDown = (event) => {
         if (event.key === 'Escape') {
           event.stopPropagation()
@@ -356,23 +356,55 @@ window.__ModuleLoader__.load({
           cancel()
           return
         }
-        if (event.key === 'Enter' && !event.shiftKey && event.target === boxRef.current && !imeEnter(event)) {
-          event.preventDefault()
-          submit()
+        if (event.key !== 'Enter') return
+        if (event.target !== boxRef.current) return // 只认输入框里的回车，按钮上的回车交给按钮
+        const native = event.nativeEvent ?? event
+        // 输入法组合中（Chromium 组合期间的 keydown 一律是 229）：这一下回车是上屏，交给输入法
+        if (native.isComposing === true || event.isComposing === true || native.keyCode === 229) {
+          diag('enter while composing (left to ime)')
+          return
         }
+        // Shift+回车 = 换行：不拦，走浏览器默认
+        if (event.shiftKey) return
+        // 其余回车一律不换行（哪怕这一下不发送）
+        event.preventDefault()
+        diag('enter', { shift: event.shiftKey === true, sinceCompositionEnd: Date.now() - compositionEndAt.current })
+        // 有的输入法先 compositionend、再派发这同一下回车：只吞掉，不发送
+        if (Date.now() - compositionEndAt.current < 120) {
+          diag('enter right after composition end (swallowed)')
+          return
+        }
+        submit()
       }
+      keyHandlerRef.current = onKeyDown
 
-      return h('div', { [LAYER_ATTR]: '', 'data-active': 'true', onKeyDown },
+      /** 卡片节点换掉/卸载时，把原生监听一起搬走。 */
+      const bindLayer = React.useCallback((node) => {
+        const previous = listenersRef.current
+        if (previous !== null && previous.node === node) return
+        if (previous !== null) {
+          previous.node.removeEventListener('keydown', previous.keydown, true)
+          previous.node.removeEventListener('compositionstart', previous.start, true)
+          previous.node.removeEventListener('compositionend', previous.end, true)
+          listenersRef.current = null
+        }
+        if (node === null || node === undefined) return
+        const keydown = (event) => { keyHandlerRef.current(event) }
+        const start = () => { compositionEndAt.current = 0 }
+        const end = () => { compositionEndAt.current = Date.now() }
+        // 捕获阶段：按键还没落到输入框/按钮时先过这里，不依赖任何冒泡链路
+        node.addEventListener('keydown', keydown, true)
+        node.addEventListener('compositionstart', start, true)
+        node.addEventListener('compositionend', end, true)
+        listenersRef.current = { node, keydown, start, end }
+      }, [])
+
+      return h('div', { [LAYER_ATTR]: '', 'data-active': 'true', ref: bindLayer },
         h('textarea', {
           ref: boxRef,
           value: text,
           'aria-label': t('title'),
           onChange: (event) => setText(event.target.value),
-          onCompositionStart: () => { composingRef.current = true },
-          onCompositionEnd: () => {
-            composingRef.current = false
-            compositionEndAt.current = Date.now()
-          },
         }),
         warning !== '' ? h('div', { className: `${P}-warn` }, warning) : null,
         h('div', { className: `${P}-bar` },

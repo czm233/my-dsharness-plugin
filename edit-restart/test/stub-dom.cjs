@@ -102,10 +102,14 @@ class Node {
   removeEventListener(type, handler) {
     this.listeners.get(type)?.delete(handler)
   }
-  /** 触发绑定的监听器（测试用）。 */
+  /** 触发绑定的监听器（测试用）：按真实事件顺序从下往上走一遍。 */
   fire(type, event = {}) {
-    const handlers = this.listeners.get(type)
-    if (handlers) for (const handler of Array.from(handlers)) handler(event)
+    const path = []
+    for (let node = this; node; node = node._parent) path.push(node)
+    for (const node of path) {
+      const handlers = node.listeners.get(type)
+      if (handlers) for (const handler of Array.from(handlers)) handler(event)
+    }
   }
   focus() {}
   setSelectionRange() {}

@@ -145,7 +145,12 @@ function toDom(element) {
   for (const [key, value] of Object.entries(element.props)) {
     if (/^on[A-Z]/.test(key)) { node[key] = value; continue }
     if (key === 'value') { node.value = value; continue }
-    if (key === 'ref') { if (value && typeof value === 'object') value.current = node; continue }
+    if (key === 'ref') {
+      // 函数 ref（原生监听挂在输入框上）与对象 ref 都要能落位
+      if (typeof value === 'function') value(node)
+      else if (value && typeof value === 'object') value.current = node
+      continue
+    }
     if (key === 'children' || value === undefined || value === null || value === false) continue
     if (key.startsWith('data-') || key.startsWith('aria-')) { node.setAttribute(key, value === true ? '' : String(value)); continue }
     if (key === 'className' && typeof value === 'string') {
@@ -346,23 +351,30 @@ check('编辑框在流内展开，占据气泡原来的列位置', layer !== und
     JSON.stringify(textarea && textarea.value))
   const send = layer && layer.querySelector('button.dsh-edit-restart-send')
   check('有发送按钮', send !== undefined)
-  // 输入法回车：上屏那一下不能触发发送
+  // 输入法回车：上屏那一下不能触发发送；其余回车不能落成换行
   const enter = (extra) => ({
     key: 'Enter', shiftKey: false, target: textarea,
     preventDefault() { this.defaultPrevented = true },
     stopPropagation() {},
     ...extra,
   })
-  textarea.onCompositionStart()
-  layer.onKeyDown(enter({}))
-  textarea.onCompositionEnd()
+  textarea.fire('compositionstart', {})
+  const composingEnter = enter({ isComposing: true })
+  textarea.fire('keydown', composingEnter)
   check('组合期间的回车不发送', rpcCalls.resend.length === 0, JSON.stringify(rpcCalls.resend))
-  layer.onKeyDown(enter({ nativeEvent: { isComposing: true } }))
-  check('原生 isComposing 的回车不发送', rpcCalls.resend.length === 0)
-  layer.onKeyDown(enter({ keyCode: 229, nativeEvent: { keyCode: 229 } }))
-  check('keyCode 229（输入法组合键）的回车不发送', rpcCalls.resend.length === 0)
-  layer.onKeyDown(enter({}))
+  check('组合期间的回车不拦（交给输入法上屏）', composingEnter.defaultPrevented !== true)
+  textarea.fire('compositionend', {})
+  const afterComposition = enter({})
+  textarea.fire('keydown', afterComposition)
   check('刚上屏完的回车也不发送（同一下上屏）', rpcCalls.resend.length === 0)
+  check('刚上屏完的回车不换行（拦掉默认行为）', afterComposition.defaultPrevented === true)
+  const composing229 = enter({ keyCode: 229 })
+  textarea.fire('keydown', composing229)
+  check('keyCode 229（输入法组合键）的回车不发送', rpcCalls.resend.length === 0)
+  const shiftEnter = enter({ shiftKey: true })
+  textarea.fire('keydown', shiftEnter)
+  check('Shift+回车换行：不发送也不拦默认行为',
+    rpcCalls.resend.length === 0 && shiftEnter.defaultPrevented !== true)
   await send.onClick()
   check('只发一次 resend RPC', rpcCalls.resend.length === 1, JSON.stringify(rpcCalls.resend))
   check('resend 带会话 id、消息 id 与修改后文本',
@@ -421,7 +433,7 @@ console.log('[4] 连续点击 / 晚到超时 不得覆盖已打开的编辑器')
   const plainBox = plainLayer && plainLayer.querySelector('textarea')
   check('普通回车场景：编辑器打开', plainBox !== undefined)
   if (plainBox !== undefined) {
-    plainLayer.onKeyDown({
+    plainBox.fire('keydown', {
       key: 'Enter', shiftKey: false, target: plainBox,
       preventDefault() { this.defaultPrevented = true },
       stopPropagation() {},
