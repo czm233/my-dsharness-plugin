@@ -918,18 +918,21 @@ window.__ModuleLoader__.load({
             openAt(hovered)
           }
           const onKey = (event) => { if (event?.key === 'Escape') closeMenu('escape') }
-          const onScroll = () => closeMenu('scroll')
+          const onResize = () => closeMenu('resize')
           const onBlur = () => closeMenu('window-blur')
+          // No scroll listener on purpose: the transcript scrolls on its own
+          // while a turn streams, and scrolling inside the list would count
+          // too. Anything that fires a scroll event would slam a panel the
+          // pointer is still sitting on. The panel is repositioned from the
+          // pill's live rectangle on every render, so it cannot drift off.
           window.addEventListener('mousemove', onMove, true)
           window.addEventListener('keydown', onKey)
-          window.addEventListener('scroll', onScroll, true)
-          window.addEventListener('resize', onScroll)
+          window.addEventListener('resize', onResize)
           window.addEventListener('blur', onBlur)
           return () => {
             window.removeEventListener('mousemove', onMove, true)
             window.removeEventListener('keydown', onKey)
-            window.removeEventListener('scroll', onScroll, true)
-            window.removeEventListener('resize', onScroll)
+            window.removeEventListener('resize', onResize)
             window.removeEventListener('blur', onBlur)
           }
         }, [])

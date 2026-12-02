@@ -253,6 +253,13 @@ function boot(existing) {
         if (item.type === 'mousemove') item.handler({ clientX: x, clientY: y })
       }
     },
+    // Anything in the app can fire a scroll - the transcript streams, the list
+    // scrolls under the pointer. None of it may close an open panel.
+    scroll: (target) => {
+      for (const item of [...sandbox.__listeners__]) {
+        if (item.type === 'scroll') item.handler({ target: target ?? null })
+      }
+    },
     key: (value) => {
       for (const item of [...sandbox.__listeners__]) {
         if (item.type === 'keydown') item.handler({ key: value })
@@ -1034,6 +1041,13 @@ function check(name, condition) {
   check('sliding down into the list keeps it open', menuOf(env) !== null)
   env.moveTo(135, 30)
   check('climbing back to the counter keeps it open', menuOf(env) !== null)
+
+  // Scrolling - transcript streaming or the list itself - must not slam the
+  // panel shut under the pointer.
+  env.scroll()
+  check('a scroll event no longer closes the list', menuOf(env) !== null)
+  env.moveTo(400, 500)
+  check('moving away still closes it', menuOf(env) === null)
 
   // Escape dismisses it for good until the pointer leaves and comes back.
   openMenu(env, 'working')
