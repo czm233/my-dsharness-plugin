@@ -125,8 +125,8 @@ window.__ModuleLoader__.load({
       .tqMenu {
         position: fixed;
         z-index: 80;
-        min-width: 240px;
-        max-width: 420px;
+        min-width: 180px;
+        max-width: 300px;
         max-height: 380px;
         overflow-y: auto;
         padding: 6px;
