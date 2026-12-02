@@ -31,11 +31,13 @@ window.__ModuleLoader__.load({
         'menu.queue': '加入队列',
         'count.pending': '待处理',
         'count.working': '工作中',
+        'count.empty': '没有',
       },
       en: {
         'menu.queue': 'Add to queue',
         'count.pending': 'Pending',
         'count.working': 'Working',
+        'count.empty': 'None',
       },
     }
     const STORAGE_KEY = 'turn-queue.entries.v1'
@@ -76,11 +78,68 @@ window.__ModuleLoader__.load({
         height: 20px;
         padding: 0 7px;
         box-sizing: border-box;
+        border: none;
         border-radius: 6px;
+        font-family: inherit;
         font-size: 12px;
         line-height: 20px;
         color: var(--dsw-alias-state-warn-primary, #f59e0b);
         background: color-mix(in srgb, currentColor 16%, transparent);
+        cursor: pointer;
+      }
+      @media (hover: hover) {
+        .tqCount:hover {
+          background: color-mix(in srgb, currentColor 28%, transparent);
+        }
+      }
+      .tqCount[data-open="true"] {
+        background: color-mix(in srgb, currentColor 34%, transparent);
+      }
+      .tqCount[data-zero="true"] {
+        cursor: default;
+      }
+      /* Dropdown under a counter: fixed so the header never clips it. */
+      .tqMenu {
+        position: fixed;
+        z-index: 80;
+        min-width: 170px;
+        max-width: 320px;
+        max-height: 320px;
+        overflow-y: auto;
+        padding: 4px;
+        box-sizing: border-box;
+        border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28));
+        border-radius: 10px;
+        background: var(--dsw-alias-bg-layer-2, #262626);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+      }
+      .tqMenuItem {
+        display: block;
+        width: 100%;
+        height: 26px;
+        padding: 0 8px;
+        box-sizing: border-box;
+        border: none;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--dsw-alias-label-primary, inherit);
+        font-family: inherit;
+        font-size: 12px;
+        line-height: 26px;
+        text-align: left;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        cursor: pointer;
+      }
+      @media (hover: hover) {
+        .tqMenuItem:hover {
+          background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.16));
+        }
+      }
+      .tqMenuItem[data-empty="true"] {
+        color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
+        cursor: default;
       }
       .tqCount[data-count="working"] {
         color: var(--dsw-alias-link, #4d6bfe);
@@ -593,6 +652,32 @@ window.__ModuleLoader__.load({
           () => uiSession?.current?.getSnapshot?.()?.key,
         )
 
+        // Each counter opens a dropdown of the sessions behind its number.
+        const [menu, setMenu] = React.useState(null)
+        const [anchor, setAnchor] = React.useState({ left: 0, top: 0 })
+        React.useEffect(() => {
+          if (menu === null) return undefined
+          const close = (event) => {
+            const target = event?.target
+            if (target !== null && target !== undefined && typeof target.closest === 'function'
+              && (target.closest('[data-turn-queue-counts]') !== null
+                || target.closest('[data-turn-queue-menu]') !== null)) return
+            setMenu(null)
+          }
+          const onKey = (event) => { if (event?.key === 'Escape') setMenu(null) }
+          const onMove = () => setMenu(null)
+          window.addEventListener('mousedown', close, true)
+          window.addEventListener('keydown', onKey)
+          window.addEventListener('scroll', onMove, true)
+          window.addEventListener('resize', onMove)
+          return () => {
+            window.removeEventListener('mousedown', close, true)
+            window.removeEventListener('keydown', onKey)
+            window.removeEventListener('scroll', onMove, true)
+            window.removeEventListener('resize', onMove)
+          }
+        }, [menu])
+
         // Live status feeds the standing counters, so the pair of numbers is
         // current even while the queue itself is empty.
         const subscribeStatus = React.useCallback((listener) => {
@@ -603,32 +688,67 @@ window.__ModuleLoader__.load({
           subscribeStatus,
           () => uiSession?.sessionStatus?.getSnapshot?.() ?? EMPTY_STATUS,
         )
-        let working = 0
+        const workingItems = []
         for (const [id, row] of status) {
           if (row?.running !== true) continue
           const listed = snapshot.byId[id]
           if (listed !== undefined && listed.subagent !== null && listed.subagent !== undefined) continue
-          working += 1
+          workingItems.push({ id, title: titleOf(snapshot, id) })
         }
+        const pendingItems = entries.map((entry) => ({
+          id: entry.id,
+          title: titleOf(snapshot, entry.id),
+        }))
+        const itemsOf = (kind) => (kind === 'working' ? workingItems : pendingItems)
+        const toggleMenu = (kind, event) => {
+          const rect = event.currentTarget.getBoundingClientRect()
+          setMenu((current) => (current === kind ? null : kind))
+          setAnchor({ left: Math.round(rect.left), top: Math.round(rect.bottom + 6) })
+        }
+        const countButton = (kind, label, value) => h('button', {
+          key: kind,
+          type: 'button',
+          className: 'tqCount',
+          'data-count': kind,
+          'data-zero': value === 0 ? 'true' : undefined,
+          'data-open': menu === kind ? 'true' : undefined,
+          'aria-haspopup': 'menu',
+          'aria-expanded': menu === kind ? 'true' : 'false',
+          onClick: (event) => { toggleMenu(kind, event) },
+        }, label, h('span', { className: 'tqNum' }, String(value)))
         const counts = h('span', {
           className: 'tqCounts',
           'data-turn-queue-counts': '',
         },
-        h('span', {
-          className: 'tqCount',
-          'data-count': 'pending',
-          'data-zero': entries.length === 0 ? 'true' : undefined,
-        },
-        t('count.pending'), h('span', { className: 'tqNum' }, String(entries.length))),
-        h('span', {
-          className: 'tqCount',
-          'data-count': 'working',
-          'data-zero': working === 0 ? 'true' : undefined,
-        },
-        t('count.working'), h('span', { className: 'tqNum' }, String(working))))
+        countButton('pending', t('count.pending'), pendingItems.length),
+        countButton('working', t('count.working'), workingItems.length))
+
+        const menuNode = menu === null ? null : h('div', {
+          className: 'tqMenu',
+          'data-turn-queue-menu': '',
+          role: 'menu',
+          style: { left: `${anchor.left}px`, top: `${anchor.top}px` },
+        }, (() => {
+          const items = itemsOf(menu)
+          if (items.length === 0) {
+            return h('div', { className: 'tqMenuItem', 'data-empty': 'true' }, t('count.empty'))
+          }
+          return items.map((item) => h('button', {
+            key: item.id,
+            type: 'button',
+            className: 'tqMenuItem',
+            role: 'menuitem',
+            title: item.title,
+            'data-session': item.id,
+            onClick: () => {
+              setMenu(null)
+              void store.open({ id: item.id })
+            },
+          }, item.title))
+        })())
 
         // Nothing queued means no strip: the counters stay on their own.
-        if (entries.length === 0) return [null, counts]
+        if (entries.length === 0) return [null, counts, menuNode]
         const cells = []
         const count = Math.min(VISIBLE, entries.length)
         for (let index = 0; index < count; index += 1) {
@@ -654,7 +774,7 @@ window.__ModuleLoader__.load({
             },
           }, label))
         }
-        return [h('div', { className: 'tqFrame', 'data-turn-queue': '' }, cells), counts]
+        return [h('div', { className: 'tqFrame', 'data-turn-queue': '' }, cells), counts, menuNode]
       }
     }
 

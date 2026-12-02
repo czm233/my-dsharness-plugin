@@ -64,12 +64,24 @@ function load(sandbox) {
       load(entry) { captured = entry.factory(sandbox.require) },
     },
   }
+  const hooks = sandbox.__hooks__
   sandbox.require = (name) => {
     if (name === 'react') {
       return {
         createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
         useCallback: (fn) => fn,
         useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
+        // Minimal hook runtime: state survives between renders of the same
+        // component because the harness resets only the hook cursor.
+        useState: (initial) => {
+          const index = hooks.index
+          hooks.index += 1
+          if (!(index in hooks.values)) hooks.values[index] = initial
+          return [hooks.values[index], (next) => {
+            hooks.values[index] = typeof next === 'function' ? next(hooks.values[index]) : next
+          }]
+        },
+        useEffect: (run) => { if (hooks.effects) run(); },
       }
     }
     if (name === '@deepseek-ai/dsh-client-ui-primitives') {
@@ -110,6 +122,8 @@ function boot() {
     Map, Set, JSON, Object, Array, Number, String, Promise, Error,
     setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => {},
   }
+  const hooks = { index: 0, values: [], effects: false }
+  sandbox.__hooks__ = hooks
   const mod = load(sandbox)
   let goalPhase = 'complete'
   let currentKey
@@ -155,7 +169,7 @@ function boot() {
   }
   mod.apply(ctx)
   return {
-    storage, list, status, opened, registered, icons, ctx, clock, menus, archived,
+    storage, list, status, opened, registered, icons, ctx, clock, menus, archived, hooks,
     styles: sandbox.__styles__ ?? [],
     setGoal: (phase) => { goalPhase = phase },
     setCurrent: setCurrentKey,
@@ -183,8 +197,26 @@ function readRaw(env) {
 
 /** Everything the header slot renders for one pass. */
 function render(env) {
+  if (env.hooks !== undefined) env.hooks.index = 0
   const tree = env.registered[0].Component()
   return Array.isArray(tree) ? tree.filter((node) => node !== null && node !== undefined) : (tree === null ? [] : [tree])
+}
+
+/** Rows inside the open dropdown. */
+function menuItems(env) {
+  const menu = menuOf(env)
+  return menu === null ? [] : menu.children.flat().filter((node) => node !== null && node !== undefined)
+}
+
+/** The open dropdown node, if one is showing. */
+function menuOf(env) {
+  return render(env).find((node) => node.props !== undefined && node.props['data-turn-queue-menu'] !== undefined) ?? null
+}
+
+/** Open one counter's dropdown by clicking it. */
+function openMenu(env, kind) {
+  const button = countNodes(env).find((node) => node.props['data-count'] === kind)
+  button.props.onClick({ currentTarget: { getBoundingClientRect: () => ({ left: 120, bottom: 40 }) } })
 }
 
 /** Rendered queue cells (one button per visible row). */
@@ -812,6 +844,46 @@ function check(name, condition) {
     css.includes('.tqCount {') && css.includes('var(--dsw-alias-state-warn-primary'))
   check('working wears the link hue',
     css.includes('.tqCount[data-count="working"]') && css.includes('var(--dsw-alias-link'))
+}
+
+// 30. Both counters open a dropdown that jumps straight to the session
+{
+  const env = boot()
+  env.list.set([
+    { id: 'A', displayTitle: 'Session A', subagent: null },
+    { id: 'B', displayTitle: 'Session B', subagent: null },
+    { id: 'C', displayTitle: 'Session C', subagent: null },
+  ])
+  env.setCurrent('Z')
+  const map = new Map()
+  finishTurn(env, 'A', map)
+  finishTurn(env, 'B', map)
+  map.set('C', { running: true, completionUnread: false })
+  env.status.set(new Map(map))
+
+  check('nothing is open before a click', menuOf(env) === null)
+  openMenu(env, 'pending')
+  const pending = menuItems(env)
+  check('the pending dropdown lists every queued session', pending.length === 2)
+  check('rows carry the session titles', pending[0].children[0] === 'Session A')
+  pending[0].props.onClick()
+  check('clicking a row opens that session', env.opened.join(',') === 'A')
+  check('picking a row closes the dropdown', menuOf(env) === null)
+
+  openMenu(env, 'working')
+  const working = menuItems(env)
+  check('the working dropdown lists the running session', working.length === 1)
+  check('only the running session is listed', working[0].children[0] === 'Session C')
+
+  openMenu(env, 'working')
+  check('clicking the open counter closes it', menuOf(env) === null)
+
+  const empty = boot()
+  openMenu(empty, 'pending')
+  const blank = menuItems(empty)
+  check('an empty counter shows one inert row',
+    blank.length === 1 && blank[0].props['data-empty'] === 'true')
+  check('the dropdown hangs under the counter', menuOf(empty).props.style.top === '46px')
 }
 
 if (failures > 0) {
