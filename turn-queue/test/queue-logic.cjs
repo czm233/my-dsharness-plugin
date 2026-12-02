@@ -181,11 +181,29 @@ function readRaw(env) {
   return raw === null ? [] : JSON.parse(raw)
 }
 
+/** Everything the header slot renders for one pass. */
+function render(env) {
+  const tree = env.registered[0].Component()
+  return Array.isArray(tree) ? tree.filter((node) => node !== null && node !== undefined) : (tree === null ? [] : [tree])
+}
+
+/** Rendered queue cells (one button per visible row). */
+function cellsOf(env) {
+  const frame = render(env).find((node) => node.props !== undefined && node.props['data-turn-queue'] !== undefined)
+  if (frame === undefined) return []
+  return frame.children.flat().filter((cell) => cell !== null && cell !== undefined)
+}
+
+/** Rendered standing counters, as `[pending, working]` numbers. */
+function countsOf(env) {
+  const counts = render(env).find((node) => node.props !== undefined && node.props['data-turn-queue-counts'] !== undefined)
+  if (counts === undefined) return null
+  return counts.children.map((item) => Number(item.children[1].children[0]))
+}
+
 /** Render the slot once and click the nth button cell. */
 function clickCell(env, index = 0) {
-  const tree = env.registered[0].Component()
-  const cells = Array.isArray(tree.children[0]) ? tree.children[0] : tree.children
-  const buttons = cells.filter((cell) => cell !== null && typeof cell === 'object' && cell.type === 'button')
+  const buttons = cellsOf(env).filter((cell) => typeof cell === 'object' && cell.type === 'button')
   buttons[index].props.onClick()
 }
 
@@ -402,8 +420,7 @@ function check(name, condition) {
   finishTurn(env, 'B', map)
   check('two entries queued before the click', env.storage.read().join(',') === 'A,B')
 
-  const tree = env.registered[0].Component()
-  const cells = Array.isArray(tree.children[0]) ? tree.children[0] : tree.children
+  const cells = cellsOf(env)
   const button = cells.find((cell) => cell !== null && typeof cell === 'object' && cell.type === 'button')
   check('first entry renders as a button', button !== undefined && button.props.title === 'Session A')
   button.props.onClick()
@@ -417,8 +434,7 @@ function check(name, condition) {
   check('leaving the session moves the row to the tail', env.storage.read().join(',') === 'B,A')
   check('the left row is parked', readRaw(env)[1].parked === true)
 
-  const treeAfter = env.registered[0].Component()
-  const cellsAfter = Array.isArray(treeAfter.children[0]) ? treeAfter.children[0] : treeAfter.children
+  const cellsAfter = cellsOf(env)
   check('the next entry sits in the first slot',
     cellsAfter[0].props.title === 'Session B')
 
@@ -427,17 +443,17 @@ function check(name, condition) {
   check('right click suppresses the app menu', prevented)
   check('right click takes that row out', env.storage.read().join(',') === 'A')
 
-  const last = env.registered[0].Component()
-  const lastCells = Array.isArray(last.children[0]) ? last.children[0] : last.children
+  const lastCells = cellsOf(env)
   lastCells[0].props.onContextMenu({ preventDefault: () => {} })
-  check('right-clicking the last row hides the queue', env.registered[0].Component() === null)
+  check('right-clicking the last row hides the strip', cellsOf(env).length === 0)
 }
 
 // 15. The header row is hidden entirely while the queue is empty
 {
   const env = boot()
   env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
-  check('empty queue renders nothing', env.registered[0].Component() === null)
+  check('empty queue renders no strip', cellsOf(env).length === 0)
+  check('the counters stay without a strip', countsOf(env) !== null)
 }
 
 // 16. A reload restores the persisted queue and prunes dead sessions
@@ -501,8 +517,7 @@ function check(name, condition) {
   env.menus[0].resolve({ sessionId: 'B' })[0].run()
   finishTurn(env, 'A')
   check('automatic row jumps ahead of the hand-queued row', env.storage.read().join(',') === 'A,B')
-  const tree = env.registered[0].Component()
-  const cells = Array.isArray(tree.children[0]) ? tree.children[0] : tree.children
+  const cells = cellsOf(env)
   cells[0].props.onClick()
   check('click opens the automatic row first', env.opened.join(',') === 'A')
   check('click keeps the automatic row in front', env.storage.read().join(',') === 'A,B')
@@ -602,8 +617,7 @@ function check(name, condition) {
   env.status.set(new Map(map))
   for (const row of rows) map.set(row.id, { running: false, completionUnread: true })
   env.status.set(new Map(map))
-  const tree = env.registered[0].Component()
-  const cells = (Array.isArray(tree.children[0]) ? tree.children[0] : tree.children)
+  const cells = cellsOf(env)
     .filter((cell) => cell !== null && typeof cell === 'object' && cell.type === 'button')
   check('renders at most five rows', cells.length === 5)
   check('the first five are the oldest queued', cells[0].props.title === 'Session 0'
@@ -652,10 +666,7 @@ function check(name, condition) {
   finishTurn(env, 'B', map)
   check('two rows queued', env.storage.read().join(',') === 'A,B')
 
-  const cells = () => {
-    const tree = env.registered[0].Component()
-    return Array.isArray(tree.children[0]) ? tree.children[0] : tree.children
-  }
+  const cells = () => cellsOf(env)
   check('nothing is marked while the queue is in the background',
     cells().every((cell) => cell === null || cell.props['data-current'] === undefined))
 
@@ -750,6 +761,37 @@ function check(name, condition) {
     && css.includes('background: #b45309'))
   check('the pressed look keeps an inset shadow in every state',
     css.includes('box-shadow: inset'))
+}
+
+// 29. The standing counters report pending rows and running sessions
+{
+  const env = boot()
+  env.list.set([
+    { id: 'A', displayTitle: 'Session A', subagent: null },
+    { id: 'B', displayTitle: 'Session B', subagent: null },
+  ])
+  env.setCurrent('Z')
+  const map = new Map()
+  finishTurn(env, 'A', map)
+  finishTurn(env, 'B', map)
+  check('two rows are pending', countsOf(env)[0] === 2)
+  check('nothing is running yet', countsOf(env)[1] === 0)
+
+  map.set('A', { running: true, completionUnread: false })
+  env.status.set(new Map(map))
+  check('a working session is counted', countsOf(env)[1] === 1)
+  check('its row no longer counts as pending', countsOf(env)[0] === 1)
+
+  // Subagent sessions never count: they are not part of the user's queue.
+  const sub = boot()
+  sub.list.set([{ id: 'S', displayTitle: 'Sub', subagent: { parent: 'A' } }])
+  sub.setCurrent('Z')
+  sub.status.set(new Map([['S', { running: true, completionUnread: false }]]))
+  check('a running subagent is not counted', countsOf(sub)[1] === 0)
+
+  // The counters stand on their own once the strip is gone.
+  const empty = boot()
+  check('counters render with an empty queue', countsOf(empty)[0] === 0 && countsOf(empty)[1] === 0)
 }
 
 if (failures > 0) {

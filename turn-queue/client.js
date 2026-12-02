@@ -27,8 +27,16 @@ window.__ModuleLoader__.load({
     const LOG = '[turn-queue]'
     const NS = 'turn-queue'
     const DICTS = {
-      zh: { 'menu.queue': '加入队列' },
-      en: { 'menu.queue': 'Add to queue' },
+      zh: {
+        'menu.queue': '加入队列',
+        'count.pending': '待处理',
+        'count.working': '工作中',
+      },
+      en: {
+        'menu.queue': 'Add to queue',
+        'count.pending': 'Pending',
+        'count.working': 'Working',
+      },
     }
     const STORAGE_KEY = 'turn-queue.entries.v1'
     const READ_KEY = 'turn-queue.read.v1'
@@ -46,6 +54,31 @@ window.__ModuleLoader__.load({
         box-sizing: border-box;
         border: 1px dashed var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.5));
         border-radius: 9px;
+      }
+      /* Standing counters to the right of the strip: how many rows still need
+         a look, and how many sessions are running a turn right now. */
+      .tqCounts {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 28px;
+        padding: 0 2px;
+        box-sizing: border-box;
+        color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
+        font-size: 12px;
+        line-height: 28px;
+        white-space: nowrap;
+        user-select: none;
+      }
+      .tqNum {
+        margin-left: 3px;
+        font-weight: 600;
+        color: var(--dsw-alias-label-primary, inherit);
+        font-variant-numeric: tabular-nums;
+      }
+      .tqCount {
+        display: inline-flex;
+        align-items: baseline;
       }
       .tqCard {
         display: flex;
@@ -517,7 +550,9 @@ window.__ModuleLoader__.load({
       return typeof title === 'string' && title !== '' ? title : id
     }
 
-    function createQueueArea(store, sessions, uiSession) {
+    const EMPTY_STATUS = new Map()
+
+    function createQueueArea(store, sessions, uiSession, t) {
       return function QueueArea() {
         const subscribeQueue = React.useCallback(
           (listener) => store.subscribe(listener),
@@ -543,9 +578,34 @@ window.__ModuleLoader__.load({
           () => uiSession?.current?.getSnapshot?.()?.key,
         )
 
-        // Nothing queued means nothing to show: the header row disappears
-        // entirely instead of leaving an empty placeholder behind.
-        if (entries.length === 0) return null
+        // Live status feeds the standing counters, so the pair of numbers is
+        // current even while the queue itself is empty.
+        const subscribeStatus = React.useCallback((listener) => {
+          const subscribe = uiSession?.sessionStatus?.subscribe
+          return typeof subscribe === 'function' ? subscribe(listener) : () => {}
+        }, [])
+        const status = React.useSyncExternalStore(
+          subscribeStatus,
+          () => uiSession?.sessionStatus?.getSnapshot?.() ?? EMPTY_STATUS,
+        )
+        let working = 0
+        for (const [id, row] of status) {
+          if (row?.running !== true) continue
+          const listed = snapshot.byId[id]
+          if (listed !== undefined && listed.subagent !== null && listed.subagent !== undefined) continue
+          working += 1
+        }
+        const counts = h('span', {
+          className: 'tqCounts',
+          'data-turn-queue-counts': '',
+        },
+        h('span', { className: 'tqCount', 'data-count': 'pending' },
+          t('count.pending'), h('span', { className: 'tqNum' }, String(entries.length))),
+        h('span', { className: 'tqCount', 'data-count': 'working' },
+          t('count.working'), h('span', { className: 'tqNum' }, String(working))))
+
+        // Nothing queued means no strip: the counters stay on their own.
+        if (entries.length === 0) return [null, counts]
         const cells = []
         const count = Math.min(VISIBLE, entries.length)
         for (let index = 0; index < count; index += 1) {
@@ -571,7 +631,7 @@ window.__ModuleLoader__.load({
             },
           }, label))
         }
-        return h('div', { className: 'tqFrame', 'data-turn-queue': '' }, cells)
+        return [h('div', { className: 'tqFrame', 'data-turn-queue': '' }, cells), counts]
       }
     }
 
@@ -651,7 +711,7 @@ window.__ModuleLoader__.load({
           name: 'conversation.session.header.utilities',
           id: '@local/turn-queue',
           order: -1000,
-        }, createQueueArea(store, ctx.sessions, ctx.uiSession)))
+        }, createQueueArea(store, ctx.sessions, ctx.uiSession, t)))
 
         console.log(LOG, 'queue slot registered')
       },
