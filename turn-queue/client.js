@@ -170,10 +170,6 @@ window.__ModuleLoader__.load({
       .tqCount[data-count="recover"] {
         color: var(--dsw-alias-state-error-primary, #e5484d);
       }
-      .tqCount[data-zero="true"] {
-        color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
-        background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.14));
-      }
       .tqNum {
         margin-left: 4px;
         font-weight: 600;
