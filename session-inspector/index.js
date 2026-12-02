@@ -7,7 +7,7 @@
  * signals are counts and string comparisons over events that already exist.
  */
 
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { applyEvent, createSession, evaluate, levelOf, prune, RULES } from './logic.js'
@@ -50,9 +50,25 @@ function snapshotEntry(record, now) {
 }
 
 export function apply(ctx) {
+  try {
+    return applyInner(ctx)
+  } catch (error) {
+    // The desktop client has no console; a failed compose must leave a trace.
+    try {
+      mkdirSync(stateRoot(), { recursive: true })
+      writeFileSync(join(stateRoot(), 'error.txt'), String(error?.stack ?? error), 'utf8')
+    } catch { /* nothing left to report to */ }
+    throw error
+  }
+}
+
+function applyInner(ctx) {
+  const bootAt = Date.now()
   /** @type {Map<string, {state: ReturnType<typeof createSession>, title: string, session: any}>} */
   const records = new Map()
   let lastSweep = 0
+  let ticks = 0
+  let lastPersist = 0
 
   const titleOf = (session) => {
     try {
@@ -104,6 +120,11 @@ export function apply(ctx) {
       }
       applyEvent(record.state, event, Date.now())
       evaluate(record.state, Date.now())
+      const now = Date.now()
+      if (now - lastPersist > 1000) {
+        lastPersist = now
+        persist(now)
+      }
     } catch { /* inspecting must never disturb the session it watches */ }
   })
 
@@ -132,6 +153,8 @@ export function apply(ctx) {
     })
     return {
       now,
+      bootAt,
+      ticks,
       sweptAt: lastSweep,
       counts: { alert: alerts, watch: watches, running },
       thresholds: {
@@ -146,6 +169,7 @@ export function apply(ctx) {
   const timer = setInterval(() => {
     const now = Date.now()
     lastSweep = now
+    ticks += 1
     for (const [id, record] of records) {
       try {
         if (record.state.running) {
@@ -159,7 +183,6 @@ export function apply(ctx) {
     }
     persist(now)
   }, TICK_MS)
-  if (typeof timer.unref === 'function') timer.unref()
 
   function persist(now) {
     try {
@@ -173,6 +196,23 @@ export function apply(ctx) {
   if (typeof ctx.effect === 'function') ctx.effect(() => onDispose, 'session-inspector: sweep timer')
 
   ctx.inject(['connection'], (child) => {
+    child.effect(() => {
+      const disposeLog = child.connection.fetch.register({
+        path: '/api/session-inspector/log',
+        methods: ['POST'],
+        requestBody: 'buffered',
+        fetch: async (request) => {
+          try {
+            const body = await request.json()
+            mkdirSync(stateRoot(), { recursive: true })
+            appendFileSync(join(stateRoot(), 'client.log'), `${JSON.stringify(body).slice(0, 2000)}\n`)
+          } catch { /* diagnostics only */ }
+          return new Response(null, { status: 204 })
+        },
+      })
+      return () => { if (typeof disposeLog === 'function') disposeLog() }
+    }, 'session-inspector: client trace route')
+
     child.effect(() => {
       const dispose = child.connection.fetch.register({
         path: '/api/session-inspector/state',

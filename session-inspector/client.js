@@ -23,6 +23,7 @@ window.__ModuleLoader__.load({
       zh: {
         'badge.title': '会话巡检：{n} 个会话有异常',
         'badge.idle': '巡检中：{n} 个会话在跑',
+        'badge.idleLabel': '巡检',
         'badge.alert': '异常',
         'badge.watch': '留意',
         'row.running': '运行 {n}',
@@ -34,6 +35,7 @@ window.__ModuleLoader__.load({
       en: {
         'badge.title': 'Session inspector: {n} sessions need a look',
         'badge.idle': 'Inspecting: {n} sessions running',
+        'badge.idleLabel': 'Inspect',
         'badge.alert': 'alert',
         'badge.watch': 'watch',
         'row.running': 'running {n}m',
@@ -82,6 +84,7 @@ window.__ModuleLoader__.load({
         background: currentColor;
         flex: none;
       }
+      .siLabel { font-size: 11px; letter-spacing: 0.2px; }
       .siPanel {
         position: fixed;
         z-index: 9999;
@@ -274,7 +277,7 @@ window.__ModuleLoader__.load({
             tabIndex: abnormal > 0 ? 0 : undefined,
             title: abnormal > 0 ? t('badge.title', { n: abnormal }) : t('badge.idle', { n: counts.running ?? 0 }),
             onClick: toggle,
-          }, h('span', { className: 'siDot' }), abnormal > 0 ? String(abnormal) : null),
+          }, h('span', { className: 'siDot' }), abnormal > 0 ? String(abnormal) : h('span', { className: 'siLabel' }, t('badge.idleLabel'))),
           panel,
         )
       }
@@ -297,6 +300,17 @@ window.__ModuleLoader__.load({
           document.head.appendChild(style)
           return () => { style.remove() }
         }, 'session-inspector: stylesheet')
+
+        const trace = (event, extra = {}) => {
+          try {
+            void fetch('/api/session-inspector/log', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ event, at: Date.now(), ...extra }),
+            })
+          } catch { /* diagnostics only */ }
+        }
+        trace('mount')
 
         const store = createStore()
         const Badge = createBadge(store, ctx, t)

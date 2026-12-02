@@ -6,14 +6,22 @@ import { apply } from '../index.js'
 
 function fakeContext() {
   const handlers = new Map()
-  let route = null
+  const disposers = []
+  const routes = new Map()
   const titles = new WeakMap()
 
   const child = {
-    effect: (fn) => fn(),
+    effect: (fn) => {
+      const dispose = fn()
+      if (typeof dispose === 'function') disposers.push(dispose)
+      return dispose
+    },
     connection: {
       fetch: {
-        register: (spec) => { route = spec; return () => { route = null } },
+        register: (spec) => {
+        routes.set(spec.path, spec)
+        return () => { routes.delete(spec.path) }
+      },
       },
     },
   }
@@ -26,7 +34,8 @@ function fakeContext() {
     },
     effect(fn) {
       const dispose = fn()
-      return typeof dispose === 'function' ? dispose : () => {}
+      if (typeof dispose === 'function') disposers.push(dispose)
+      return dispose
     },
     inject(_deps, fn) { fn(child) },
     get(name) {
@@ -40,7 +49,13 @@ function fakeContext() {
     for (const handler of handlers.get('session/event') ?? []) handler(session, event)
   }
 
-  return { ctx, emit, routeOf: () => route, nameSession: (session, title) => titles.set(session, title) }
+  return {
+    ctx,
+    emit,
+    routeOf: (path = '/api/session-inspector/state') => routes.get(path),
+    nameSession: (session, title) => titles.set(session, title),
+    dispose: () => disposers.splice(0).forEach((fn) => fn()),
+  }
 }
 
 const call = (callId, name, args) => ({ type: 'tool/call', data: { callId, name, arguments: JSON.stringify(args) } })
@@ -49,7 +64,7 @@ const result = (callId, text, isError = false) => ({
   data: { message: { role: 'tool', toolCallId: callId, source: { kind: 'tool', callId }, content: [{ type: 'text', text }], isError } },
 })
 
-const { ctx, emit, routeOf, nameSession } = fakeContext()
+const { ctx, emit, routeOf, nameSession, dispose } = fakeContext()
 apply(ctx)
 
 const top = { header: { id: 'session-top' } }
@@ -114,6 +129,9 @@ assert.ok(ended.level, 'a turn that just went wrong stays visible')
   const lateEntry = lateBody.sessions.find(item => item.id === 'session-late')
   assert.ok(lateEntry, 'a mid-turn session is picked up from its events')
   assert.equal(lateEntry.running, true)
+  second.dispose()
 }
+
+dispose()
 
 console.log('session-inspector host: all assertions passed')
