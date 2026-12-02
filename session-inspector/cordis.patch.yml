@@ -1,0 +1,3 @@
+- insert:
+    - id: session-inspector
+      name: '@local/session-inspector'

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Session Inspector",
+    "description": "Watches every running session for stuck behaviour: the same operation repeated, one file rewritten over and over, consecutive failures, identical results, circling reasoning, or a turn that runs past its step or time budget. The conversation header lights up, and the list shows which sessions are off track."
+  }
+}
