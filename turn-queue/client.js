@@ -859,6 +859,8 @@ window.__ModuleLoader__.load({
         // Set only by a deliberate dismissal (Esc, picking a row). Leaving the
         // pill must never latch: coming straight back has to reopen.
         const latched = React.useRef(null)
+        // Live values, so a hover can be refused before anything is drawn.
+        const values = React.useRef({})
         // Hit testing is generous vertically (the counter's own box is only
         // 20px tall inside a 28px row, so the few pixels above and below it
         // must count as "on the counter") and exact horizontally, so moving
@@ -876,6 +878,8 @@ window.__ModuleLoader__.load({
           return typeof panel.contains === 'function' && panel.contains(node)
         }
         const openAt = (kind) => {
+          // A counter reading 0 has nothing to list: hovering it stays inert.
+          if ((values.current[kind] ?? 0) <= 0) return
           const node = pillNodes.current[kind]
           if (node === null || node === undefined || typeof node.getBoundingClientRect !== 'function') return
           const rect = node.getBoundingClientRect()
@@ -1018,6 +1022,17 @@ window.__ModuleLoader__.load({
           onFocus: () => openAt(kind),
         }, label, h('span', { className: 'tqNum' }, String(value))))
 
+        values.current = {
+          pending: pendingItems.length,
+          working: workingItems.length,
+          recover: recoverItems.length,
+        }
+        // A list whose counter just dropped to zero is taken away too.
+        React.useEffect(() => {
+          if (menu === null) return
+          if ((values.current[menu] ?? 0) > 0) return
+          closeMenu('zero')
+        })
         const counts = h('span', {
           className: 'tqCounts',
           'data-turn-queue-counts': '',

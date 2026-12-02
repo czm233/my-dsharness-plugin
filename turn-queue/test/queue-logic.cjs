@@ -1097,12 +1097,41 @@ function check(name, condition) {
   env.moveTo(215, 30)
   check('coming back to it opens it again', menuOf(env) !== null)
 
+  // A counter reading 0 has nothing behind it: hovering must do nothing at all.
   const empty = boot()
   openMenu(empty, 'pending')
-  const blank = menuItems(empty)
-  check('an empty counter shows one inert row',
-    blank.length === 1 && blank[0].props['data-empty'] === 'true')
-  check('the dropdown hangs flush under the counter', menuOf(empty).props.style.top === '39px')
+  check('a zero counter does not open a list', menuOf(empty) === null)
+  openMenu(empty, 'working')
+  check('the other zero counter stays closed too', menuOf(empty) === null)
+
+  // With a row in the queue the list does open, flush under the counter.
+  const one = boot()
+  one.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
+  one.setCurrent('Z')
+  finishTurn(one, 'A', new Map())
+  openMenu(one, 'pending')
+  check('the dropdown hangs flush under the counter', menuOf(one).props.style.top === '39px')
+}
+
+// 30b. A list whose counter empties out is taken away
+{
+  const env = boot()
+  env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
+  env.setCurrent('Z')
+  finishTurn(env, 'A', new Map())
+  openMenu(env, 'pending')
+  check('the list is open while the counter reads one', menuItems(env).length === 1)
+
+  // The user sends into that session: the row leaves the queue, so the
+  // counter drops to zero and the list must go with it.
+  env.status.set(new Map([['A', { running: true, completionUnread: false }]]))
+  env.poke()
+  env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
+  env.setCurrent('Z')
+  env.poke()
+  // The close happens in an effect, so it lands on the render after the drop.
+  render(env)
+  check('an emptied counter closes its list', menuOf(env) === null)
 }
 
 // 31. A restart keeps the rows that were still waiting
