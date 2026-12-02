@@ -22,6 +22,7 @@ window.__ModuleLoader__.load({
     const DICTS = {
       zh: {
         'badge.title': '会话巡检：{n} 个会话有异常',
+        'badge.idle': '巡检中：{n} 个会话在跑',
         'badge.alert': '异常',
         'badge.watch': '留意',
         'row.running': '运行 {n}',
@@ -32,6 +33,7 @@ window.__ModuleLoader__.load({
       },
       en: {
         'badge.title': 'Session inspector: {n} sessions need a look',
+        'badge.idle': 'Inspecting: {n} sessions running',
         'badge.alert': 'alert',
         'badge.watch': 'watch',
         'row.running': 'running {n}m',
@@ -65,6 +67,13 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-state-warn-primary, #f59e0b);
         background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #f59e0b) 14%, transparent);
       }
+      .siBadge[data-level="idle"] {
+        color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
+        background: transparent;
+        opacity: 0.4;
+        padding: 0 4px;
+      }
+      .siBadge[data-level="idle"]:hover { opacity: 0.75; }
       .siBadge:hover { filter: brightness(1.08); }
       .siDot {
         width: 7px;
@@ -206,10 +215,10 @@ window.__ModuleLoader__.load({
 
         const counts = snapshot.counts ?? { alert: 0, watch: 0, running: 0 }
         const abnormal = (counts.alert ?? 0) + (counts.watch ?? 0)
-        if (abnormal === 0) return null
-        const level = (counts.alert ?? 0) > 0 ? 'alert' : 'watch'
+        const level = abnormal === 0 ? 'idle' : (counts.alert ?? 0) > 0 ? 'alert' : 'watch'
 
         const toggle = () => {
+          if (abnormal === 0) return
           if (open) { setOpen(false); return }
           const rect = badgeRef.current?.getBoundingClientRect()
           if (rect) {
@@ -261,11 +270,11 @@ window.__ModuleLoader__.load({
           h('div', {
             className: 'siBadge',
             'data-level': level,
-            role: 'button',
-            tabIndex: 0,
-            title: t('badge.title', { n: abnormal }),
+            role: abnormal > 0 ? 'button' : undefined,
+            tabIndex: abnormal > 0 ? 0 : undefined,
+            title: abnormal > 0 ? t('badge.title', { n: abnormal }) : t('badge.idle', { n: counts.running ?? 0 }),
             onClick: toggle,
-          }, h('span', { className: 'siDot' }), String(abnormal)),
+          }, h('span', { className: 'siDot' }), abnormal > 0 ? String(abnormal) : null),
           panel,
         )
       }

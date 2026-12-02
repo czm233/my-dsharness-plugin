@@ -18,7 +18,9 @@ function isChildSession(header) {
 
 /** Only top-level user sessions are inspected; subagents are their internals. */
 function inspectable(session) {
-  return !!session && !isChildSession(session.header)
+  if (!session) return false
+  if (session.header === undefined || session.header === null) return true
+  return !isChildSession(session.header)
 }
 
 function snapshotEntry(record, now) {
@@ -52,7 +54,7 @@ export function apply(ctx) {
   }
 
   const recordFor = (session) => {
-    const id = session?.header?.id
+    const id = session?.header?.id ?? session?.id
     if (typeof id !== 'string' || id.length === 0) return undefined
     let record = records.get(id)
     if (record === undefined) {
