@@ -824,14 +824,13 @@ window.__ModuleLoader__.load({
         // is painted below the tab strip and the transcript: the pointer would
         // hit those instead. The list goes into a portal on <body> instead.
         const panelNode = () => (typeof document === 'undefined' ? null : document.querySelector('[data-turn-queue-menu]'))
+        const pillNodes = React.useRef({})
         const insidePanel = (node) => {
           const panel = panelNode()
           if (panel === null || node === null || node === undefined) return false
           if (typeof panel.contains !== 'function') return false
           return panel.contains(node)
         }
-        const insideCounter = (node) => node !== null && node !== undefined
-          && typeof node.closest === 'function' && node.closest('[data-turn-queue-counts]') !== null
         const openFor = (kind, element) => {
           if (element !== null && element !== undefined && typeof element.getBoundingClientRect === 'function') {
             const rect = element.getBoundingClientRect()
@@ -839,19 +838,49 @@ window.__ModuleLoader__.load({
             // space on its way from the pill into the list.
             setAnchor({ left: Math.round(rect.left), top: Math.round(rect.bottom) - 1 })
           }
+          if (menu !== kind) trace('menu', kind, 'open')
           setMenu(kind)
+        }
+        const closeMenu = (reason) => {
+          if (menu === null) return
+          trace('menu', menu, `close:${reason}`)
+          setMenu(null)
+        }
+        // Whether the list is open is decided by where the pointer is, not by
+        // the order enter/leave events happen to arrive in. A pair of leave and
+        // enter edges on the same pixel used to flap the panel open and shut;
+        // a geometric test cannot.
+        const holdsPointer = (x, y) => {
+          const covers = (node) => {
+            if (node === null || node === undefined || typeof node.getBoundingClientRect !== 'function') return false
+            const rect = node.getBoundingClientRect()
+            if (rect.width === 0 && rect.height === 0) return false
+            const slack = 3
+            return x >= rect.left - slack && x <= rect.right + slack
+              && y >= rect.top - slack && y <= rect.bottom + slack
+          }
+          return covers(menu === null ? null : pillNodes.current[menu]) || covers(panelNode())
         }
         React.useEffect(() => {
           if (menu === null) return undefined
-          const onKey = (event) => { if (event?.key === 'Escape') setMenu(null) }
-          const onMove = () => setMenu(null)
+          const onKey = (event) => { if (event?.key === 'Escape') closeMenu('escape') }
+          const onPointer = (event) => {
+            if (holdsPointer(event.clientX, event.clientY)) return
+            closeMenu('pointer-out')
+          }
+          const onScroll = () => closeMenu('scroll')
+          const onBlur = () => closeMenu('window-blur')
           window.addEventListener('keydown', onKey)
-          window.addEventListener('scroll', onMove, true)
-          window.addEventListener('resize', onMove)
+          window.addEventListener('mousemove', onPointer, true)
+          window.addEventListener('scroll', onScroll, true)
+          window.addEventListener('resize', onScroll)
+          window.addEventListener('blur', onBlur)
           return () => {
             window.removeEventListener('keydown', onKey)
-            window.removeEventListener('scroll', onMove, true)
-            window.removeEventListener('resize', onMove)
+            window.removeEventListener('mousemove', onPointer, true)
+            window.removeEventListener('scroll', onScroll, true)
+            window.removeEventListener('resize', onScroll)
+            window.removeEventListener('blur', onBlur)
           }
         }, [menu])
 
@@ -899,7 +928,7 @@ window.__ModuleLoader__.load({
             title: item.title,
             'data-session': item.id,
             onClick: () => {
-              setMenu(null)
+              closeMenu('row')
               void store.open({ id: item.id })
             },
           }, item.title))
@@ -910,22 +939,19 @@ window.__ModuleLoader__.load({
         const counter = (kind, label, value) => h('span', {
           key: kind,
           className: 'tqCountWrap',
-          onMouseLeave: (event) => {
-            if (insidePanel(event?.relatedTarget)) return
-            setMenu(null)
-          },
           onBlur: (event) => {
             const next = event?.relatedTarget
             // Focusing a row in the list is not leaving the counter; closing
             // here would unmount the row before its click could land.
             if (insidePanel(next)) return
             if (next !== null && next !== undefined && event.currentTarget.contains?.(next) !== false) return
-            setMenu(null)
+            closeMenu('blur')
           },
         },
         h('button', {
           type: 'button',
           className: 'tqCount',
+          ref: (node) => { pillNodes.current[kind] = node },
           'data-count': kind,
           'data-zero': value === 0 ? 'true' : undefined,
           'data-open': menu === kind ? 'true' : undefined,
@@ -943,15 +969,23 @@ window.__ModuleLoader__.load({
         counter('working', t('count.working'), workingItems.length),
         recoverItems.length > 0 ? counter('recover', t('count.recover'), recoverItems.length) : null)
 
+        // Keep the list glued to its pill even if the counters shift while the
+        // list is up (a digit appears in the queue, the title grows, ...).
+        let spot = anchor
+        if (menu !== null) {
+          const pill = pillNodes.current[menu]
+          if (pill !== null && pill !== undefined && typeof pill.getBoundingClientRect === 'function') {
+            const rect = pill.getBoundingClientRect()
+            if (rect.width !== 0 || rect.height !== 0) {
+              spot = { left: Math.round(rect.left), top: Math.round(rect.bottom) - 1 }
+            }
+          }
+        }
         const menuNode = menu === null ? null : ReactDOM.createPortal(h('div', {
           className: 'tqMenu',
           'data-turn-queue-menu': '',
           role: 'menu',
-          style: { left: `${anchor.left}px`, top: `${anchor.top}px` },
-          onMouseLeave: (event) => {
-            if (insideCounter(event?.relatedTarget)) return
-            setMenu(null)
-          },
+          style: { left: `${spot.left}px`, top: `${spot.top}px` },
         }, listOf(menu)), document.body)
 
         // Nothing queued means no strip: the counters stay on their own.

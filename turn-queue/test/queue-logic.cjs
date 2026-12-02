@@ -62,11 +62,18 @@ function makeStatus() {
 
 function load(sandbox) {
   let captured
+  const listeners = []
   sandbox.window = {
     __ModuleLoader__: {
       load(entry) { captured = entry.factory(sandbox.require) },
     },
+    addEventListener(type, handler) { listeners.push({ type, handler }) },
+    removeEventListener(type, handler) {
+      const index = listeners.findIndex((item) => item.type === type && item.handler === handler)
+      if (index !== -1) listeners.splice(index, 1)
+    },
   }
+  sandbox.__listeners__ = listeners
   const hooks = sandbox.__hooks__
   sandbox.require = (name) => {
     if (name === 'react') {
@@ -84,7 +91,17 @@ function load(sandbox) {
             hooks.values[index] = typeof next === 'function' ? next(hooks.values[index]) : next
           }]
         },
-        useEffect: (run) => { if (hooks.effects) run(); },
+        // Effects run per render; the previous cleanup of the same slot is
+        // invoked first so listeners do not pile up.
+        useEffect: (run) => {
+          const index = hooks.index
+          hooks.index += 1
+          if (!hooks.effects) return
+          const previous = hooks.cleanups[index]
+          if (typeof previous === 'function') previous()
+          const cleanup = run()
+          hooks.cleanups[index] = typeof cleanup === 'function' ? cleanup : undefined
+        },
         useRef: (value) => ({ current: value }),
       }
     }
@@ -131,7 +148,7 @@ function boot(existing) {
     Map, Set, JSON, Object, Array, Number, String, Promise, Error,
     setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => {},
   }
-  const hooks = { index: 0, values: [], effects: false }
+  const hooks = { index: 0, values: [], cleanups: [], effects: true }
   sandbox.__hooks__ = hooks
   const mod = load(sandbox)
   let goalPhase = 'complete'
@@ -180,6 +197,16 @@ function boot(existing) {
   return {
     storage, list, status, opened, registered, icons, ctx, clock, menus, archived, hooks,
     setPanel: (node) => { sandbox.__panel__ = node },
+    moveTo: (x, y) => {
+      for (const item of [...sandbox.__listeners__]) {
+        if (item.type === 'mousemove') item.handler({ clientX: x, clientY: y })
+      }
+    },
+    key: (value) => {
+      for (const item of [...sandbox.__listeners__]) {
+        if (item.type === 'keydown') item.handler({ key: value })
+      }
+    },
     styles: sandbox.__styles__ ?? [],
     setGoal: (phase) => { goalPhase = phase },
     setCurrent: setCurrentKey,
@@ -903,15 +930,15 @@ function check(name, condition) {
   check('the working dropdown lists the running session', working.length === 1)
   check('only the running session is listed', working[0].children[0] === 'Session C')
 
-  // The list hangs flush off the counter and is its child, so leaving the
-  // counter closes it at once instead of after a delay.
-  const workingWrap = counterNodes(env).find((node) => counterButton(node).props['data-count'] === 'working')
-  const row = { closest: () => row }
-  env.setPanel({ contains: (node) => node === row })
-  workingWrap.props.onMouseLeave({ relatedTarget: row })
-  check('heading from the pill into the list keeps it open', menuOf(env) !== null)
-  workingWrap.props.onMouseLeave({ relatedTarget: null })
-  check('leaving the counter closes the list at once', menuOf(env) === null)
+  // Openness follows the pointer's position, so moving from the pill onto the
+  // list keeps it up and moving anywhere else drops it at once.
+  env.setPanel({
+    getBoundingClientRect: () => ({ left: 120, top: 39, right: 290, bottom: 300, width: 170, height: 261 }),
+  })
+  env.moveTo(200, 120)
+  check('the pointer over the list keeps it open', menuOf(env) !== null)
+  env.moveTo(200, 600)
+  check('the pointer away from both closes it at once', menuOf(env) === null)
 
   const empty = boot()
   openMenu(empty, 'pending')
