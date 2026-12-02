@@ -432,11 +432,14 @@ window.__ModuleLoader__.load({
        * the session: active rounds continue by themselves, and paused or blocked
        * rounds are waiting on the user rather than finishing work.
        */
+      // Only an armed goal keeps working on its own: paused, blocked and
+      // complete all mean the session is really waiting for the user. Treating
+      // a paused goal as unfinished silently ate its completion row.
       const hasUnfinishedGoal = (id) => {
         try {
           const binding = typeof ctx.sessions.binding === 'function' ? ctx.sessions.binding(id) : undefined
           const phase = binding?.session?.projections?.faceOf?.('goal')?.getSnapshot?.()?.goal?.phase
-          return phase !== undefined && phase !== null && phase !== 'complete'
+          return phase === 'active'
         } catch {
           return false
         }
@@ -515,18 +518,10 @@ window.__ModuleLoader__.load({
         // cursor; the row only settles once the user looks away.
         if (lastOnScreen !== undefined && lastOnScreen !== onScreen) {
           const left = entries.find((entry) => entry.id === lastOnScreen && entry.parked !== true)
-          if (left !== undefined) {
-            // A session the user worked in does not need a row at all: it went
-            // busy while they were looking at it, so leaving it retires the row
-            // instead of parking it behind the rest.
-            const row = status.get(left.id)
-            const busy = row?.running === true
-              && (row.pendingInteraction === undefined || row.pendingInteraction === null)
-            if (busy) {
-              entries = entries.filter((entry) => entry !== left)
-              changed = true
-            } else if (markParked(left)) changed = true
-          }
+          // Leaving only parks the row: opening a row and walking away must
+          // never lose it. A session that went busy while it was on screen has
+          // already had its row retired by the working rule below.
+          if (left !== undefined && markParked(left)) changed = true
         }
         lastOnScreen = onScreen
         const runningNow = new Set()
@@ -586,7 +581,11 @@ window.__ModuleLoader__.load({
         baseline = false
         // Drop entries whose task turned out to still belong to a live goal.
         const beforeGoalFilter = entries.length
-        entries = entries.filter((entry) => entry.kind !== 'done' || !hasUnfinishedGoal(entry.id))
+        entries = entries.filter((entry) => {
+          if (entry.kind !== 'done' || !hasUnfinishedGoal(entry.id)) return true
+          trace('drop', entry.id, 'goal')
+          return false
+        })
         if (entries.length !== beforeGoalFilter) changed = true
         if (pruneMissing()) changed = true
         if (pruneRead()) changed = true

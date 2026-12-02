@@ -420,12 +420,13 @@ function check(name, condition) {
   env.setGoal('active')
   let map = finishTurn(env, 'A')
   check('active goal is not queued', env.storage.read().length === 0)
+  // A paused goal is not continuing on its own, so its completion is real.
   env.setGoal('paused')
   env.status.set(new Map(map))
-  check('paused goal is not queued', env.storage.read().length === 0)
+  check('a paused goal still queues its completion', env.storage.read().join(',') === 'A')
   env.setGoal('complete')
   env.status.set(new Map(map))
-  check('settled goal is queued', env.storage.read().join(',') === 'A')
+  check('a settled goal is queued', env.storage.read().join(',') === 'A')
 }
 
 // 6. An entry is withdrawn when its goal stops being complete
@@ -437,7 +438,29 @@ function check(name, condition) {
   check('completed goal is queued', env.storage.read().join(',') === 'A')
   env.setGoal('paused')
   env.status.set(new Map(map))
-  check('unfinished goal withdraws the entry', env.storage.read().length === 0)
+  check('a paused goal does not withdraw the row', env.storage.read().join(',') === 'A')
+  env.setGoal('active')
+  env.status.set(new Map(map))
+  check('an armed goal withdraws the row', env.storage.read().length === 0)
+}
+
+// 6b. A paused goal keeps its row through a click (the row used to vanish)
+{
+  const env = boot()
+  env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
+  env.setGoal('complete')
+  const map = finishTurn(env, 'A')
+  env.setGoal('paused')
+  env.status.set(new Map(map))
+  check('a paused goal leaves the row in place', env.storage.read().join(',') === 'A')
+
+  cellsOf(env)[0].props.onClick()
+  check('clicking it opens the session', env.opened.join(',') === 'A')
+  check('the row is still queued after the click', env.storage.read().join(',') === 'A')
+
+  env.switchTo('Z')
+  check('leaving parks it instead of dropping it', env.storage.read().join(',') === 'A')
+  check('the parked row is still there', readRaw(env)[0].parked === true)
 }
 
 // 7. Subagent sessions never enter the queue
