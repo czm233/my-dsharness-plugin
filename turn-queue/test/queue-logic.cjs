@@ -981,16 +981,14 @@ function check(name, condition) {
   // The counters stand on their own once the strip is gone.
   const empty = boot()
   check('counters render with an empty queue', countsOf(empty)[0] === 0 && countsOf(empty)[1] === 0)
-  check('a zero counter is dimmed', countNodes(empty).every((node) => node.props['data-zero'] === 'true'))
-  check('a busy counter drops the dimming', (() => {
-    const busy = boot()
-    busy.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
-    busy.setCurrent('Z')
-    finishTurn(busy, 'A', new Map())
-    return countNodes(busy)[0].props['data-zero'] === undefined
-  })())
+  // A zero keeps its own colour: nothing about the counters goes grey.
+  check('a zero counter carries no dimming flag',
+    countNodes(empty).every((node) => node.props['data-zero'] === undefined))
+  check('the zero counter keeps the pending hue',
+    countNodes(empty)[0].props['data-count'] === 'pending')
 
   const css = empty.styles.map((element) => element.textContent).join('\n')
+  check('no grey rule is left for zero values', css.includes('data-zero') === false)
   check('pending wears the warn hue',
     css.includes('.tqCount {') && css.includes('var(--dsw-alias-state-warn-primary'))
   check('working wears the link hue',

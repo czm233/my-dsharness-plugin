@@ -1022,7 +1022,6 @@ window.__ModuleLoader__.load({
           className: 'tqCount',
           ref: (node) => { pillNodes.current[kind] = node },
           'data-count': kind,
-          'data-zero': value === 0 ? 'true' : undefined,
           'data-open': menu === kind ? 'true' : undefined,
           'aria-haspopup': 'menu',
           'aria-expanded': menu === kind ? 'true' : 'false',
