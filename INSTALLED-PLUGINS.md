@@ -21,6 +21,7 @@
 | edit-restart | 修改重发 | 0.22.6 | 0.22.4（0.22.5/0.22.6 等验收后登记） |
 | side-chat | 侧边对话 | 0.5.0 | ✓ 0.5.0 |
 | session-highlight | UI·会话高亮 | 0.1.1 | ✓ 0.1.1 |
+| session-inspector | 会话巡检 | 0.1.0 | ✓ 0.1.0 |
 | turn-cost | 本轮费用 | 1.18.0 | ✓ 1.18.0 |
 | turn-queue | 完成队列 | 0.9.4 | ✓ 0.9.4 |
 
@@ -43,7 +44,7 @@
 ## 另一台电脑补装步骤
 
 1. 本仓库 `git pull`，确认 `cordis.patch.yml` 的 `plugin-market.indexes` 已登记本仓库 raw 地址（详见 [WINDOWS-SETUP.md](WINDOWS-SETUP.md)）；
-2. 商店里逐个安装上表 11 个自研插件（target = 目录名）；
+2. 商店里逐个安装上表全部自研插件（target = 目录名）；
 3. 按 npm 包名安装 3 个第三方插件；
 4. 安装即自动写入 profile 的 bundles 登记表，重载界面生效。
 
