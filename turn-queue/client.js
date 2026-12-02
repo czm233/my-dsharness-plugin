@@ -405,7 +405,12 @@ window.__ModuleLoader__.load({
       }
       const isSubagent = (id) => {
         const row = sessionRow(id)
-        return row !== undefined && row.subagent !== null && row.subagent !== undefined
+        if (row === undefined || row === null) return false
+        // The roster marks delegated work as `origin: 'subagent'`; only a
+        // continuable child also carries a `subagent` address. Checking just
+        // the address let ordinary subagents through into the queue.
+        if (row.origin === 'subagent') return true
+        return row.subagent !== undefined && row.subagent !== null
       }
       const isArchived = (id) => {
         try {
@@ -462,8 +467,8 @@ window.__ModuleLoader__.load({
       const pruneMissing = () => {
         const before = entries.length
         entries = entries.filter((entry) => {
-          if (exists(entry.id) && !isArchived(entry.id)) return true
-          trace('drop', entry.id, isArchived(entry.id) ? 'archived' : 'missing')
+          if (exists(entry.id) && !isArchived(entry.id) && !isSubagent(entry.id)) return true
+          trace('drop', entry.id, isArchived(entry.id) ? 'archived' : isSubagent(entry.id) ? 'subagent' : 'missing')
           return false
         })
         return entries.length !== before

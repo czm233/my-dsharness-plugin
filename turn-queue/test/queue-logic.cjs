@@ -452,6 +452,43 @@ function check(name, condition) {
   check('subagent completion is filtered', env.storage.read().join(',') === 'A')
 }
 
+// 7b. A delegated session is recognised by origin, not just by a child address
+{
+  const env = boot()
+  env.list.set([
+    { id: 'A', displayTitle: 'Session A', origin: 'main' },
+    { id: 'S', displayTitle: 'Delegated', origin: 'subagent', parentId: 'A' },
+  ])
+  const map = finishTurn(env, 'A')
+  finishTurn(env, 'S', map)
+  check('a subagent row without a child address is still filtered',
+    env.storage.read().join(',') === 'A')
+  check('the working counter ignores subagents', countsOf(env)[1] === 0)
+}
+
+// 7c. A subagent that somehow got queued is dropped on the next pass
+{
+  const env = boot()
+  env.list.set([
+    { id: 'A', displayTitle: 'Session A', origin: 'main' },
+    { id: 'S', displayTitle: 'Delegated', origin: 'subagent', parentId: 'A' },
+  ])
+  const map = finishTurn(env, 'A')
+  finishTurn(env, 'S', map)
+  env.storage.setItem('turn-queue.entries.v1', JSON.stringify([
+    { id: 'S', kind: 'done', token: 'c:1:1', at: 1 },
+    { id: 'A', kind: 'done', token: 'c:2:2', at: 2 },
+  ]))
+  // Reload from that storage so the stray row is really in the queue.
+  const next = boot({ storage: env.storage, clock: { now: 400000 } })
+  next.list.set([
+    { id: 'A', displayTitle: 'Session A', origin: 'main' },
+    { id: 'S', displayTitle: 'Delegated', origin: 'subagent', parentId: 'A' },
+  ])
+  next.poke()
+  check('a queued subagent is pruned', next.storage.read().join(',') === 'A')
+}
+
 // 8. A session waiting on the user is queued immediately
 {
   const env = boot()
