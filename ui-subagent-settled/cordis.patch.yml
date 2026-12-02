@@ -1,0 +1,3 @@
+- insert:
+    - id: ui-subagent-settled
+      name: '@local/ui-subagent-settled'

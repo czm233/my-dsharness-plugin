@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "UI · Subagent settled",
+    "description": "Appearance only, no behaviour change: subagent rows whose run has settled (completed / failed / cancelled / interrupted) are dimmed and get a small Settled badge in the agent run panels, while running rows keep their green dot, so the panels no longer read as if everything were still running. Uninstalling restores the stock look."
+  }
+}
