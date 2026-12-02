@@ -60,6 +60,9 @@ window.__ModuleLoader__.load({
       /* Standing counters to the right of the strip: how many rows still need
          a look, and how many sessions are running a turn right now. Each one
          wears its own state colour, and fades to grey while the number is 0. */
+      .tqCountWrap {
+        display: inline-flex;
+      }
       .tqCounts {
         display: flex;
         align-items: center;
@@ -106,7 +109,7 @@ window.__ModuleLoader__.load({
         padding: 4px;
         box-sizing: border-box;
         border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28));
-        border-radius: 10px;
+        border-radius: 0 0 10px 10px;
         background: var(--dsw-alias-bg-layer-2, #262626);
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
       }
@@ -653,23 +656,16 @@ window.__ModuleLoader__.load({
         // the pointer travel from the counter down into the panel.
         const [menu, setMenu] = React.useState(null)
         const [anchor, setAnchor] = React.useState({ left: 0, top: 0 })
-        const hoverTimer = React.useRef(0)
-        const cancelClose = () => { clearTimeout(hoverTimer.current) }
-        const scheduleClose = () => {
-          cancelClose()
-          hoverTimer.current = setTimeout(() => setMenu(null), 160)
-        }
         const openFor = (kind, element) => {
-          cancelClose()
-          if (element === null || element === undefined || typeof element.getBoundingClientRect !== 'function') {
-            setMenu(kind)
-            return
+          if (element !== null && element !== undefined && typeof element.getBoundingClientRect === 'function') {
+            const rect = element.getBoundingClientRect()
+            // Flush with the counter's bottom edge: the pointer travels from
+            // the pill straight into the panel without crossing empty space,
+            // so the list can vanish the very moment the pointer leaves.
+            setAnchor({ left: Math.round(rect.left), top: Math.round(rect.bottom) })
           }
-          const rect = element.getBoundingClientRect()
-          setAnchor({ left: Math.round(rect.left), top: Math.round(rect.bottom + 6) })
           setMenu(kind)
         }
-        React.useEffect(() => () => { clearTimeout(hoverTimer.current) }, [])
         React.useEffect(() => {
           if (menu === null) return undefined
           const onKey = (event) => { if (event?.key === 'Escape') setMenu(null) }
@@ -706,36 +702,9 @@ window.__ModuleLoader__.load({
           title: titleOf(snapshot, entry.id),
         }))
         const itemsOf = (kind) => (kind === 'working' ? workingItems : pendingItems)
-        const countButton = (kind, label, value) => h('button', {
-          key: kind,
-          type: 'button',
-          className: 'tqCount',
-          'data-count': kind,
-          'data-zero': value === 0 ? 'true' : undefined,
-          'data-open': menu === kind ? 'true' : undefined,
-          'aria-haspopup': 'menu',
-          'aria-expanded': menu === kind ? 'true' : 'false',
-          onMouseEnter: (event) => { openFor(kind, event?.currentTarget) },
-          onMouseLeave: () => { scheduleClose() },
-          onFocus: (event) => { openFor(kind, event?.currentTarget) },
-          onBlur: () => { scheduleClose() },
-        }, label, h('span', { className: 'tqNum' }, String(value)))
-        const counts = h('span', {
-          className: 'tqCounts',
-          'data-turn-queue-counts': '',
-        },
-        countButton('pending', t('count.pending'), pendingItems.length),
-        countButton('working', t('count.working'), workingItems.length))
 
-        const menuNode = menu === null ? null : h('div', {
-          className: 'tqMenu',
-          'data-turn-queue-menu': '',
-          role: 'menu',
-          style: { left: `${anchor.left}px`, top: `${anchor.top}px` },
-          onMouseEnter: () => { cancelClose() },
-          onMouseLeave: () => { scheduleClose() },
-        }, (() => {
-          const items = itemsOf(menu)
+        const listOf = (kind) => {
+          const items = itemsOf(kind)
           if (items.length === 0) {
             return h('div', { className: 'tqMenuItem', 'data-empty': 'true' }, t('count.empty'))
           }
@@ -751,10 +720,46 @@ window.__ModuleLoader__.load({
               void store.open({ id: item.id })
             },
           }, item.title))
-        })())
+        }
+
+        // The panel is a child of the counter, so leaving for the list never
+        // counts as leaving; both vanish together as soon as the pointer goes.
+        const counter = (kind, label, value) => h('span', {
+          key: kind,
+          className: 'tqCountWrap',
+          onMouseLeave: () => { setMenu(null) },
+          onBlur: (event) => {
+            const next = event?.relatedTarget
+            if (next === null || next === undefined || event.currentTarget.contains?.(next) === false) setMenu(null)
+          },
+        },
+        h('button', {
+          type: 'button',
+          className: 'tqCount',
+          'data-count': kind,
+          'data-zero': value === 0 ? 'true' : undefined,
+          'data-open': menu === kind ? 'true' : undefined,
+          'aria-haspopup': 'menu',
+          'aria-expanded': menu === kind ? 'true' : 'false',
+          onMouseEnter: (event) => { openFor(kind, event?.currentTarget) },
+          onFocus: (event) => { openFor(kind, event?.currentTarget) },
+        }, label, h('span', { className: 'tqNum' }, String(value))),
+        menu === kind ? h('div', {
+          className: 'tqMenu',
+          'data-turn-queue-menu': '',
+          role: 'menu',
+          style: { left: `${anchor.left}px`, top: `${anchor.top}px` },
+        }, listOf(kind)) : null)
+
+        const counts = h('span', {
+          className: 'tqCounts',
+          'data-turn-queue-counts': '',
+        },
+        counter('pending', t('count.pending'), pendingItems.length),
+        counter('working', t('count.working'), workingItems.length))
 
         // Nothing queued means no strip: the counters stay on their own.
-        if (entries.length === 0) return [null, counts, menuNode]
+        if (entries.length === 0) return [null, counts]
         const cells = []
         const count = Math.min(VISIBLE, entries.length)
         for (let index = 0; index < count; index += 1) {
@@ -780,7 +785,7 @@ window.__ModuleLoader__.load({
             },
           }, label))
         }
-        return [h('div', { className: 'tqFrame', 'data-turn-queue': '' }, cells), counts, menuNode]
+        return [h('div', { className: 'tqFrame', 'data-turn-queue': '' }, cells), counts]
       }
     }
 

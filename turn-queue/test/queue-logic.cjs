@@ -209,15 +209,34 @@ function menuItems(env) {
   return menu === null ? [] : menu.children.flat().filter((node) => node !== null && node !== undefined)
 }
 
-/** The open dropdown node, if one is showing. */
+/** The open dropdown node, if one is showing (it lives inside its counter). */
 function menuOf(env) {
-  return render(env).find((node) => node.props !== undefined && node.props['data-turn-queue-menu'] !== undefined) ?? null
+  const stack = [...render(env)]
+  while (stack.length > 0) {
+    const node = stack.pop()
+    if (node === null || node === undefined || typeof node !== 'object') continue
+    if (node.props !== undefined && node.props['data-turn-queue-menu'] !== undefined) return node
+    const children = Array.isArray(node.children) ? node.children.flat() : []
+    for (const child of children) if (child !== null && child !== undefined) stack.push(child)
+  }
+  return null
+}
+
+/** The two counter wrappers, in order. */
+function counterNodes(env) {
+  const counts = render(env).find((node) => node.props !== undefined && node.props['data-turn-queue-counts'] !== undefined)
+  return counts === undefined ? [] : counts.children.filter((node) => node !== null && node !== undefined)
+}
+
+/** The button inside a counter wrapper. */
+function counterButton(node) {
+  return node.children[0]
 }
 
 /** Open one counter's dropdown by hovering it. */
 function openMenu(env, kind) {
-  const button = countNodes(env).find((node) => node.props['data-count'] === kind)
-  button.props.onMouseEnter({ currentTarget: { getBoundingClientRect: () => ({ left: 120, bottom: 40 }) } })
+  const wrap = counterNodes(env).find((node) => counterButton(node).props['data-count'] === kind)
+  counterButton(wrap).props.onMouseEnter({ currentTarget: { getBoundingClientRect: () => ({ left: 120, bottom: 40 }) } })
 }
 
 /** Rendered queue cells (one button per visible row). */
@@ -227,10 +246,9 @@ function cellsOf(env) {
   return frame.children.flat().filter((cell) => cell !== null && cell !== undefined)
 }
 
-/** Rendered standing counters, as the two span nodes. */
+/** Rendered standing counters, as the two counter buttons. */
 function countNodes(env) {
-  const counts = render(env).find((node) => node.props !== undefined && node.props['data-turn-queue-counts'] !== undefined)
-  return counts === undefined ? [] : counts.children
+  return counterNodes(env).map((node) => counterButton(node))
 }
 
 /** Rendered standing counters, as `[pending, working]` numbers. */
@@ -876,20 +894,18 @@ function check(name, condition) {
   check('the working dropdown lists the running session', working.length === 1)
   check('only the running session is listed', working[0].children[0] === 'Session C')
 
-  // Leaving the counter starts the close timer; coming back into the panel
-  // cancels it, so the pointer can travel down into the list.
-  const workingButton = countNodes(env).find((node) => node.props['data-count'] === 'working')
-  workingButton.props.onMouseLeave()
-  check('the list survives the trip to the panel', menuOf(env) !== null)
-  menuOf(env).props.onMouseEnter()
-  menuOf(env).props.onMouseLeave()
+  // The list hangs flush off the counter and is its child, so leaving the
+  // counter closes it at once instead of after a delay.
+  const workingWrap = counterNodes(env).find((node) => counterButton(node).props['data-count'] === 'working')
+  workingWrap.props.onMouseLeave()
+  check('leaving the counter closes the list at once', menuOf(env) === null)
 
   const empty = boot()
   openMenu(empty, 'pending')
   const blank = menuItems(empty)
   check('an empty counter shows one inert row',
     blank.length === 1 && blank[0].props['data-empty'] === 'true')
-  check('the dropdown hangs under the counter', menuOf(empty).props.style.top === '46px')
+  check('the dropdown hangs flush under the counter', menuOf(empty).props.style.top === '40px')
 }
 
 if (failures > 0) {
