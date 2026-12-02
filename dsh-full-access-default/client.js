@@ -142,6 +142,16 @@ window.__ModuleLoader__.load({
       inject: ['configForms', 'locale'],
       apply(ctx) {
         report('client/apply', { hasConfigForms: ctx.get('configForms') !== undefined })
+        // TEMP DIAG (ui-subagent-settled 排查): 枚举模块加载器与各插件样式表，用完即删
+        try {
+          const loader = window.__ModuleLoader__
+          const loaderKeys = loader ? Object.keys(loader) : []
+          const styles = Array.from(document.querySelectorAll('style[data-plugin]')).map(x => x.dataset.plugin)
+          const settled = !!document.head.querySelector('style[data-plugin="@local/ui-subagent-settled"]')
+          report('temp/enum', { loaderKeys, styles, settledStylePresent: settled, href: location.href })
+        } catch (e) {
+          report('temp/enum-error', { message: String(e && e.message || e) })
+        }
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'full-access-default: settings row dictionary')
         const t = ctx.locale.bind(NS)
         const access = ctx.locale.bind(ACCESS_NS)

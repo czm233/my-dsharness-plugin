@@ -75,11 +75,20 @@ window.__ModuleLoader__.load({
         settledRows: document.querySelectorAll(WR_SEL).length,
         teamMatches: document.querySelectorAll(TEAM_SEL).length,
       }
+      const body = JSON.stringify({ event: 'client-loaded', href: location.href, lang: document.documentElement.lang || '', counts })
       try {
         fetch('/api/ui-subagent-settled/log', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ event: 'client-loaded', href: location.href, lang: document.documentElement.lang || '', counts }),
+          body,
+        }).catch(() => {})
+      } catch {}
+      try {
+        // 双通道：借已验证可用的 full-access 落盘路由，防本插件路由未注册
+        fetch('/api/full-access-default/log', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ event: 'ui-subagent-settled/client-loaded', detail: { counts, href: location.href }, at: new Date().toISOString() }),
         }).catch(() => {})
       } catch {}
     }
