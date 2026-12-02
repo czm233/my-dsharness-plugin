@@ -82,6 +82,7 @@ function load(sandbox) {
           }]
         },
         useEffect: (run) => { if (hooks.effects) run(); },
+        useRef: (value) => ({ current: value }),
       }
     }
     if (name === '@deepseek-ai/dsh-client-ui-primitives') {
@@ -213,10 +214,10 @@ function menuOf(env) {
   return render(env).find((node) => node.props !== undefined && node.props['data-turn-queue-menu'] !== undefined) ?? null
 }
 
-/** Open one counter's dropdown by clicking it. */
+/** Open one counter's dropdown by hovering it. */
 function openMenu(env, kind) {
   const button = countNodes(env).find((node) => node.props['data-count'] === kind)
-  button.props.onClick({ currentTarget: { getBoundingClientRect: () => ({ left: 120, bottom: 40 }) } })
+  button.props.onMouseEnter({ currentTarget: { getBoundingClientRect: () => ({ left: 120, bottom: 40 }) } })
 }
 
 /** Rendered queue cells (one button per visible row). */
@@ -875,8 +876,13 @@ function check(name, condition) {
   check('the working dropdown lists the running session', working.length === 1)
   check('only the running session is listed', working[0].children[0] === 'Session C')
 
-  openMenu(env, 'working')
-  check('clicking the open counter closes it', menuOf(env) === null)
+  // Leaving the counter starts the close timer; coming back into the panel
+  // cancels it, so the pointer can travel down into the list.
+  const workingButton = countNodes(env).find((node) => node.props['data-count'] === 'working')
+  workingButton.props.onMouseLeave()
+  check('the list survives the trip to the panel', menuOf(env) !== null)
+  menuOf(env).props.onMouseEnter()
+  menuOf(env).props.onMouseLeave()
 
   const empty = boot()
   openMenu(empty, 'pending')

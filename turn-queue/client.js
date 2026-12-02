@@ -95,9 +95,6 @@ window.__ModuleLoader__.load({
       .tqCount[data-open="true"] {
         background: color-mix(in srgb, currentColor 34%, transparent);
       }
-      .tqCount[data-zero="true"] {
-        cursor: default;
-      }
       /* Dropdown under a counter: fixed so the header never clips it. */
       .tqMenu {
         position: fixed;
@@ -652,26 +649,35 @@ window.__ModuleLoader__.load({
           () => uiSession?.current?.getSnapshot?.()?.key,
         )
 
-        // Each counter opens a dropdown of the sessions behind its number.
+        // Each counter drops its list open on hover; a short grace period lets
+        // the pointer travel from the counter down into the panel.
         const [menu, setMenu] = React.useState(null)
         const [anchor, setAnchor] = React.useState({ left: 0, top: 0 })
+        const hoverTimer = React.useRef(0)
+        const cancelClose = () => { clearTimeout(hoverTimer.current) }
+        const scheduleClose = () => {
+          cancelClose()
+          hoverTimer.current = setTimeout(() => setMenu(null), 160)
+        }
+        const openFor = (kind, element) => {
+          cancelClose()
+          if (element === null || element === undefined || typeof element.getBoundingClientRect !== 'function') {
+            setMenu(kind)
+            return
+          }
+          const rect = element.getBoundingClientRect()
+          setAnchor({ left: Math.round(rect.left), top: Math.round(rect.bottom + 6) })
+          setMenu(kind)
+        }
+        React.useEffect(() => () => { clearTimeout(hoverTimer.current) }, [])
         React.useEffect(() => {
           if (menu === null) return undefined
-          const close = (event) => {
-            const target = event?.target
-            if (target !== null && target !== undefined && typeof target.closest === 'function'
-              && (target.closest('[data-turn-queue-counts]') !== null
-                || target.closest('[data-turn-queue-menu]') !== null)) return
-            setMenu(null)
-          }
           const onKey = (event) => { if (event?.key === 'Escape') setMenu(null) }
           const onMove = () => setMenu(null)
-          window.addEventListener('mousedown', close, true)
           window.addEventListener('keydown', onKey)
           window.addEventListener('scroll', onMove, true)
           window.addEventListener('resize', onMove)
           return () => {
-            window.removeEventListener('mousedown', close, true)
             window.removeEventListener('keydown', onKey)
             window.removeEventListener('scroll', onMove, true)
             window.removeEventListener('resize', onMove)
@@ -700,11 +706,6 @@ window.__ModuleLoader__.load({
           title: titleOf(snapshot, entry.id),
         }))
         const itemsOf = (kind) => (kind === 'working' ? workingItems : pendingItems)
-        const toggleMenu = (kind, event) => {
-          const rect = event.currentTarget.getBoundingClientRect()
-          setMenu((current) => (current === kind ? null : kind))
-          setAnchor({ left: Math.round(rect.left), top: Math.round(rect.bottom + 6) })
-        }
         const countButton = (kind, label, value) => h('button', {
           key: kind,
           type: 'button',
@@ -714,7 +715,10 @@ window.__ModuleLoader__.load({
           'data-open': menu === kind ? 'true' : undefined,
           'aria-haspopup': 'menu',
           'aria-expanded': menu === kind ? 'true' : 'false',
-          onClick: (event) => { toggleMenu(kind, event) },
+          onMouseEnter: (event) => { openFor(kind, event?.currentTarget) },
+          onMouseLeave: () => { scheduleClose() },
+          onFocus: (event) => { openFor(kind, event?.currentTarget) },
+          onBlur: () => { scheduleClose() },
         }, label, h('span', { className: 'tqNum' }, String(value)))
         const counts = h('span', {
           className: 'tqCounts',
@@ -728,6 +732,8 @@ window.__ModuleLoader__.load({
           'data-turn-queue-menu': '',
           role: 'menu',
           style: { left: `${anchor.left}px`, top: `${anchor.top}px` },
+          onMouseEnter: () => { cancelClose() },
+          onMouseLeave: () => { scheduleClose() },
         }, (() => {
           const items = itemsOf(menu)
           if (items.length === 0) {
