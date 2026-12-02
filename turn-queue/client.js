@@ -823,66 +823,90 @@ window.__ModuleLoader__.load({
         // The header sits inside a containment box, so a panel rendered there
         // is painted below the tab strip and the transcript: the pointer would
         // hit those instead. The list goes into a portal on <body> instead.
-        const panelNode = () => (typeof document === 'undefined' ? null : document.querySelector('[data-turn-queue-menu]'))
         const pillNodes = React.useRef({})
+        const suppressed = React.useRef(false)
+        // Mirrors `menu` synchronously: pointer events arrive in bursts, and a
+        // state that only settles on the next render would let the same move
+        // open or close the list many times over.
+        const menuRef = React.useRef(null)
+        const panelNode = () => (typeof document === 'undefined' ? null : document.querySelector('[data-turn-queue-menu]'))
+        const covers = (node, x, y, slack) => {
+          if (node === null || node === undefined || typeof node.getBoundingClientRect !== 'function') return false
+          const rect = node.getBoundingClientRect()
+          if (rect.width === 0 && rect.height === 0) return false
+          return x >= rect.left - slack && x <= rect.right + slack
+            && y >= rect.top - slack && y <= rect.bottom + slack
+        }
         const insidePanel = (node) => {
           const panel = panelNode()
           if (panel === null || node === null || node === undefined) return false
-          if (typeof panel.contains !== 'function') return false
-          return panel.contains(node)
+          return typeof panel.contains === 'function' && panel.contains(node)
         }
-        const openFor = (kind, element) => {
-          if (element !== null && element !== undefined && typeof element.getBoundingClientRect === 'function') {
-            const rect = element.getBoundingClientRect()
-            // A hair of overlap keeps the pointer from ever crossing bare
-            // space on its way from the pill into the list.
-            setAnchor({ left: Math.round(rect.left), top: Math.round(rect.bottom) - 1 })
-          }
-          if (menu !== kind) trace('menu', kind, 'open')
+        const openAt = (kind) => {
+          const node = pillNodes.current[kind]
+          if (node === null || node === undefined || typeof node.getBoundingClientRect !== 'function') return
+          const rect = node.getBoundingClientRect()
+          if (rect.width === 0 && rect.height === 0) return
+          // A hair of overlap keeps the pointer from ever crossing bare space
+          // on its way from the pill into the list.
+          if (menuRef.current === kind) return
+          menuRef.current = kind
+          setAnchor({ left: Math.round(rect.left), top: Math.round(rect.bottom) - 1 })
+          trace('menu', kind, 'open')
           setMenu(kind)
         }
         const closeMenu = (reason) => {
-          if (menu === null) return
-          trace('menu', menu, `close:${reason}`)
+          const closing = menuRef.current
+          if (closing === null) return
+          menuRef.current = null
+          trace('menu', closing, `close:${reason}`)
+          // Until the pointer leaves the counters, a closed list stays closed:
+          // otherwise the next pixel of movement would reopen it immediately.
+          suppressed.current = closing
           setMenu(null)
         }
-        // Whether the list is open is decided by where the pointer is, not by
-        // the order enter/leave events happen to arrive in. A pair of leave and
-        // enter edges on the same pixel used to flap the panel open and shut;
-        // a geometric test cannot.
-        const holdsPointer = (x, y) => {
-          const covers = (node) => {
-            if (node === null || node === undefined || typeof node.getBoundingClientRect !== 'function') return false
-            const rect = node.getBoundingClientRect()
-            if (rect.width === 0 && rect.height === 0) return false
-            const slack = 3
-            return x >= rect.left - slack && x <= rect.right + slack
-              && y >= rect.top - slack && y <= rect.bottom + slack
-          }
-          return covers(menu === null ? null : pillNodes.current[menu]) || covers(panelNode())
-        }
+        // Openness follows one thing only: where the pointer is. Hovering a
+        // pill opens its list, the list keeps itself open while the pointer is
+        // on it, and moving to another pill hands over in the same frame —
+        // enter/leave edges are never trusted, because the very act of closing
+        // one list can swallow the edge that would have opened the next.
         React.useEffect(() => {
-          if (menu === null) return undefined
-          const onKey = (event) => { if (event?.key === 'Escape') closeMenu('escape') }
-          const onPointer = (event) => {
-            if (holdsPointer(event.clientX, event.clientY)) return
-            closeMenu('pointer-out')
+          const onMove = (event) => {
+            const x = event?.clientX
+            const y = event?.clientY
+            if (typeof x !== 'number' || typeof y !== 'number') return
+            const hovered = ['pending', 'working', 'recover'].find((kind) => covers(pillNodes.current[kind], x, y, 2))
+            if (menuRef.current !== null) {
+              if (covers(panelNode(), x, y, 3)) return
+              if (hovered === undefined) { closeMenu('pointer-out'); return }
+              if (hovered === menuRef.current) return
+              suppressed.current = null
+              openAt(hovered)
+              return
+            }
+            if (hovered === undefined) { suppressed.current = null; return }
+            // Only the pill whose list was just dismissed stays shut; moving on
+            // to another counter opens that one straight away.
+            if (suppressed.current === hovered) return
+            suppressed.current = null
+            openAt(hovered)
           }
+          const onKey = (event) => { if (event?.key === 'Escape') closeMenu('escape') }
           const onScroll = () => closeMenu('scroll')
           const onBlur = () => closeMenu('window-blur')
+          window.addEventListener('mousemove', onMove, true)
           window.addEventListener('keydown', onKey)
-          window.addEventListener('mousemove', onPointer, true)
           window.addEventListener('scroll', onScroll, true)
           window.addEventListener('resize', onScroll)
           window.addEventListener('blur', onBlur)
           return () => {
+            window.removeEventListener('mousemove', onMove, true)
             window.removeEventListener('keydown', onKey)
-            window.removeEventListener('mousemove', onPointer, true)
             window.removeEventListener('scroll', onScroll, true)
             window.removeEventListener('resize', onScroll)
             window.removeEventListener('blur', onBlur)
           }
-        }, [menu])
+        }, [])
 
         // Live status feeds the standing counters, so the pair of numbers is
         // current even while the queue itself is empty.
@@ -957,8 +981,7 @@ window.__ModuleLoader__.load({
           'data-open': menu === kind ? 'true' : undefined,
           'aria-haspopup': 'menu',
           'aria-expanded': menu === kind ? 'true' : 'false',
-          onMouseEnter: (event) => { openFor(kind, event?.currentTarget) },
-          onFocus: (event) => { openFor(kind, event?.currentTarget) },
+          onFocus: () => { suppressed.current = null; openAt(kind) },
         }, label, h('span', { className: 'tqNum' }, String(value))))
 
         const counts = h('span', {

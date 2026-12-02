@@ -17,6 +17,15 @@ const vm = require('node:vm')
 
 const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'client.js'), 'utf8')
 
+// Where the three counters sit in the header, so pointer checks can be driven
+// without a browser layout engine.
+const PILL_BOXES = {
+  pending: { left: 100, top: 20, right: 170, bottom: 40 },
+  working: { left: 180, top: 20, right: 250, bottom: 40 },
+  recover: { left: 260, top: 20, right: 330, bottom: 40 },
+}
+const PILL_POINT = { pending: [135, 30], working: [215, 30], recover: [295, 30] }
+
 function makeStorage() {
   const map = new Map()
   return {
@@ -78,7 +87,20 @@ function load(sandbox) {
   sandbox.require = (name) => {
     if (name === 'react') {
       return {
-        createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
+        createElement: (type, props, ...children) => {
+          const element = { type, props: props ?? {}, children }
+          if (typeof element.props.ref === 'function') {
+            const kind = element.props['data-count']
+            const box = PILL_BOXES[kind] ?? { left: 0, top: 0, right: 0, bottom: 0 }
+            element.props.ref({
+              getBoundingClientRect: () => ({
+                left: box.left, top: box.top, right: box.right, bottom: box.bottom,
+                width: box.right - box.left, height: box.bottom - box.top,
+              }),
+            })
+          }
+          return element
+        },
         useCallback: (fn) => fn,
         useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
         // Minimal hook runtime: state survives between renders of the same
@@ -102,7 +124,13 @@ function load(sandbox) {
           const cleanup = run()
           hooks.cleanups[index] = typeof cleanup === 'function' ? cleanup : undefined
         },
-        useRef: (value) => ({ current: value }),
+        // Refs must survive re-renders, exactly like the real hook.
+        useRef: (value) => {
+          const index = hooks.index
+          hooks.index += 1
+          if (!(index in hooks.values)) hooks.values[index] = { current: value }
+          return hooks.values[index]
+        },
       }
     }
     if (name === 'react-dom') {
@@ -269,10 +297,11 @@ function counterButton(node) {
   return node.children[0]
 }
 
-/** Open one counter's dropdown by hovering it. */
+/** Move the pointer onto one counter (which is what opens its list). */
 function openMenu(env, kind) {
-  const wrap = counterNodes(env).find((node) => counterButton(node).props['data-count'] === kind)
-  counterButton(wrap).props.onMouseEnter({ currentTarget: { getBoundingClientRect: () => ({ left: 120, bottom: 40 }) } })
+  render(env)
+  const [x, y] = PILL_POINT[kind]
+  env.moveTo(x, y)
 }
 
 /** Rendered queue cells (one button per visible row). */
@@ -939,6 +968,25 @@ function check(name, condition) {
   check('the pointer over the list keeps it open', menuOf(env) !== null)
   env.moveTo(200, 600)
   check('the pointer away from both closes it at once', menuOf(env) === null)
+
+  // Moving from one counter straight to the next hands the list over: the old
+  // one closes and the new one opens in the same gesture.
+  openMenu(env, 'pending')
+  check('the first counter is open', menuItems(env).length === 2)
+  env.moveTo(175, 30)
+  check('leaving the pill for the gap closes the list', menuOf(env) === null)
+  env.moveTo(215, 30)
+  check('the next counter opens as the pointer reaches it', menuOf(env) !== null)
+  check('the new list belongs to the working counter', menuItems(env).length === 1)
+
+  // Escape dismisses it for good until the pointer leaves and comes back.
+  env.key('Escape')
+  check('escape closes the list', menuOf(env) === null)
+  env.moveTo(215, 30)
+  check('the dismissed counter stays shut under the pointer', menuOf(env) === null)
+  env.moveTo(400, 500)
+  env.moveTo(215, 30)
+  check('coming back to it opens it again', menuOf(env) !== null)
 
   const empty = boot()
   openMenu(empty, 'pending')
