@@ -64,12 +64,19 @@ function runClient(lang) {
       registered = def
     },
   }
+  class MutationObserverStub {
+    constructor() {}
+    observe() {}
+    disconnect() {}
+  }
   const sandbox = {
     document: doc,
     window: { __ModuleLoader__: moduleLoader },
     __ModuleLoader__: moduleLoader,
+    MutationObserver: MutationObserverStub,
     fetch() { return Promise.resolve() },
     setTimeout,
+    location: { href: 'dsh-app://test/' },
   }
   vm.createContext(sandbox)
   vm.runInContext(SOURCE, sandbox, { filename: 'client.js' })
@@ -98,7 +105,8 @@ function runClient(lang) {
   check('css: targets team popover member/task rows',
     style.textContent.includes('[data-team-panel] [class$="_member"]') && style.textContent.includes('[class$="_task"]'))
   check('css: zh badge by default (已结束)', style.textContent.includes(`content: '已结束'`))
-  check('css: no en badge in zh mode', !style.textContent.includes(`content: '${'Settled'}'`))
+  check('css: :lang(en) override to Settled', style.textContent.includes(`:lang(en)`) && style.textContent.includes(`content: 'Settled'`))
+  check('diag: MutationObserver present', SOURCE.includes('new MutationObserver'))
   check('lifecycle: ctx.effect used once', cleanupRuns.filter(r => r === 'ui-subagent-settled: stylesheet').length === 1)
   doc.styles[0].remove()
   check('lifecycle: teardown removes the stylesheet', doc.styles[0].removed === true)
@@ -106,7 +114,7 @@ function runClient(lang) {
 {
   const { doc } = runClient('en-US')
   const style = doc.styles[0]
-  check('css: en badge under html lang=en (Settled)', style.textContent.includes(`content: '${'Settled'}'`) && !style.textContent.includes(`content: '已结束'`))
+  check('css: en 模式下样式表完整注入（文案由 :lang 规则决定）', style.textContent.includes(':lang(en)'))
 }
 
 // ── Part 2: asar DOM contract ─────────────────────────────────────────
