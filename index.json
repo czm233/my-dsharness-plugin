@@ -75,6 +75,12 @@
           "en": "Appearance",
           "zh": "外观"
         }
+      },
+      "tools": {
+        "title": {
+          "en": "Tools",
+          "zh": "工具"
+        }
       }
     }
   },
@@ -1007,6 +1013,16 @@
       },
       "versions": [
         {
+          "version": "1.4.3",
+          "publishTimestamp": 1795489877,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "daa3b12b38a75a3ec444f367f2ec1d9982f06d56",
+            "path": "composer-effort-chips"
+          }
+        },
+        {
           "version": "1.4.1",
           "publishTimestamp": 1794636118,
           "source": {
@@ -1387,6 +1403,16 @@
         ]
       },
       "versions": [
+        {
+          "version": "0.22.7",
+          "publishTimestamp": 1796261530,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "cb11fae75fa8bdad13e49f133811b9bd775d4d70",
+            "path": "edit-restart"
+          }
+        },
         {
           "version": "0.1.0",
           "publishTimestamp": 1793375493,
@@ -2708,6 +2734,79 @@
             "url": "https://github.com/czm233/my-dsharness-plugin",
             "commit": "7f14d7e9d1b8152de529fa6424aea9cab319a754",
             "path": "session-inspector"
+          }
+        }
+      ]
+    },
+    {
+      "name": "vision-bridge",
+      "title": {
+        "en": "Vision Bridge",
+        "zh": "视觉桥"
+      },
+      "description": {
+        "en": "Gives text-only main models a vision tool: images go to a multimodal model and come back as text, so a pasted screenshot is transcribed and the reply can cite what it shows. The vision model and the enable policy are picked in settings.",
+        "zh": "给纯文本主模型配一个 vision 工具：图片交给多模态模型识别后以文本返回，粘贴截图也会自动转述，回复里就能引用图里的内容；视觉模型与启用策略在设置页里选。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "vision-bridge"
+      },
+      "metadata": {
+        "category": "tools",
+        "keywords": [
+          "dsh",
+          "vision",
+          "image",
+          "multimodal",
+          "tool"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.7.1",
+          "publishTimestamp": 1796280722,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "82b50a3acadb929587e75a2b1338287716abb6f0",
+            "path": "vision-bridge"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ui-subagent-settled",
+      "title": {
+        "en": "UI · Subagent settled",
+        "zh": "UI·子代理任务收尾"
+      },
+      "description": {
+        "en": "Appearance only, no behaviour change: subagent rows whose run has settled (completed / failed / cancelled / interrupted) are dimmed and get a small Settled badge, while running rows keep their green dot, so the agent run panels no longer read as if everything were still running. Uninstalling restores the stock look.",
+        "zh": "纯外观，不改任何功能：智能体任务面板里已收尾（完成/失败/取消/中断）的子代理条目整体变淡并加一枚「已结束」角标，运行中的绿点照旧，面板不再看起来像全都在跑。卸载后界面完全恢复原样。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "ui-subagent-settled"
+      },
+      "metadata": {
+        "category": "appearance",
+        "keywords": [
+          "dsh",
+          "appearance",
+          "subagent",
+          "status"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.1.1",
+          "publishTimestamp": 1796176056,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "4fe5567909fe78e6308a7b5e54b6e4723f254306",
+            "path": "ui-subagent-settled"
           }
         }
       ]

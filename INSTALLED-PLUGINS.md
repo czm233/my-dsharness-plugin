@@ -11,19 +11,21 @@
 | agy-provider | agy 供应商 | 0.6.1 | ✓ 0.6.1 |
 | agent-workflow-board | 流程画布 | 2.19.0 | ✓ 2.19.0 |
 | video-cards | 视频卡片 | 0.6.3 | ✓ 0.6.3 |
-| auto-expand-thinking | 思考自动展开 | 1.5.0 | ✓ 1.5.0 |
+| auto-expand-thinking | 思考自动展开 | 1.6.0 | ✓ 1.6.0 |
 | business-flows | 业务流程 | 1.0.3 | ✓ 1.0.3 |
-| composer-effort-chips | 快捷挂档 | 1.4.1 | ✓ 1.4.1 |
+| composer-effort-chips | 快捷挂档 | 1.4.3 | ✓ 1.4.3 |
 | composer-usage-plus | 输入框用量明细 | 1.5.1 | ✓ 1.5.1 |
 | dsh-bark-notifications | Bark 通知 | 0.4.6 | ✓ 0.4.6 |
 | dsh-full-access-default | 新会话默认完全权限 | 1.0.2 | ✓ 1.0.2 |
 | image-reject-heal | 补丁·图片被拒自愈 | 0.1.4 | ✓ 0.1.4 |
-| edit-restart | 修改重发 | 0.22.7 | 0.22.4（0.22.5 起等验收后登记） |
+| edit-restart | 修改重发 | 0.22.7 | ✓ 0.22.7 |
 | side-chat | 侧边对话 | 0.5.0 | ✓ 0.5.0 |
 | session-highlight | UI·会话高亮 | 0.1.1 | ✓ 0.1.1 |
 | session-inspector | 会话巡检 | 0.1.0 | ✓ 0.1.0 |
 | turn-cost | 本轮费用 | 1.18.0 | ✓ 1.18.0 |
 | turn-queue | 完成队列 | 0.9.13 | ✓ 0.9.13 |
+| ui-subagent-settled | UI·子代理任务收尾 | 0.1.1 | ✓ 0.1.1 |
+| vision-bridge | 视觉桥 | 0.7.1 | ✓ 0.7.1 |
 
 ## 第三方插件（npm 包）
 
