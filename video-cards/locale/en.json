@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Video Cards",
-    "description": "Renders the videos a turn mentions (Bilibili, YouTube, Vimeo, Dailymotion) as a cover-card row at the end of the reply; anonymous, no cookies."
+    "description": "Renders videos a turn mentions as cover cards, and can optionally transcribe them (local audio extraction + fallback speech-to-text channels) so the model reads the content instead of watching. Off by default; behaviour is unchanged when disabled."
   }
 }

@@ -1,28 +1,39 @@
 {
   "name": "@local/video-cards",
-  "version": "0.5.4",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
-  "description": "视频卡片：把本轮出现的视频（B站、YouTube、Vimeo、Dailymotion）渲染成本轮回答末尾的封面卡片；不登录、不存 Cookie。",
+  "description": "视频卡片与可选转写：把本轮出现的视频（B站、YouTube、Vimeo、Dailymotion）渲染成封面卡片；开启转写后，搜索结果直接附带视频语音文字，不必逐个观看。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./config": "./config.js",
+    "./transcribe": "./transcribe.js",
+    "./routes": "./routes.js"
   },
   "files": [
     "index.js",
     "client.js",
+    "config.js",
+    "transcribe.js",
+    "routes.js",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg"
   ],
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
     "client": {
       "platform": "web",
       "immediately": true,
-      "inject": ["@deepseek-ai/dsh-client-ui-conversation", "@deepseek-ai/dsh-client-ui-tool"]
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-tool"
+      ]
     }
   }
 }

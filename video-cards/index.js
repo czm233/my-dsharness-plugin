@@ -9,8 +9,13 @@
  * cookies; Bilibili's anonymous cookie jar exists only to pass its 412 gate.
  */
 
+import { normalizeConfig, readConfig } from './config.js'
+import { makeRoutes } from './routes.js'
+import { transcribeVideo } from './transcribe.js'
+
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const TOOL_NAME = 'video_search'
+const TRANSCRIPT_TOOL = 'video_transcript'
 const ROUTE = '/api/video-cards/rpc'
 // Cards follow the source: whatever the search page carries is shown, never a display quota.
 // The only ceiling left is a runaway guard for pathological turns (hundreds of links).
@@ -742,21 +747,75 @@ function serve(ctx) {
 
 /* ---------------------------------------------------------------------- tool */
 
+/** 截断长文，保留可读的结尾提示。 */
+function clip(text, maxChars) {
+  const value = String(text ?? '').trim()
+  if (value.length <= maxChars) return value
+  return value.slice(0, maxChars) + `\n…（已截断，全文 ${value.length} 字）`
+}
+
+/**
+ * 搜索命中后按设置补上转写。默认关闭；任何失败只写进该条目的 transcriptError，
+ * 绝不能把搜索结果整体变成失败。
+ */
+async function enrichTranscripts(items, args, exec) {
+  const config = readConfig()
+  if (!config.enabled) return
+  const wanted = typeof args?.transcribe === 'boolean' ? args.transcribe : config.autoTranscribe
+  if (!wanted) return
+  const limit = Math.min(config.maxVideos, items.length)
+  for (let index = 0; index < limit; index += 1) {
+    const item = items[index]
+    try {
+      const result = await transcribeVideo({
+        url: item.url,
+        platform: item.platform,
+        id: item.id,
+        title: item.title,
+      }, config, { language: config.language, signal: exec?.signal })
+      item.transcriptChars = result.text.length
+      item.transcriptProvider = result.provider
+      if (config.returnText) item.transcript = clip(result.text, config.maxChars)
+    } catch (error) {
+      item.transcriptError = String(error?.message ?? error).slice(0, 300)
+    }
+  }
+}
+
 const TOOL_DESCRIPTION = 'Search Chinese and global video sites anonymously and return video cards. '
   + 'Platforms: bilibili (B站, best for Chinese tutorials) and youtube (best for English talks and courses), '
   + 'or all (both, interleaved). Use it whenever the '
   + 'user asks for tutorials, courses, learning resources, ' + 'walkthroughs, or any question where a video explanation would help — especially alongside a web search. '
+  + 'When transcription is enabled in Settings › 视频转写, results also carry `transcript`: the spoken content '
+  + 'of the top few videos, so you can extract the knowledge directly instead of sending the user off to watch. '
   + 'The host renders every result, plus any video link in your reply, as a cover-card row at the END of this '
   + 'turn: title, author, duration and a clickable link are already on screen. Therefore the reply text must NOT '
   + 'repeat the list — no numbered titles, no per-video recap, no URLs. Write only what the cards cannot show '
   + '(one or two sentences of context, or which card suits which purpose). Links you paste are also supported: '
   + 'bilibili.com/video, b23.tv, youtube.com/watch, youtu.be, vimeo.com, dailymotion.com, dai.ly. No login, no cookies. '
-  + 'Returns JSON: {query, items:[{platform, id, title, author, duration, play, pic}]}.'
+  + 'Returns JSON: {query, items:[{platform, id, title, author, duration, play, pic, transcript?, transcriptError?}]}.'
 
 export const name = 'video-cards'
-export const inject = ['tools']
+export const inject = ['tools', 'webServer']
 
 export function apply(ctx) {
+  const webServer = ctx.get('webServer')
+  if (webServer !== undefined && webServer !== null) {
+    ctx.effect(() => {
+      const warn = (error) => {
+        try {
+          if (ctx.logger && typeof ctx.logger.warn === 'function') ctx.logger.warn(error)
+        } catch {
+          /* 日志失败不影响功能 */
+        }
+      }
+      const disposers = makeRoutes({ warn }).map((route) => webServer.register(route))
+      return () => {
+        for (const dispose of disposers) dispose()
+      }
+    }, 'video-cards: transcription routes')
+  }
+
   ctx.tools.register({
     name: TOOL_NAME,
     description: TOOL_DESCRIPTION,
@@ -771,7 +830,11 @@ export function apply(ctx) {
         platform: {
           type: 'string',
           enum: ['all', 'bilibili', 'youtube'],
-          description: 'Where to search; defaults to all (bilibili and youtube, interleaved).',
+          description: 'Where to search; defaults to all (bilibili, youtube, interleaved).',
+        },
+        transcribe: {
+          type: 'boolean',
+          description: 'Force transcription on/off for this search; omit to follow Settings › 视频转写.',
         },
       },
       required: ['query'],
@@ -796,21 +859,33 @@ export function apply(ctx) {
                 play: { type: 'integer' },
                 pic: { type: 'string' },
                 url: { type: 'string' },
+                transcript: { type: 'string' },
+                transcriptProvider: { type: 'string' },
+                transcriptChars: { type: 'integer' },
+                transcriptError: { type: 'string' },
               },
             },
           },
         },
       },
-      render: (_args, value) => [{
-        type: 'text',
-        text: '卡片已在本轮回答末尾展示，正文不要再罗列标题、作者或链接。\n'
-          + JSON.stringify({
+      render: (_args, value) => {
+        const hasTranscript = value.items.some((item) => typeof item.transcript === 'string' && item.transcript !== '')
+        const hasFailure = value.items.some((item) => typeof item.transcriptError === 'string')
+        const hint = '卡片已在本轮回答末尾展示，正文不要再罗列标题、作者或链接。\n'
+          + (hasTranscript
+            ? 'transcript 是该视频的语音转写全文：直接依据它提炼知识、步骤和结论回答，不要让用户自己去看视频；不要把转写全文整段贴回给用户。\n'
+            : '')
+          + (hasFailure ? 'transcriptError 表示该视频转写失败：回答里一句话说明原因即可，不要反复重试。\n' : '')
+        return [{
+          type: 'text',
+          text: hint + JSON.stringify({
             query: value.query,
             items: value.items.map(({ url, ...rest }) => rest),
           }),
-      }],
+        }]
+      },
     },
-    async execute(args) {
+    async execute(args, exec) {
       const text = String(args?.query ?? '').trim()
       if (text === '') throw new Error('query must be a non-empty string')
       const requested = String(args?.platform ?? 'all')
@@ -829,7 +904,87 @@ export function apply(ctx) {
       if (items.length === 0) {
         throw new Error(`没有搜到「${text}」的视频${failures.length > 0 ? `（${failures.join('；')}）` : ''}`)
       }
+      await enrichTranscripts(items, args, exec)
       return { query: text, items }
+    },
+  })
+
+  ctx.tools.register({
+    name: TRANSCRIPT_TOOL,
+    description: '把单个视频的语音转写成文字（本机 yt-dlp 取音频 + 设置里的语音识别渠道，失败自动降级）。'
+      + '当用户给出一个视频链接、或需要读某个视频里讲的内容时使用；结果按设置里的字数上限截断。'
+      + '不返回时间戳，也不需要登录视频网站。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        url: { type: 'string', description: '视频页链接（bilibili.com/video、b23.tv、youtube.com/watch、youtu.be 等）' },
+        language: {
+          type: 'string',
+          enum: ['auto', 'zh', 'en'],
+          description: '音频语言提示；缺省跟随设置。对硅基流动 SenseVoice 无效。',
+        },
+        refresh: { type: 'boolean', description: '忽略缓存重新转写' },
+      },
+      required: ['url'],
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          url: { type: 'string' },
+          platform: { type: 'string' },
+          id: { type: 'string' },
+          title: { type: 'string' },
+          durationSec: { type: 'integer' },
+          provider: { type: 'string' },
+          cached: { type: 'boolean' },
+          truncated: { type: 'boolean' },
+          text: { type: 'string' },
+        },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: `<video-transcript provider="${value.provider}" cached="${value.cached}">\n`
+          + String(value.text)
+          + '\n</video-transcript>\n直接依据上面这段转写内容回答，不要让用户自己去看视频；不要把全文整段贴回给用户。',
+      }],
+    },
+    timeoutMs: 20 * 60 * 1000,
+    isConcurrencySafe: () => false,
+    async execute(args, exec) {
+      const raw = String(args?.url ?? '').trim()
+      if (raw === '') throw new Error('url must be a non-empty string')
+      let classified = classifyUrl(raw)
+      if (classified === undefined) throw new Error('不是可识别的视频页链接（支持 B站 / YouTube / Vimeo / Dailymotion）')
+      if (classified.short !== undefined) {
+        classified = await expandBilibiliShort(classified.short)
+      }
+      if (classified === undefined) throw new Error('短链展开失败，请换成视频页链接再试')
+      const config = normalizeConfig(readConfig())
+      if (!config.enabled) throw new Error('转写未启用：请先在 设置 › 视频转写 打开开关并填好渠道')
+      const result = await transcribeVideo({
+        url: raw,
+        platform: classified.platform,
+        id: classified.id,
+      }, config, {
+        language: ['auto', 'zh', 'en'].includes(args?.language) ? args.language : config.language,
+        refresh: args?.refresh === true,
+        signal: exec?.signal,
+      })
+      const text = clip(result.text, config.maxChars)
+      return {
+        url: raw,
+        platform: classified.platform,
+        id: classified.id,
+        title: result.title,
+        durationSec: result.durationSec,
+        provider: result.provider,
+        cached: result.cached,
+        truncated: text.length < result.text.length,
+        text,
+      }
     },
   })
 

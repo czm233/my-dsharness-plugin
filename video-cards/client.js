@@ -27,6 +27,32 @@ window.__ModuleLoader__.load({
       'dailymotion': 'Dailymotion',
       'peertube': 'PeerTube',
       'archive': 'Archive.org',
+      'nav': '视频转写',
+      'loading': '加载中',
+      'loadFailed': '加载失败',
+      'save': '保存',
+      'saved': '已保存',
+      'failed': '保存失败',
+      'enabled': '启用',
+      'auto': '搜索后自动转写',
+      'maxVideos': '每轮最多转写',
+      'language': '语言',
+      'autoLang': '自动',
+      'maxChars': '返回字数上限',
+      'returnText': '把全文返回给模型',
+      'model': '模型',
+      'baseUrl': 'Base URL',
+      'apiKey': 'API Key',
+      'savedKey': '已保存',
+      'noKey': '未设置',
+      'test': '测试',
+      'testing': '测试中…',
+      'testOk': '连接正常',
+      'testFail': '连接失败',
+      'up': '上移',
+      'down': '下移',
+      'depsMissing': '缺少依赖：',
+      'timeout': '加载超时',
     }
     const en = {
       'search': 'Video search',
@@ -38,6 +64,32 @@ window.__ModuleLoader__.load({
       'dailymotion': 'Dailymotion',
       'peertube': 'PeerTube',
       'archive': 'Archive.org',
+      'nav': 'Video transcription',
+      'loading': 'Loading',
+      'loadFailed': 'Load failed',
+      'save': 'Save',
+      'saved': 'Saved',
+      'failed': 'Save failed',
+      'enabled': 'Enabled',
+      'auto': 'Transcribe after search',
+      'maxVideos': 'Videos per search',
+      'language': 'Language',
+      'autoLang': 'Auto',
+      'maxChars': 'Transcript character cap',
+      'returnText': 'Return full text to the model',
+      'model': 'Model',
+      'baseUrl': 'Base URL',
+      'apiKey': 'API Key',
+      'savedKey': 'Saved',
+      'noKey': 'Not set',
+      'test': 'Test',
+      'testing': 'Testing…',
+      'testOk': 'Connected',
+      'testFail': 'Connection failed',
+      'up': 'Move up',
+      'down': 'Move down',
+      'depsMissing': 'Missing dependencies: ',
+      'timeout': 'Load timed out',
     }
 
     /** Fill `{name}` placeholders without shipping a formatter dependency. */
@@ -62,6 +114,31 @@ window.__ModuleLoader__.load({
       .vdc-tool{display:flex;align-items:center;gap:6px;font-size:12px;line-height:20px;color:var(--dsw-alias-label-tertiary);padding:1px 0}
       .vdc-tool-dot{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.55;flex:none}
       .vdc-tool-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    `
+
+
+    const SETTINGS_CSS = `
+      .vct-sec{display:flex;flex-direction:column;gap:14px;padding:4px 0 24px;max-width:760px}
+      .vct-title{margin:0;font-size:16px;font-weight:600;color:var(--dsw-alias-label-primary,#1f2329)}
+      .vct-row{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
+      .vct-check{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--dsw-alias-label-primary,#1f2329);cursor:pointer}
+      .vct-field{display:flex;flex-direction:column;gap:6px}
+      .vct-label{font-size:12px;color:var(--dsw-alias-label-secondary,#5c6068)}
+      .vct-input{height:32px;padding:0 9px;border-radius:7px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.3));background:var(--dsw-alias-bg-layer-2,transparent);color:var(--dsw-alias-label-primary,inherit);font-size:13px;min-width:0;color-scheme:dark}
+      .vct-num{width:88px}
+      .vct-provider{border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.22));border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px}
+      .vct-phead{display:flex;align-items:center;gap:8px}
+      .vct-spacer{flex:1}
+      .vct-mini{height:24px;min-width:24px;border-radius:6px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.3));background:transparent;color:var(--dsw-alias-label-secondary,#5c6068);font-size:12px;cursor:pointer}
+      .vct-mini:disabled{opacity:.35;cursor:default}
+      .vct-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+      .vct-test{height:28px;padding:0 12px;border-radius:7px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.3));background:transparent;color:var(--dsw-alias-label-primary,inherit);font-size:13px;cursor:pointer}
+      .vct-btn{height:34px;padding:0 18px;border-radius:8px;border:none;background:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4d6bfe);color:#fff;font-size:14px;cursor:pointer}
+      .vct-btn:disabled{opacity:.5;cursor:default}
+      .vct-note{font-size:12px;color:var(--dsw-alias-label-secondary,#5c6068)}
+      .vct-ok{color:#2ea043}
+      .vct-bad{color:#d14343}
+      .vct-warn{font-size:12px;color:#b7791f}
     `
 
     /** One carrier RPC round trip; every failure becomes a readable Error. */
@@ -244,10 +321,253 @@ window.__ModuleLoader__.load({
         h('span', { className: 'vdc-tool-text' }, query === '' ? summary : `${summary} · ${query}`))
     }
 
+
+    const TSTATE = 'api/video-cards/transcription/state'
+    const TCONFIG = 'api/video-cards/transcription/config'
+    const TTEST = 'api/video-cards/transcription/test'
+
+    function settingsUrl(path) {
+      try {
+        return new URL(path, document.baseURI).toString()
+      } catch {
+        return path
+      }
+    }
+
+    /** 设置 › 视频转写：开关、返回策略、渠道与降级顺序。 */
+    function TranscriptionSection({ t }) {
+      const [config, setConfig] = useState(null)
+      const [deps, setDeps] = useState({ ytdlp: true, ffmpeg: true })
+      const [keys, setKeys] = useState({})
+      const [tests, setTests] = useState({})
+      const [loading, setLoading] = useState(true)
+      const [busy, setBusy] = useState(false)
+      const [note, setNote] = useState('')
+
+      useEffect(() => {
+        let alive = true
+        let timer = 0
+        const fail = (message) => {
+          if (!alive) return
+          clearTimeout(timer)
+          setNote(message)
+          setLoading(false)
+        }
+        timer = setTimeout(() => fail(t('timeout')), 8000)
+        fetch(settingsUrl(TSTATE), { headers: { accept: 'application/json' } })
+          .then((res) => {
+            if (!res.ok) throw new Error('HTTP ' + res.status)
+            return res.json()
+          })
+          .then((data) => {
+            if (!alive) return
+            clearTimeout(timer)
+            setConfig(data.config)
+            setDeps(data.deps || { ytdlp: true, ffmpeg: true })
+            setLoading(false)
+          })
+          .catch((error) => fail(t('loadFailed') + '：' + String((error && error.message) || error)))
+        return () => { alive = false; clearTimeout(timer) }
+      }, [])
+
+      const patch = (fields) => setConfig((prev) => (prev === null ? prev : { ...prev, ...fields }))
+      const patchProvider = (id, fields) => setConfig((prev) => (prev === null ? prev : {
+        ...prev,
+        providers: prev.providers.map((provider) => (provider.id === id ? { ...provider, ...fields } : provider)),
+      }))
+      const move = (index, delta) => setConfig((prev) => {
+        if (prev === null) return prev
+        const next = prev.providers.slice()
+        const target = index + delta
+        if (target < 0 || target >= next.length) return prev
+        const [item] = next.splice(index, 1)
+        next.splice(target, 0, item)
+        return { ...prev, providers: next }
+      })
+
+      const save = () => {
+        setBusy(true)
+        setNote('')
+        const body = {
+          enabled: config.enabled,
+          autoTranscribe: config.autoTranscribe,
+          maxVideos: config.maxVideos,
+          maxChars: config.maxChars,
+          language: config.language,
+          returnText: config.returnText,
+          providers: config.providers.map((provider) => ({
+            id: provider.id,
+            enabled: provider.enabled,
+            baseUrl: provider.baseUrl,
+            model: provider.model,
+            timeoutSec: provider.timeoutSec,
+            apiKey: keys[provider.id] || '',
+          })),
+        }
+        fetch(settingsUrl(TCONFIG), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }).then(async (res) => {
+          const data = await res.json().catch(() => ({}))
+          if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status)
+          setConfig(data.config)
+          setKeys({})
+          setNote(t('saved'))
+        }).catch((error) => setNote(t('failed') + '：' + String((error && error.message) || error)))
+          .finally(() => setBusy(false))
+      }
+
+      const runTest = (provider) => {
+        setTests((prev) => ({ ...prev, [provider.id]: { kind: 'busy', text: t('testing') } }))
+        fetch(settingsUrl(TTEST), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            providerId: provider.id,
+            baseUrl: provider.baseUrl,
+            model: provider.model,
+            apiKey: keys[provider.id] || '',
+          }),
+        }).then(async (res) => {
+          const data = await res.json().catch(() => ({}))
+          setTests((prev) => ({
+            ...prev,
+            [provider.id]: data.ok
+              ? { kind: 'ok', text: t('testOk') + ' · ' + String(data.ms || 0) + 'ms' }
+              : { kind: 'bad', text: String(data.error || t('testFail')) },
+          }))
+        }).catch((error) => setTests((prev) => ({
+          ...prev,
+          [provider.id]: { kind: 'bad', text: String((error && error.message) || error) },
+        })))
+      }
+
+      const heading = h('h2', { className: 'vct-title' }, t('nav'))
+      if (loading) return h('div', { className: 'vct-sec' }, heading, h('span', { className: 'vct-note' }, t('loading')))
+      if (config === null) return h('div', { className: 'vct-sec' }, heading, h('span', { className: 'vct-note' }, note || t('loadFailed')))
+
+      const missing = []
+      if (deps.ytdlp === false) missing.push('yt-dlp')
+      if (deps.ffmpeg === false) missing.push('ffmpeg')
+
+      return h('div', { className: 'vct-sec' },
+        heading,
+        missing.length > 0
+          ? h('span', { className: 'vct-warn' }, t('depsMissing') + missing.join(' / '))
+          : null,
+        h('div', { className: 'vct-row' },
+          h('label', { className: 'vct-check' },
+            h('input', {
+              type: 'checkbox',
+              checked: config.enabled === true,
+              onChange: (event) => patch({ enabled: event.target.checked }),
+            }),
+            t('enabled')),
+          h('label', { className: 'vct-check' },
+            h('input', {
+              type: 'checkbox',
+              checked: config.autoTranscribe === true,
+              onChange: (event) => patch({ autoTranscribe: event.target.checked }),
+            }),
+            t('auto')),
+          h('label', { className: 'vct-check' },
+            h('input', {
+              type: 'checkbox',
+              checked: config.returnText === true,
+              onChange: (event) => patch({ returnText: event.target.checked }),
+            }),
+            t('returnText'))),
+        h('div', { className: 'vct-row' },
+          h('label', { className: 'vct-field' },
+            h('span', { className: 'vct-label' }, t('maxVideos')),
+            h('input', {
+              className: 'vct-input vct-num',
+              type: 'number', min: 0, max: 10,
+              value: config.maxVideos,
+              onChange: (event) => patch({ maxVideos: Number(event.target.value) }),
+            })),
+          h('label', { className: 'vct-field' },
+            h('span', { className: 'vct-label' }, t('language')),
+            h('select', {
+              className: 'vct-input',
+              value: config.language,
+              onChange: (event) => patch({ language: event.target.value }),
+            }, ['auto', 'zh', 'en'].map((value) => h('option', { key: value, value }, value === 'auto' ? t('autoLang') : value)))),
+          h('label', { className: 'vct-field' },
+            h('span', { className: 'vct-label' }, t('maxChars')),
+            h('input', {
+              className: 'vct-input vct-num',
+              type: 'number', min: 1000, max: 40000, step: 1000,
+              value: config.maxChars,
+              onChange: (event) => patch({ maxChars: Number(event.target.value) }),
+            }))),
+        config.providers.map((provider, index) => h('div', { className: 'vct-provider', key: provider.id },
+          h('div', { className: 'vct-phead' },
+            h('label', { className: 'vct-check' },
+              h('input', {
+                type: 'checkbox',
+                checked: provider.enabled === true,
+                onChange: (event) => patchProvider(provider.id, { enabled: event.target.checked }),
+              }),
+              provider.label),
+            h('span', { className: 'vct-spacer' }),
+            h('button', {
+              type: 'button', className: 'vct-mini', title: t('up'), 'aria-label': t('up'),
+              disabled: index === 0,
+              onClick: () => move(index, -1),
+            }, '↑'),
+            h('button', {
+              type: 'button', className: 'vct-mini', title: t('down'), 'aria-label': t('down'),
+              disabled: index === config.providers.length - 1,
+              onClick: () => move(index, 1),
+            }, '↓')),
+          h('div', { className: 'vct-grid' },
+            h('label', { className: 'vct-field' },
+              h('span', { className: 'vct-label' }, t('baseUrl')),
+              h('input', {
+                className: 'vct-input',
+                value: provider.baseUrl,
+                onChange: (event) => patchProvider(provider.id, { baseUrl: event.target.value }),
+              })),
+            h('label', { className: 'vct-field' },
+              h('span', { className: 'vct-label' }, t('model')),
+              h('input', {
+                className: 'vct-input',
+                value: provider.model,
+                onChange: (event) => patchProvider(provider.id, { model: event.target.value }),
+              })),
+            h('label', { className: 'vct-field' },
+              h('span', { className: 'vct-label' }, t('apiKey')),
+              h('input', {
+                className: 'vct-input',
+                type: 'password',
+                autoComplete: 'off',
+                placeholder: provider.hasKey ? t('savedKey') + ' ' + (provider.keyHint || '') : t('noKey'),
+                value: keys[provider.id] || '',
+                onChange: (event) => setKeys((prev) => ({ ...prev, [provider.id]: event.target.value })),
+              }))),
+          h('div', { className: 'vct-row' },
+            h('button', {
+              type: 'button', className: 'vct-test',
+              onClick: () => runTest(provider),
+            }, t('test')),
+            tests[provider.id]
+              ? h('span', {
+                  className: 'vct-note ' + (tests[provider.id].kind === 'ok' ? 'vct-ok' : tests[provider.id].kind === 'bad' ? 'vct-bad' : ''),
+                }, tests[provider.id].text)
+              : null))),
+        h('div', { className: 'vct-row' },
+          h('button', { type: 'button', className: 'vct-btn', onClick: save, disabled: busy }, t('save')),
+          note ? h('span', { className: 'vct-note' }, note) : null))
+    }
+
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
         console.log(LOG, 'apply')
+
+        const t = ctx.locale.bind(NS)
 
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'video-cards: dictionaries')
 
@@ -258,6 +578,26 @@ window.__ModuleLoader__.load({
           document.head.appendChild(tag)
           return () => { tag.remove() }
         }, 'video-cards: stylesheet')
+
+        ctx.effect(() => {
+          const tag = document.createElement('style')
+          tag.dataset.plugin = '@local/video-cards-transcription'
+          tag.textContent = SETTINGS_CSS
+          document.head.appendChild(tag)
+          return () => { tag.remove() }
+        }, 'video-cards: transcription stylesheet')
+
+        try {
+          ctx.slots.inject('settings.section', () => ctx.slots.register({
+            name: 'settings.section',
+            id: 'video-cards-transcription',
+            order: 61,
+            label: () => t('nav'),
+            locale: NS,
+          }, TranscriptionSection))
+        } catch (error) {
+          console.error('[video-cards] settings section failed to register', error)
+        }
 
         const callRpc = makeRpc(ctx)
 
