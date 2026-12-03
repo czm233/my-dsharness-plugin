@@ -32,9 +32,18 @@ const IMAGE_EXTENSIONS = {
 }
 
 const VISION_SYSTEM =
-  '你是一个多模态视觉识别代理。用户会给你一张图片和一个指令，你需要直接基于图片内容给出准确、完整的回答。只输出识别结论本身，不要自我介绍、不要解释你的机制。'
+  '你是一个视觉识别代理。只描述图片里确实可见的内容：文字照抄，界面元素和位置如实描述；' +
+  '看不清就说看不清，不要推测用途、风格或原因。'
 
-const DEFAULT_INSTRUCTION = '请详细描述这张图片的内容，包括主体、构图、风格、色调和氛围。'
+/** 没有用户提问时的兜底指令：只做提取，不做判断。 */
+const FALLBACK_INSTRUCTION = '逐项列出图中可见的文字、界面元素和异常提示，不要推测。'
+
+/** 有用户提问时：问题原样带上，只回答与问题相关的可见内容。 */
+function buildInstruction(question) {
+  const q = typeof question === 'string' ? question.trim() : ''
+  if (q === '') return FALLBACK_INSTRUCTION
+  return '用户的问题：' + q + '\n只回答与这个问题相关的可见内容；图里没有相关信息就直接说没有。'
+}
 
 const TRANSCRIBE_FAILED_TEXT = '[图片自动转述失败：视觉模型调用出错。请稍后重试，或把图片保存为文件后让我用 vision 工具读取。]'
 
@@ -135,7 +144,8 @@ async function callVisual(llm, candidates, lastGoodRef, instruction, attachments
     const parts = []
     let finished = null
     try {
-      const content = [{ type: 'text', text: instruction }]
+      // 先图后问：图片在前，指令在后。
+      const content = []
       for (const r of attachmentsRefs || []) {
         content.push({
           type: 'image',
@@ -148,6 +158,7 @@ async function callVisual(llm, candidates, lastGoodRef, instruction, attachments
           },
         })
       }
+      content.push({ type: 'text', text: instruction })
       for await (const chunk of llm.stream({
         provider: cand.provider,
         model: cand.model,
@@ -203,9 +214,10 @@ async function waitForProviders(llm, timeoutMs, stableMs) {
  * 把一条 user message 里的 image 块逐个转述为文本块（走候选 failover）。
  * @returns 替换后的 content 块数组；不包含 image 时返回原 content。
  */
-async function transcribeBlocks(llm, candidates, lastGoodRef, blocks, signal, cache) {
+async function transcribeBlocks(llm, candidates, lastGoodRef, blocks, signal, cache, question) {
   let sawImage = false
   const out = []
+  const instruction = buildInstruction(question)
   for (const block of blocks || []) {
     if (!block || block.type !== 'image') {
       out.push(block)
@@ -213,12 +225,13 @@ async function transcribeBlocks(llm, candidates, lastGoodRef, blocks, signal, ca
     }
     sawImage = true
     const att = block.attachment
-    const key = att && att.attachmentId ? att.attachmentId : null
+    // 缓存键带上提问：同一张图换了问题必须重新识别。
+    const key = att && att.attachmentId ? att.attachmentId + '\u0000' + instruction : null
     let text = null
     if (key && cache.has(key)) {
       text = cache.get(key)
     } else if (att && att.attachmentId) {
-      const res = await callVisual(llm, candidates, lastGoodRef, DEFAULT_INSTRUCTION, [att], signal)
+      const res = await callVisual(llm, candidates, lastGoodRef, instruction, [att], signal)
       text = res.ok ? res.text : null
       if (text && key) {
         cache.set(key, text)
@@ -371,7 +384,11 @@ export async function apply(ctx, config) {
             out.push(m)
             continue
           }
-          const { blocks } = await transcribeBlocks(llm, candidates, lastGoodRef, c, p.signal, transcriptCache)
+          const question = c.filter((b) => b && b.type === 'text' && typeof b.text === 'string')
+            .map((b) => b.text)
+            .join('\n')
+            .slice(0, 2000)
+          const { blocks } = await transcribeBlocks(llm, candidates, lastGoodRef, c, p.signal, transcriptCache, question)
           out.push({ ...m, content: blocks })
         }
       } catch {
@@ -474,8 +491,8 @@ export async function apply(ctx, config) {
         typeof args.instruction === 'string' && args.instruction.trim()
           ? args.instruction.trim()
           : refs.length === 1
-            ? DEFAULT_INSTRUCTION
-            : '请按顺序分析以下 ' + refs.length + ' 张图片，分别描述每张的内容（标注编号 1..' + refs.length + '），包括主体、构图、风格、色调和氛围。'
+            ? FALLBACK_INSTRUCTION
+            : '按顺序逐张列出以下 ' + refs.length + ' 张图片中可见的文字、界面元素和异常提示（标注编号 1..' + refs.length + '），不要推测。'
 
       const candidates = await resolveCandidates()
       if (candidates.length === 0) throw new Error('vision: no visual model is configured; pick one in Settings → 视觉桥')
