@@ -10,7 +10,7 @@
 |---|---|---|---|
 | agy-provider | agy 供应商 | 0.6.1 | ✓ 0.6.1 |
 | agent-workflow-board | 流程画布 | 2.19.0 | ✓ 2.19.0 |
-| video-cards | 视频卡片 | 0.6.0 | — 待验证后登记 |
+| video-cards | 视频卡片 | 0.6.1 | — 待验证后登记 |
 | auto-expand-thinking | 思考自动展开 | 1.5.0 | ✓ 1.5.0 |
 | business-flows | 业务流程 | 1.0.3 | ✓ 1.0.3 |
 | composer-effort-chips | 快捷挂档 | 1.4.1 | ✓ 1.4.1 |
