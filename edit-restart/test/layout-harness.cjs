@@ -433,6 +433,9 @@ console.log('[4] 连续点击 / 晚到超时 不得覆盖已打开的编辑器')
   const plainBox = plainLayer && plainLayer.querySelector('textarea')
   check('普通回车场景：编辑器打开', plainBox !== undefined)
   if (plainBox !== undefined) {
+    // 打完字 70ms 后按回车（真实日志里见过 116ms）：必须照发，不能当成「刚上屏」吞掉
+    plainBox.fire('compositionend', {})
+    await new Promise((resolve) => setTimeout(resolve, 70))
     plainBox.fire('keydown', {
       key: 'Enter', shiftKey: false, target: plainBox,
       preventDefault() { this.defaultPrevented = true },

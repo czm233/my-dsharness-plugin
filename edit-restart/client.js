@@ -347,8 +347,10 @@ window.__ModuleLoader__.load({
         // 其余回车一律不换行（哪怕这一下不发送）
         event.preventDefault()
         diag('enter', { shift: event.shiftKey === true, sinceCompositionEnd: Date.now() - compositionEndAt.current })
-        // 有的输入法先 compositionend、再派发这同一下回车：只吞掉，不发送
-        if (Date.now() - compositionEndAt.current < 120) {
+        // 有的输入法先 compositionend、再派发这同一下回车：只吞掉，不发送。
+        // 窗口只覆盖「同一下按键的同一次派发」（几毫秒），不是给「上屏后停一下再按回车」用的：
+        // 120ms 会把「打完字 100ms 后按回车发送」也吞掉，用户看到的就是按了没反应。
+        if (Date.now() - compositionEndAt.current < 50) {
           diag('enter right after composition end (swallowed)')
           return
         }
@@ -889,7 +891,7 @@ window.__ModuleLoader__.load({
 
       const observer = new MutationObserver(schedule)
       observer.observe(document.body, { childList: true, subtree: true })
-      diag('boot 0.22.6', `host=${describe(document.querySelector('[data-conversation-content]'))}`, `fetch=${typeof fetch}`)
+      diag('boot 0.22.7', `host=${describe(document.querySelector('[data-conversation-content]'))}`, `fetch=${typeof fetch}`)
       scan()
 
       return () => {
