@@ -434,7 +434,11 @@ window.__ModuleLoader__.load({
           setTests((prev) => ({
             ...prev,
             [provider.id]: data.ok
-              ? { kind: 'ok', text: t('testOk') + ' · ' + String(data.ms || 0) + 'ms' }
+              ? {
+                  kind: 'ok',
+                  text: t('testOk') + ' · ' + String(data.ms || 0) + 'ms'
+                    + (Number(data.chars) > 0 ? ' · ' + String(data.chars) + ' 字' : ''),
+                }
               : { kind: 'bad', text: String(data.error || t('testFail')) },
           }))
         }).catch((error) => setTests((prev) => ({

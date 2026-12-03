@@ -147,5 +147,14 @@ check('空文本视为失败，触发降级', async () => {
   )
 })
 
+check('连接测试允许静音样本返回空文本', async () => {
+  const fakeFetch = async () => new Response(JSON.stringify({ text: '' }), { status: 200 })
+  const text = await callProvider(
+    { baseUrl: 'https://a.example/v1', model: 'm', apiKey: 'k', timeoutSec: 30 },
+    Buffer.from('x'), 'auto', { fetchImpl: fakeFetch, allowEmpty: true },
+  )
+  assert.equal(text, '')
+})
+
 rmSync(home, { recursive: true, force: true })
 console.log(`\n${passed} checks passed`)

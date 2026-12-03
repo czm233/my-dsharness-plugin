@@ -187,7 +187,7 @@ export function parseProviderResponse(json) {
 }
 
 /** 调一个渠道的一段时间。 */
-export async function callProvider(provider, buffer, language, { fetchImpl = fetch, signal } = {}) {
+export async function callProvider(provider, buffer, language, { fetchImpl = fetch, signal, allowEmpty = false } = {}) {
   const form = new FormData()
   form.append('file', new Blob([buffer], { type: 'audio/mpeg' }), 'audio.mp3')
   form.append('model', provider.model)
@@ -215,7 +215,8 @@ export async function callProvider(provider, buffer, language, { fetchImpl = fet
     throw new Error(`返回不是 JSON：${raw.slice(0, 120)}`)
   }
   const text = parseProviderResponse(json)
-  if (text === '') throw new Error('返回文本为空')
+  // 静音样本本来就不该有字：测试端点时允许空文本，真实转写仍然算失败。
+  if (text === '' && allowEmpty !== true) throw new Error('返回文本为空')
   return text
 }
 

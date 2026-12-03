@@ -7,7 +7,7 @@
 //
 // 全部只接受回环来源：设置页就在本机 GUI 里。
 
-import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -72,6 +72,42 @@ function recordClientEvent(body) {
   } catch {
     /* 诊断失败不影响功能 */
   }
+}
+
+
+function execFileAsync(file, args, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    import('node:child_process').then(({ execFile }) => {
+      execFile(file, args, { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (error) => {
+        if (error) reject(error)
+        else resolve()
+      })
+    }).catch(reject)
+  })
+}
+
+/**
+ * 测试样本：优先用 macOS 的 say 合成一句中文，识别不出字也说明端点通；
+ * 没有 say（或合成失败）就退回 1 秒静音。
+ */
+async function makeSample(ffmpeg, dir) {
+  const say = '/usr/bin/say'
+  if (existsSync(say)) {
+    try {
+      const aiff = join(dir, 'sample.aiff')
+      await execFileAsync(say, ['-o', aiff, '你好，这是一段测试语音。'], 20_000)
+      const mp3 = join(dir, 'sample.mp3')
+      await execFileAsync(ffmpeg, ['-y', '-i', aiff, '-ac', '1', '-ar', '16000', '-b:a', '32k', mp3], 30_000)
+      return readFileSync(mp3)
+    } catch {
+      /* 合成失败就退回静音 */
+    }
+  }
+  const output = join(dir, 'silence.mp3')
+  await execFileAsync(ffmpeg, [
+    '-y', '-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono', '-t', '1', '-b:a', '32k', output,
+  ], 30_000)
+  return readFileSync(output)
 }
 
 /**
@@ -165,17 +201,15 @@ export function makeRoutes(deps = {}) {
           const dir = mkdtempSync(join(tmpdir(), 'video-cards-test-'))
           const started = Date.now()
           try {
-            const { execFile } = await import('node:child_process')
-            const output = join(dir, 'silence.mp3')
-            await new Promise((resolve, reject) => {
-              execFile(bins.ffmpeg, [
-                '-y', '-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono', '-t', '1',
-                '-b:a', '32k', output,
-              ], { timeout: 30_000 }, (error) => (error ? reject(error) : resolve()))
+            const buffer = await makeSample(bins.ffmpeg, dir)
+            // 只验证鉴权和端点：静音样本识别为空是正常结果，不算失败。
+            const text = await callProvider(provider, buffer, 'auto', { allowEmpty: true })
+            writeJson(res, 200, {
+              ok: true,
+              ms: Date.now() - started,
+              chars: text.length,
+              sample: text.slice(0, 40),
             })
-            const buffer = readFileSync(output)
-            const text = await callProvider(provider, buffer, 'auto', {})
-            writeJson(res, 200, { ok: true, ms: Date.now() - started, chars: text.length })
           } finally {
             rmSync(dir, { recursive: true, force: true })
           }
