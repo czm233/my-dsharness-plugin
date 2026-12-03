@@ -162,18 +162,31 @@ export function writeConfig(patch) {
 
   if (Array.isArray(source.providers)) {
     const currentById = new Map(current.providers.map((provider) => [provider.id, provider]))
-    const merged = []
+    const incoming = new Map()
     for (const entry of source.providers) {
-      if (!isPlainObject(entry) || !PROVIDER_IDS.includes(entry.id)) continue
-      const existing = currentById.get(entry.id)
+      if (isPlainObject(entry) && PROVIDER_IDS.includes(entry.id) && !incoming.has(entry.id)) {
+        incoming.set(entry.id, entry)
+      }
+    }
+    // 三条渠道都给了 = 用户调了顺序，按数组顺序写；
+    // 只给了一部分 = 局部更新，保持现有顺序，别把渠道顺序打乱。
+    const full = incoming.size === PROVIDER_IDS.length
+    const order = full
+      ? [...incoming.keys()]
+      : [
+          ...current.providers.map((provider) => provider.id),
+          ...[...incoming.keys()].filter((id) => !currentById.has(id)),
+        ]
+    next.providers = order.map((id) => {
+      const entry = incoming.get(id) ?? {}
+      const existing = currentById.get(id) ?? {}
       const key = entry.clearKey === true
         ? ''
         : (typeof entry.apiKey === 'string' && entry.apiKey.trim() !== ''
             ? entry.apiKey.trim()
-            : (existing?.apiKey ?? ''))
-      merged.push({ ...entry, apiKey: key })
-    }
-    next.providers = merged
+            : (existing.apiKey ?? ''))
+      return { ...existing, ...entry, apiKey: key }
+    })
   }
 
   const normalized = normalizeConfig(next)

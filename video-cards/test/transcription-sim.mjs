@@ -60,6 +60,18 @@ check('写配置后 Key 落盘，空 Key 不覆盖旧值', () => {
   assert.match(readFileSync(join(home, '.dsh', 'storages', 'video-cards.json'), 'utf8'), /sk-test-1234/)
 })
 
+check('局部写渠道不打乱顺序', () => {
+  writeConfig({ providers: [
+    { id: 'siliconflow', enabled: true },
+    { id: 'deepinfra', enabled: true },
+    { id: 'custom', enabled: false },
+  ] })
+  writeConfig({ providers: [{ id: 'custom', enabled: true }] })
+  const cfg = readConfig()
+  assert.deepEqual(cfg.providers.map((provider) => provider.id), ['siliconflow', 'deepinfra', 'custom'])
+  writeConfig({ providers: [{ id: 'custom', enabled: false }] })
+})
+
 check('公开配置不泄露明文 Key', () => {
   const pub = publicConfig(readConfig())
   assert.equal(pub.providers[0].apiKey, undefined)
