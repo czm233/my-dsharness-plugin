@@ -51,6 +51,30 @@
           "en": "Notifications",
           "zh": "通知"
         }
+      },
+      "provider": {
+        "title": {
+          "en": "Model providers",
+          "zh": "模型渠道"
+        }
+      },
+      "search": {
+        "title": {
+          "en": "Search",
+          "zh": "搜索"
+        }
+      },
+      "reliability": {
+        "title": {
+          "en": "Reliability",
+          "zh": "稳定性"
+        }
+      },
+      "appearance": {
+        "title": {
+          "en": "Appearance",
+          "zh": "外观"
+        }
       }
     }
   },
@@ -2491,27 +2515,33 @@
       },
       "versions": [
         {
-          "version": "0.2.0",
-          "commit": "f533321",
-          "repository": {
+          "version": "0.6.3",
+          "publishTimestamp": 1796278270,
+          "source": {
+            "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "directory": "video-cards"
+            "commit": "fd328b25f72c7322a7e469c3128e2adf2615a4b4",
+            "path": "video-cards"
           }
         },
         {
           "version": "0.5.4",
-          "commit": "d8403e4",
-          "repository": {
+          "publishTimestamp": 1795596574,
+          "source": {
+            "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "directory": "video-cards"
+            "commit": "d8403e4d327d9c0d89f7cd8fd777fee534d7d985",
+            "path": "video-cards"
           }
         },
         {
-          "version": "0.6.3",
-          "commit": "fd328b2",
-          "repository": {
+          "version": "0.2.0",
+          "publishTimestamp": 1795501470,
+          "source": {
+            "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "directory": "video-cards"
+            "commit": "f5333216df1f6826f3b28ee629abdf9943376c98",
+            "path": "video-cards"
           }
         }
       ]
@@ -2579,7 +2609,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "commit": "575a63b",
+            "commit": "575a63b7d2735f6b6d828871eb6b4d9277696297",
             "path": "image-reject-heal"
           }
         },
