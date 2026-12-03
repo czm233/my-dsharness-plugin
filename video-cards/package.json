@@ -1,6 +1,6 @@
 {
   "name": "@local/video-cards",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "private": true,
   "type": "module",
   "description": "视频卡片与可选转写：把本轮出现的视频（B站、YouTube、Vimeo、Dailymotion）渲染成封面卡片；开启转写后，搜索结果直接附带视频语音文字，不必逐个观看。",

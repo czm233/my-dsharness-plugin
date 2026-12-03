@@ -786,8 +786,9 @@ const TOOL_DESCRIPTION = 'Search Chinese and global video sites anonymously and 
   + 'Platforms: bilibili (B站, best for Chinese tutorials) and youtube (best for English talks and courses), '
   + 'or all (both, interleaved). Use it whenever the '
   + 'user asks for tutorials, courses, learning resources, ' + 'walkthroughs, or any question where a video explanation would help — especially alongside a web search. '
-  + 'When transcription is enabled in Settings › 视频转写, results also carry `transcript`: the spoken content '
-  + 'of the top few videos, so you can extract the knowledge directly instead of sending the user off to watch. '
+  + 'When transcription is enabled in Settings › 视频转写, the first result also carries `transcript`: its spoken '
+  + 'content, so you can extract the knowledge directly instead of sending the user off to watch. If that one '
+  + 'video is not enough, call video_transcript with platform + id for any other item. '
   + 'The host renders every result, plus any video link in your reply, as a cover-card row at the END of this '
   + 'turn: title, author, duration and a clickable link are already on screen. Therefore the reply text must NOT '
   + 'repeat the list — no numbered titles, no per-video recap, no URLs. Write only what the cards cannot show '
@@ -869,11 +870,14 @@ export function apply(ctx) {
         },
       },
       render: (_args, value) => {
-        const hasTranscript = value.items.some((item) => typeof item.transcript === 'string' && item.transcript !== '')
+        const transcribed = value.items.filter((item) => typeof item.transcript === 'string' && item.transcript !== '').length
         const hasFailure = value.items.some((item) => typeof item.transcriptError === 'string')
         const hint = '卡片已在本轮回答末尾展示，正文不要再罗列标题、作者或链接。\n'
-          + (hasTranscript
+          + (transcribed > 0
             ? 'transcript 是该视频的语音转写全文：直接依据它提炼知识、步骤和结论回答，不要让用户自己去看视频；不要把转写全文整段贴回给用户。\n'
+            : '')
+          + (transcribed > 0 && transcribed < value.items.length
+            ? `本轮只自动转写了 ${transcribed} 条；若回答需要更多视频的内容，对 items 里其他条目调用 video_transcript（传 platform 和 id，例如 {"platform":"bilibili","id":"BV..."}），不要直接让用户自己去看。\n`
             : '')
           + (hasFailure ? 'transcriptError 表示该视频转写失败：回答里一句话说明原因即可，不要反复重试。\n' : '')
         return [{
@@ -919,6 +923,12 @@ export function apply(ctx) {
       additionalProperties: false,
       properties: {
         url: { type: 'string', description: '视频页链接（bilibili.com/video、b23.tv、youtube.com/watch、youtu.be 等）' },
+        platform: {
+          type: 'string',
+          enum: ['bilibili', 'youtube', 'vimeo', 'dailymotion', 'archive'],
+          description: '配合 id 使用：直接指定搜索结果里的视频，不必拼链接',
+        },
+        id: { type: 'string', description: '配合 platform 使用：BV 号 / YouTube video id 等' },
         language: {
           type: 'string',
           enum: ['auto', 'zh', 'en'],
@@ -926,7 +936,6 @@ export function apply(ctx) {
         },
         refresh: { type: 'boolean', description: '忽略缓存重新转写' },
       },
-      required: ['url'],
     },
     output: {
       schema: {
@@ -955,8 +964,15 @@ export function apply(ctx) {
     isConcurrencySafe: () => false,
     async execute(args, exec) {
       const raw = String(args?.url ?? '').trim()
-      if (raw === '') throw new Error('url must be a non-empty string')
-      let classified = classifyUrl(raw)
+      let target = raw
+      if (target === '') {
+        const platform = String(args?.platform ?? '').trim()
+        const id = String(args?.id ?? '').trim()
+        if (platform === '' || id === '') throw new Error('给 url，或同时给 platform 和 id')
+        target = platformUrl(platform, id)
+        if (target === '') throw new Error('不支持的 platform：' + platform)
+      }
+      let classified = classifyUrl(target)
       if (classified === undefined) throw new Error('不是可识别的视频页链接（支持 B站 / YouTube / Vimeo / Dailymotion）')
       if (classified.short !== undefined) {
         classified = await expandBilibiliShort(classified.short)
@@ -965,7 +981,7 @@ export function apply(ctx) {
       const config = normalizeConfig(readConfig())
       if (!config.enabled) throw new Error('转写未启用：请先在 设置 › 视频转写 打开开关并填好渠道')
       const result = await transcribeVideo({
-        url: raw,
+        url: target,
         platform: classified.platform,
         id: classified.id,
       }, config, {
@@ -975,7 +991,7 @@ export function apply(ctx) {
       })
       const text = clip(result.text, config.maxChars)
       return {
-        url: raw,
+        url: target,
         platform: classified.platform,
         id: classified.id,
         title: result.title,

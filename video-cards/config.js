@@ -49,7 +49,7 @@ const PROVIDER_IDS = DEFAULT_PROVIDERS.map((provider) => provider.id)
 const DEFAULTS = {
   enabled: false,
   autoTranscribe: true,
-  maxVideos: 2,
+  maxVideos: 1,
   maxChars: 8000,
   language: 'auto',
   returnText: true,
@@ -125,7 +125,7 @@ export function normalizeConfig(raw, base = DEFAULTS) {
     autoTranscribe: typeof source.autoTranscribe === 'boolean'
       ? source.autoTranscribe
       : fallback.autoTranscribe !== false,
-    maxVideos: clampInt(source.maxVideos, fallback.maxVideos ?? 2, 0, 10),
+    maxVideos: clampInt(source.maxVideos, fallback.maxVideos ?? 1, 0, 10),
     maxChars: clampInt(source.maxChars, fallback.maxChars ?? 8000, 1000, 40000),
     language: LANGUAGES.includes(source.language)
       ? source.language

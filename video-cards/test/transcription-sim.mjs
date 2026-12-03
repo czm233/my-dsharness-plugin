@@ -36,6 +36,10 @@ check('默认关闭且渠道顺序固定', () => {
   assert.equal(cfg.providers[0].apiKey, '')
 })
 
+check('默认只自动转写 1 条', () => {
+  assert.equal(normalizeConfig({}).maxVideos, 1)
+})
+
 check('数值越界回落到合法区间', () => {
   const cfg = normalizeConfig({ maxVideos: 99, maxChars: 10, language: 'xx' })
   assert.equal(cfg.maxVideos, 10)
@@ -90,6 +94,13 @@ check('只选启用且配好 Key 的渠道', () => {
     ],
   })
   assert.deepEqual(activeProviders(cfg).map((provider) => provider.id), ['siliconflow'])
+})
+
+check('platform + id 能拼出视频页链接', async () => {
+  const { platformUrl } = await import('../index.js')
+  assert.equal(platformUrl('bilibili', 'BV1iHHL6fEbd'), 'https://www.bilibili.com/video/BV1iHHL6fEbd')
+  assert.equal(platformUrl('youtube', '3rlc2IUiSk0'), 'https://www.youtube.com/watch?v=3rlc2IUiSk0')
+  assert.equal(platformUrl('unknown', 'x'), '')
 })
 
 check('切片数量按时长与体积取大者', () => {
