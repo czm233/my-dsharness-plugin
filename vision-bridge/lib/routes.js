@@ -1,9 +1,10 @@
 // vision-bridge: 设置页用的宿主路由。
 //
-// GET  /api/vision-bridge/state   当前配置 + 可选的视觉模型
-// POST /api/vision-bridge/config  保存配置（视觉模型、启用策略）
+// GET  /api/vision-bridge/state   当前配置 + 可选的视觉模型 + 白名单
+// POST /api/vision-bridge/config  保存配置（视觉模型、启用策略、白名单）
+// POST /api/vision-bridge/log     客户端诊断日志落盘
 //
-// 客户端用相对路径调用（GUI 的 <base href="./"> 决定前缀），与官方客户端一致。
+// 客户端用 document.baseURI 拼绝对地址（GUI 走 dsh-app:// 协议）。
 
 import { appendFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -11,20 +12,11 @@ import { join } from 'node:path'
 import { STRATEGIES, readConfig, writeConfig } from './config.js'
 
 const BODY_LIMIT = 64 * 1024
+const CACHE_TTL = 5 * 60 * 1000
+const PER_PROVIDER_MS = 1200
 
-/** 客户端诊断日志：桌面端没有控制台，页面把观测事件 POST 到这里落盘。 */
-function clientLogPath() {
-  return join(homedir(), '.dsh', 'storages', 'vision-bridge-client.log')
-}
-
-function recordClientEvent(body) {
-  try {
-    const line = JSON.stringify({ at: new Date().toISOString(), ...body })
-    appendFileSync(clientLogPath(), line + '\n')
-  } catch {
-    /* 诊断失败不影响功能 */
-  }
-}
+/** 模型清单缓存：冷启动时逐个 provider 查询可能很慢，缓存后页面秒开。 */
+let modelCache = { at: 0, list: [] }
 
 function writeJson(res, status, body) {
   const text = JSON.stringify(body)
@@ -70,24 +62,51 @@ function readBody(req) {
   })
 }
 
-/** 已注册 provider 里声明了 image 模态的模型。 */
-async function listImageModels(llm) {
-  const providers = llm.listProviders().map((p) => p.id)
-  const models = []
-  for (const provider of providers) {
-    let entries
-    try {
-      entries = await llm.listModels(provider)
-    } catch {
-      continue
-    }
-    for (const entry of entries || []) {
-      if (Array.isArray(entry.inputModalities) && entry.inputModalities.includes('image')) {
-        models.push({ provider: provider, model: entry.id, label: entry.name || entry.id })
-      }
-    }
+function clientLogPath() {
+  return join(homedir(), '.dsh', 'storages', 'vision-bridge-client.log')
+}
+
+function recordClientEvent(body) {
+  try {
+    appendFileSync(clientLogPath(), JSON.stringify({ at: new Date().toISOString(), ...body }) + '\n')
+  } catch {
+    /* 诊断失败不影响功能 */
   }
-  return models
+}
+
+function withTimeout(promise, ms) {
+  return Promise.race([
+    promise,
+    new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), ms)
+      if (typeof timer.unref === 'function') timer.unref()
+    }),
+  ])
+}
+
+/** 逐个 provider 并行查询（单 provider 超时即跳过），只留声明 image 的模型。 */
+async function collectImageModels(llm) {
+  const providers = llm.listProviders().map((p) => p.id)
+  const groups = await Promise.all(providers.map(async (provider) => {
+    try {
+      const entries = await withTimeout(llm.listModels(provider), PER_PROVIDER_MS)
+      if (!Array.isArray(entries)) return []
+      return entries
+        .filter((entry) => Array.isArray(entry.inputModalities) && entry.inputModalities.includes('image'))
+        .map((entry) => ({ provider, model: entry.id, label: entry.name || entry.id }))
+    } catch {
+      return []
+    }
+  }))
+  return groups.flat()
+}
+
+async function listImageModels(llm, force) {
+  if (!force && Date.now() - modelCache.at < CACHE_TTL) return modelCache.list
+  const list = await collectImageModels(llm)
+  // 空结果多半是冷启动还没就绪：不覆盖已有缓存。
+  if (list.length > 0 || modelCache.at === 0) modelCache = { at: Date.now(), list }
+  return modelCache.list.length > 0 ? modelCache.list : list
 }
 
 /**
@@ -95,7 +114,6 @@ async function listImageModels(llm) {
  * @param {object} deps.llm 宿主 llm 服务
  * @param {object} deps.base 配置兜底（bundle 里的 provider/model/strategy）
  * @param {(error: unknown) => void} deps.warn 日志
- * @returns {Array<{kind:string,path:string,handler:Function}>}
  */
 export function makeRoutes(deps) {
   const { llm, base, warn } = deps
@@ -117,12 +135,11 @@ export function makeRoutes(deps) {
       kind: 'exact',
       path: '/api/vision-bridge/state',
       handler: async (req, res) => {
-        if (!isLoopback(req)) return writeJson(res, 403, { error: 'forbidden: loopback only' })
         if (req.method !== 'GET') return writeJson(res, 405, { error: 'method not allowed' })
         try {
           writeJson(res, 200, {
             config: readConfig(base),
-            models: await listImageModels(llm),
+            models: await listImageModels(llm, false),
             strategies: STRATEGIES,
           })
         } catch (error) {
@@ -135,7 +152,6 @@ export function makeRoutes(deps) {
       kind: 'exact',
       path: '/api/vision-bridge/config',
       handler: async (req, res) => {
-        if (!isLoopback(req)) return writeJson(res, 403, { error: 'forbidden: loopback only' })
         if (req.method !== 'POST') return writeJson(res, 405, { error: 'method not allowed' })
         try {
           const body = await readBody(req)
@@ -145,13 +161,19 @@ export function makeRoutes(deps) {
           if (body.strategy !== undefined && !STRATEGIES.includes(body.strategy)) {
             return writeJson(res, 400, { error: 'strategy must be one of ' + STRATEGIES.join(', ') })
           }
+          if (body.nativeModels !== undefined && !Array.isArray(body.nativeModels)) {
+            return writeJson(res, 400, { error: 'nativeModels must be an array of model ids' })
+          }
+          if (Array.isArray(body.nativeModels) && body.nativeModels.some((x) => typeof x !== 'string')) {
+            return writeJson(res, 400, { error: 'nativeModels entries must be strings' })
+          }
           const wantsModel = body.provider !== undefined || body.model !== undefined
           if (wantsModel) {
             if (typeof body.provider !== 'string' || body.provider.trim() === '' ||
                 typeof body.model !== 'string' || body.model.trim() === '') {
               return writeJson(res, 400, { error: 'provider and model must both be non-empty strings' })
             }
-            const known = await listImageModels(llm)
+            const known = await listImageModels(llm, true)
             if (!known.some((m) => m.provider === body.provider && m.model === body.model)) {
               return writeJson(res, 400, { error: 'model does not declare image input: ' + body.provider + '/' + body.model })
             }
@@ -160,6 +182,7 @@ export function makeRoutes(deps) {
             provider: body.provider,
             model: body.model,
             strategy: body.strategy,
+            nativeModels: body.nativeModels,
           }, base)
           writeJson(res, 200, { config: saved })
         } catch (error) {

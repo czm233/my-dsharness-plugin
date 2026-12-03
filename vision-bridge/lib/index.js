@@ -60,8 +60,10 @@ function normalizeConfig(raw) {
   const discovery = config.discovery !== false
   const autoHideReadImage = config.autoHideReadImage !== false
   const transcribeImages = config.transcribeImages !== false
-  const strategy = STRATEGIES.includes(config.strategy) ? config.strategy : 'always'
-  return { provider, model, prefer, discovery, autoHideReadImage, transcribeImages, strategy }
+  const rawStrategy = config.strategy === 'auto' ? 'listed' : config.strategy
+  const strategy = STRATEGIES.includes(rawStrategy) ? rawStrategy : 'always'
+  const nativeModels = Array.isArray(config.nativeModels) ? config.nativeModels.filter((x) => typeof x === 'string') : []
+  return { provider, model, prefer, discovery, autoHideReadImage, transcribeImages, strategy, nativeModels }
 }
 
 /**
@@ -239,7 +241,7 @@ export async function apply(ctx, config) {
   if (!llm) throw new Error('vision-bridge: no llm service mounted')
 
   // ── 配置：bundle 兜底 + 设置页存储覆盖；每次用到现读，改完即生效 ─────
-  const base = { provider: cfg.provider, model: cfg.model, strategy: cfg.strategy }
+  const base = { provider: cfg.provider, model: cfg.model, strategy: cfg.strategy, nativeModels: cfg.nativeModels }
   const effective = () => readConfig(base)
 
   const providers = await waitForProviders(llm, 20000, 1000)
@@ -253,16 +255,17 @@ export async function apply(ctx, config) {
     return collectVisualCandidates(llm, cfg.prefer, providers, settings)
   }
 
-  /** 主模型自己能不能看图（判定失败按不能，交给桥兜底）。 */
-  async function mainModelImageCapable(agent) {
+  /**
+   * 主模型是否在白名单里（按模型 id 判断）。
+   *
+   * 不能用模型的 image 声明来判：DSH 把这同一个声明当成消息准入开关，
+   * 声明了才允许粘贴图片，所以"能进来"不等于"真能看图"。
+   */
+  function isNativeModel(agent, config) {
     const ro = (agent && agent.options) || {}
-    if (!ro.provider || !ro.model) return false
-    try {
-      const info = await llm.resolveModelInfo(ro.provider, ro.model)
-      return Boolean(info.inputModalities && info.inputModalities.includes('image'))
-    } catch {
-      return false
-    }
+    const id = typeof ro.model === 'string' ? ro.model.trim().toLowerCase() : ''
+    if (id === '') return false
+    return (config.nativeModels || []).some((entry) => entry.trim().toLowerCase() === id)
   }
 
   // 挂载期校验：配置写错时立刻报出可操作的错误，而不是等调用才崩。
@@ -357,7 +360,7 @@ export async function apply(ctx, config) {
       const current = effective()
       if (current.strategy === 'off') return next()
       // auto：主模型自己就能看图时，图原样交给它，桥不插手
-      if (current.strategy === 'auto' && (await mainModelImageCapable(p.agent))) return next()
+      if (current.strategy === 'listed' && isNativeModel(p.agent, current)) return next()
       const candidates = await resolveCandidates()
       if (candidates.length === 0) return next()
       const out = []
