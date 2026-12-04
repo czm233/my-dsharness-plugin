@@ -37,8 +37,9 @@ async function main() {
   const mod = await import(pathToFileURL(path.join(__dirname, '..', 'index.js')).href)
   mod.apply(ctx)
 
-  check('one route is registered', routes.length === 1)
-  const route = routes[0]
+  const route = routes.find(r => r.path === '/api/turn-queue/log')
+  check('the trail route is registered', route !== undefined)
+  check('all three routes are registered', routes.length === 3)
   check('the route is the one the client posts to', route.path === '/api/turn-queue/log')
   check('only POST is accepted', Array.isArray(route.methods) && route.methods.length === 1 && route.methods[0] === 'POST')
 

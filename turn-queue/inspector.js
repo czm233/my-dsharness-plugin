@@ -1,0 +1,333 @@
+/**
+ * Inspector engine for the turn queue.
+ *
+ * Folds every running session into a small excerpt (goal, recent reasoning,
+ * recent tool calls), asks a cheap model to score how well the turn is
+ * progressing, and keeps the last verdict per session. Pure scheduling lives
+ * here; the model call is injected so tests can run without a provider.
+ */
+
+import { bandOf, buildPrompt, parseReply } from './judge.js'
+
+export const DEFAULTS = {
+  enabled: true,
+  startAfterMs: 60_000,
+  intervalMs: 60_000,
+  lowScore: 75,
+  suspectScore: 45,
+  cooldownMs: 10 * 60_000,
+  lingerMs: 5 * 60_000,
+  maxCalls: 30,
+  maxReasonings: 12,
+  maxConcurrent: 2,
+  timeoutMs: 60_000,
+  provider: 'qwen-token-plan-cn-l',
+  model: 'deepseek-v4.1-flash',
+  maxTokens: 400,
+}
+
+const MAX_SESSIONS = 200
+
+function isChildSession(header) {
+  return !!header && (header.origin === 'subagent' || (header.parentSession !== undefined && header.parentSession !== null))
+}
+
+function clip(text, max) {
+  const chars = Array.from(String(text ?? ''))
+  return chars.length > max ? `${chars.slice(0, max).join('')}…` : chars.join('')
+}
+
+function oneLine(text) {
+  return String(text ?? '').replace(/\s+/gu, ' ').trim()
+}
+
+/** What one tool call looked like, without dumping whole arguments. */
+export function describeCall(name, rawArgs) {
+  let args
+  try { args = typeof rawArgs === 'string' ? JSON.parse(rawArgs) : rawArgs } catch { args = undefined }
+  if (args === undefined || args === null || typeof args !== 'object') return clip(oneLine(rawArgs), 120)
+  if (typeof args.command === 'string') return clip(oneLine(args.command), 120)
+  const file = args.file_path ?? args.path ?? args.filePath
+  if (typeof file === 'string') return clip(file, 120)
+  if (typeof args.pattern === 'string') return clip(oneLine(args.pattern), 80)
+  if (typeof args.prompt === 'string') return clip(oneLine(args.prompt), 80)
+  return clip(oneLine(JSON.stringify(args)), 100)
+}
+
+/** Text of a tool result, bounded. */
+export function describeResult(message) {
+  const content = Array.isArray(message?.content) ? message.content : []
+  const parts = []
+  for (const block of content) if (typeof block?.text === 'string') parts.push(block.text)
+  return clip(oneLine(parts.join(' ')), 90)
+}
+
+function reasoningOf(message) {
+  const content = Array.isArray(message?.content) ? message.content : []
+  const parts = []
+  for (const block of content) if (block?.type === 'reasoning' && typeof block.text === 'string') parts.push(block.text)
+  return oneLine(parts.join('\n'))
+}
+
+function pushCapped(list, value, cap) {
+  list.push(value)
+  if (list.length > cap) list.splice(0, list.length - cap)
+}
+
+export function createInspector({ complete, settings = {}, trace = () => {} } = {}) {
+  const config = { ...DEFAULTS, ...settings }
+  /** @type {Map<string, any>} */
+  const sessions = new Map()
+  let inflight = 0
+
+  function recordFor(session) {
+    const id = session?.header?.id ?? session?.id
+    if (typeof id !== 'string' || id.length === 0) return undefined
+    let record = sessions.get(id)
+    if (record === undefined) {
+      record = {
+        id,
+        title: '',
+        running: false,
+        turn: 0,
+        step: 0,
+        startedAt: 0,
+        endedAt: 0,
+        goal: '',
+        reasonings: [],
+        calls: [],
+        seenCalls: new Map(),
+        lastJudgeAt: 0,
+        judgedAt: 0,
+        score: null,
+        band: 'normal',
+        summary: '',
+        evidence: '',
+        judging: false,
+        failures: 0,
+        alertedAt: 0,
+      }
+      sessions.set(id, record)
+      if (sessions.size > MAX_SESSIONS) {
+        for (const [key, value] of sessions) {
+          if (sessions.size <= MAX_SESSIONS) break
+          if (!value.running) sessions.delete(key)
+        }
+      }
+    }
+    return record
+  }
+
+  function resetForTurn(record, turn, now) {
+    record.running = true
+    record.turn = Number.isInteger(turn) ? turn : record.turn + 1
+    record.step = 0
+    record.startedAt = now
+    record.endedAt = 0
+    record.reasonings = []
+    record.calls = []
+    record.seenCalls.clear()
+    record.lastJudgeAt = 0
+    record.judgedAt = 0
+    record.score = null
+    record.band = 'normal'
+    record.summary = ''
+    record.evidence = ''
+    record.failures = 0
+    record.alertedAt = 0
+  }
+
+  /** Fold one session event. The caller has already dropped child sessions. */
+  function onEvent(session, event, now = Date.now()) {
+    if (!config.enabled) return
+    if (isChildSession(session?.header)) return
+    const type = event?.type
+    const data = event?.data ?? {}
+    let record
+    try {
+      record = recordFor(session)
+    } catch { return }
+    if (record === undefined) return
+    try {
+      if (type === 'turn/start') {
+        resetForTurn(record, data.turn, now)
+        return
+      }
+      if (type === 'turn/end') {
+        record.running = false
+        record.endedAt = now
+        return
+      }
+      if (type === 'step/start') {
+        if (Number.isInteger(data.step)) record.step = data.step
+        return
+      }
+      if (type === 'user/message') {
+        const source = data?.message?.source
+        // Synthetic context messages (time, reminders) are not the user's goal.
+        if (source === undefined || source?.kind === 'user') {
+          const content = Array.isArray(data?.message?.content) ? data.message.content : []
+          const text = content.filter(block => block?.type === 'text').map(block => block.text).join(' ')
+          if (oneLine(text).length > 0) record.goal = clip(oneLine(text), 600)
+        }
+        return
+      }
+      if (type === 'assistant/message') {
+        if (!record.running) return
+        const text = reasoningOf(data.message)
+        if (text.length > 0) pushCapped(record.reasonings, text, config.maxReasonings)
+        return
+      }
+      if (type === 'tool/call') {
+        if (!record.running) return
+        const call = {
+          callId: typeof data.callId === 'string' ? data.callId : '',
+          name: String(data.name ?? 'tool'),
+          detail: describeCall(String(data.name ?? 'tool'), data.arguments),
+          result: '',
+          isError: false,
+        }
+        pushCapped(record.calls, call, config.maxCalls)
+        if (call.callId) record.seenCalls.set(call.callId, call)
+        return
+      }
+      if (type === 'tool/result') {
+        if (!record.running) return
+        const message = data.message ?? {}
+        const callId = typeof data.callId === 'string' ? data.callId
+          : typeof message.toolCallId === 'string' ? message.toolCallId
+            : typeof message.source?.callId === 'string' ? message.source.callId : ''
+        const call = callId ? record.seenCalls.get(callId) : undefined
+        if (call !== undefined) {
+          call.result = describeResult(message)
+          call.isError = message.isError === true
+        }
+        return
+      }
+    } catch { /* inspecting must never disturb the session */ }
+  }
+
+  function excerptOf(record, now) {
+    return {
+      title: record.title,
+      goal: record.goal,
+      minutes: record.startedAt > 0 ? Math.max(0, Math.round((now - record.startedAt) / 60_000)) : 0,
+      steps: record.calls.length,
+      calls: record.calls,
+      reasonings: record.reasonings,
+    }
+  }
+
+  async function judge(record, now) {
+    record.judging = true
+    inflight += 1
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), config.timeoutMs)
+    try {
+      const prompt = buildPrompt(excerptOf(record, now))
+      trace('judge-start', { id: record.id, minutes: Math.round((now - record.startedAt) / 60_000) })
+      const reply = await complete(prompt, { signal: controller.signal })
+      const parsed = parseReply(reply)
+      if (parsed === null) {
+        record.failures += 1
+        trace('judge-unparsed', { id: record.id, reply: clip(reply, 300) })
+        return
+      }
+      const band = bandOf(parsed.score, config)
+      const previous = record.band
+      record.score = parsed.score
+      record.band = band
+      record.summary = parsed.summary
+      record.evidence = parsed.evidence
+      record.judgedAt = Date.now()
+      record.lastJudgeAt = now
+      record.failures = 0
+      if (band === 'low' && previous !== 'low') record.alertedAt = Date.now()
+      trace('judge-done', { id: record.id, score: parsed.score, band })
+    } catch (error) {
+      record.failures += 1
+      record.lastJudgeAt = now
+      trace('judge-failed', { id: record.id, error: String(error?.message ?? error) })
+      if (record.failures >= 3) trace('judge-give-up', { id: record.id })
+    } finally {
+      clearTimeout(timer)
+      inflight -= 1
+      record.judging = false
+    }
+  }
+
+  /** Start judging whatever is due. Never blocks; returns the number started. */
+  function tick(now = Date.now()) {
+    if (!config.enabled) return 0
+    for (const [id, record] of sessions) {
+      if (!record.running && record.endedAt > 0 && now - record.endedAt > config.lingerMs) sessions.delete(id)
+    }
+    const due = []
+    for (const record of sessions.values()) {
+      if (!record.running || record.judging) continue
+      if (record.failures >= 3) continue
+      if (record.startedAt === 0 || now - record.startedAt < config.startAfterMs) continue
+      if (record.lastJudgeAt > 0 && now - record.lastJudgeAt < config.intervalMs) continue
+      due.push(record)
+    }
+    due.sort((a, b) => a.lastJudgeAt - b.lastJudgeAt)
+    let started = 0
+    for (const record of due) {
+      if (inflight >= config.maxConcurrent) break
+      started += 1
+      void judge(record, now)
+    }
+    return started
+  }
+
+  /** Only sessions worth a look: suspect or low. Normal ones never surface. */
+  function snapshot(now = Date.now()) {
+    const items = []
+    for (const record of sessions.values()) {
+      if (record.score === null) continue
+      // Thresholds are re-applied here so a settings change takes effect on the
+      // very next poll instead of waiting for the session to be judged again.
+      const band = bandOf(record.score, config)
+      if (band === 'normal') continue
+      items.push({
+        id: record.id,
+        title: record.title,
+        band,
+        score: record.score,
+        summary: record.summary,
+        evidence: record.evidence,
+        running: record.running,
+        turn: record.turn,
+        step: record.step,
+        minutes: record.startedAt > 0 ? Math.max(0, Math.round((now - record.startedAt) / 60_000)) : 0,
+        judgedAt: record.judgedAt,
+        alertedAt: record.alertedAt,
+      })
+    }
+    items.sort((a, b) => {
+      const rank = (item) => (item.band === 'low' ? 0 : 1)
+      const byBand = rank(a) - rank(b)
+      return byBand !== 0 ? byBand : b.score - a.score
+    })
+    return {
+      now,
+      enabled: config.enabled,
+      counts: {
+        low: items.filter(item => item.band === 'low').length,
+        suspect: items.filter(item => item.band === 'suspect').length,
+      },
+      sessions: items,
+    }
+  }
+
+  function setSettings(next = {}) {
+    Object.assign(config, next)
+  }
+
+  function setTitle(session, title) {
+    const record = recordFor(session)
+    if (record !== undefined && typeof title === 'string' && title.length > 0) record.title = title
+  }
+
+  return { onEvent, tick, snapshot, setSettings, setTitle, config, sessions }
+}

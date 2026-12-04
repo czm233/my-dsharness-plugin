@@ -1,19 +1,25 @@
 /**
  * Host half of the Turn Queue bundle.
  *
- * The queue itself is a client-side view over session status, so this half
- * exists for one reason: a trail. The desktop client has no console, so the
- * browser half POSTs what its queue did (enqueued / dropped / interrupted) and
- * this route appends it, one JSON line per event, under
- * ~/Library/Application Support/dsh-turn-queue/ — readable after the fact,
- * including after a forced close.
+ * Two jobs live here:
+ *
+ * 1. Trail — the queue itself is a client-side view over session status, and
+ *    the desktop client has no console, so the browser half POSTs what its
+ *    queue did and this route appends it under dsh-turn-queue/.
+ * 2. Inspector — every top-level session that is running a turn is folded into
+ *    a short excerpt (goal, recent reasoning, recent tools) and scored by a
+ *    cheap model every N minutes. The verdicts are served to the client, which
+ *    shows them as one more counter next to 待处理 / 工作中.
  */
 
-import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { createInspector, DEFAULTS } from './inspector.js'
 
 const LOG_DIR = join(process.env.HOME ?? '.', 'Library', 'Application Support', 'dsh-turn-queue')
 const LOG_FILE = join(LOG_DIR, 'client-events.jsonl')
+const SETTINGS_FILE = join(LOG_DIR, 'inspect-settings.json')
+const INSPECT_FILE = join(LOG_DIR, 'inspect.log')
 const MAX_BYTES = 2 * 1024 * 1024
 
 /** Append one bounded diagnostics line; never throws into the request path. */
@@ -28,11 +34,136 @@ function log(event, extra = {}) {
   } catch { /* diagnostics only */ }
 }
 
+/** Inspector diagnostics live in their own file so the client trail stays readable. */
+function trace(event, extra = {}) {
+  try {
+    mkdirSync(LOG_DIR, { recursive: true })
+    const body = JSON.stringify({ t: new Date().toISOString(), event, ...extra })
+    appendFileSync(INSPECT_FILE, `${body.slice(0, 2000)}\n`)
+  } catch { /* diagnostics only */ }
+}
+
+function readSettings() {
+  try {
+    const parsed = JSON.parse(readFileSync(SETTINGS_FILE, 'utf8'))
+    return parsed !== null && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeSettings(values) {
+  try {
+    mkdirSync(LOG_DIR, { recursive: true })
+    const known = {}
+    for (const key of Object.keys(DEFAULTS)) if (key in values) known[key] = values[key]
+    writeFileSync(SETTINGS_FILE, JSON.stringify(known, null, 2), 'utf8')
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Keep only the settings a client may change, with the right primitive type. */
+function sanitizeSettings(input) {
+  const out = {}
+  if (input === null || typeof input !== 'object') return out
+  for (const [key, fallback] of Object.entries(DEFAULTS)) {
+    if (!(key in input)) continue
+    const value = input[key]
+    if (typeof fallback === 'boolean') { if (typeof value === 'boolean') out[key] = value; continue }
+    if (typeof fallback === 'number') {
+      const number = Number(value)
+      if (Number.isFinite(number) && number >= 0) out[key] = number
+      continue
+    }
+    if (typeof fallback === 'string') { if (typeof value === 'string' && value.length > 0) out[key] = value; continue }
+  }
+  return out
+}
+
+/** One model call: stream the reply and keep only its text. */
+function makeCompleter(ctx, configOf) {
+  return async ({ system, user }, { signal }) => {
+    const llm = typeof ctx.get === 'function' ? ctx.get('llm') : undefined
+    if (llm === undefined || typeof llm.stream !== 'function') throw new Error('llm service unavailable')
+    const config = configOf()
+    const stream = llm.stream({
+      provider: config.provider,
+      model: config.model,
+      maxTokens: config.maxTokens,
+      messages: [
+        { role: 'system', content: [{ type: 'text', text: system }] },
+        { role: 'user', content: [{ type: 'text', text: user }] },
+      ],
+      signal,
+    })
+    let text = ''
+    for await (const chunk of stream) {
+      if (chunk?.type === 'text-delta') text += chunk.text
+      else if (chunk?.type === 'finish' && chunk.reason?.kind === 'error') {
+        throw new Error(chunk.reason?.failure?.message ?? 'model error')
+      }
+    }
+    return text
+  }
+}
+
 /**
  * @param ctx - plugin context.
  */
 export function apply(ctx) {
   if (typeof ctx.inject !== 'function') return
+
+  let titleService
+  let inspector
+  try {
+    inspector = createInspector({
+      complete: makeCompleter(ctx, () => inspector.config),
+      settings: readSettings(),
+      trace,
+    })
+  } catch (error) {
+    trace('boot-failed', { error: String(error?.stack ?? error) })
+    return
+  }
+
+  const titleOf = (session) => {
+    try {
+      titleService ??= typeof ctx.get === 'function' ? ctx.get('sessionTitle') : undefined
+      const title = titleService?.get?.(session)?.title
+      return typeof title === 'string' && title.length > 0 ? title : ''
+    } catch {
+      return ''
+    }
+  }
+
+  if (typeof ctx.on === 'function') {
+    ctx.on('session/event', (session, event) => {
+      try {
+        const title = titleOf(session)
+        if (title.length > 0) inspector.setTitle(session, title)
+        inspector.onEvent(session, event, Date.now())
+      } catch (error) {
+        trace('event-failed', { error: String(error?.stack ?? error) })
+      }
+    })
+  }
+
+  const timer = setInterval(() => {
+    try {
+      inspector.tick(Date.now())
+    } catch (error) {
+      trace('tick-failed', { error: String(error?.stack ?? error) })
+    }
+  }, 1000)
+  if (typeof timer.unref === 'function') timer.unref()
+  if (typeof ctx.effect === 'function') {
+    ctx.effect(() => () => clearInterval(timer), 'turn-queue: inspector tick')
+  }
+
+  trace('boot', { settings: inspector.config })
+
   ctx.inject(['connection'], (child) => {
     child.effect(() => {
       const dispose = child.connection.fetch.register({
@@ -55,5 +186,41 @@ export function apply(ctx) {
       })
       return () => { if (typeof dispose === 'function') dispose() }
     }, 'turn-queue: trail route')
+
+    child.effect(() => {
+      const dispose = child.connection.fetch.register({
+        path: '/api/turn-queue/inspect',
+        methods: ['GET'],
+        requestBody: 'buffered',
+        fetch: () => Response.json(inspector.snapshot(Date.now())),
+      })
+      return () => { if (typeof dispose === 'function') dispose() }
+    }, 'turn-queue: inspect route')
+
+    child.effect(() => {
+      const dispose = child.connection.fetch.register({
+        path: '/api/turn-queue/inspect-settings',
+        methods: ['GET', 'POST'],
+        requestBody: 'buffered',
+        fetch: async (request) => {
+          try {
+            if (request.method === 'POST') {
+              const body = await request.json()
+              const next = sanitizeSettings(body?.settings ?? body)
+              writeSettings({ ...inspector.config, ...next })
+              inspector.setSettings(next)
+              trace('settings-changed', next)
+            }
+          } catch (error) {
+            trace('settings-failed', { error: String(error) })
+          }
+          const config = inspector.config
+          const values = {}
+          for (const key of Object.keys(DEFAULTS)) values[key] = config[key]
+          return Response.json(values)
+        },
+      })
+      return () => { if (typeof dispose === 'function') dispose() }
+    }, 'turn-queue: inspect settings route')
   })
 }
