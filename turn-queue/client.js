@@ -1394,7 +1394,7 @@ window.__ModuleLoader__.load({
 
 
         const INSPECT_SETTINGS_URL = '/api/turn-queue/inspect-settings'
-        const INSPECT_MODELS_URL = '/api/turn-queue/inspect-models'
+        const EMPTY_CATALOG = { status: 'idle', value: null, error: null }
         const minutesOf = (value) => Math.round((Number(value) || 0) / 6_000) / 10
         const wireOf = (form) => ({
           enabled: form.enabled === true,
@@ -1407,12 +1407,20 @@ window.__ModuleLoader__.load({
           model: String(form.model || ''),
         })
 
-        function InspectorSection() {
+        function InspectorSection({ catalog }) {
           const [form, setForm] = React.useState(null)
           const [note, setNote] = React.useState('')
           const [busy, setBusy] = React.useState(false)
-          const [providers, setProviders] = React.useState([])
-          const [models, setModels] = React.useState([])
+          const store = catalog?.store
+          const subscribeCatalog = React.useCallback(
+            (listener) => (store ? store.subscribe(listener) : () => {}),
+            [store],
+          )
+          const readCatalog = React.useCallback(
+            () => (store ? store.getSnapshot() : EMPTY_CATALOG),
+            [store],
+          )
+          const catalogState = React.useSyncExternalStore(subscribeCatalog, readCatalog, readCatalog)
 
           React.useEffect(() => {
             let alive = true
@@ -1436,27 +1444,13 @@ window.__ModuleLoader__.load({
           }, [])
 
           React.useEffect(() => {
-            let alive = true
-            fetch(INSPECT_MODELS_URL, { headers: { accept: 'application/json' } })
-              .then((res) => (res.ok ? res.json() : { providers: [] }))
-              .then((data) => { if (alive) setProviders(Array.isArray(data?.providers) ? data.providers : []) })
-              .catch(() => { /* the picker keeps just the current value */ })
-            return () => { alive = false }
-          }, [])
+            try { void catalog?.load?.() } catch { /* the catalog may be offline */ }
+          }, [catalog])
 
+          const groups = Array.isArray(catalogState?.value?.groups) ? catalogState.value.groups : []
+          const providers = groups.map((group) => ({ id: group.id, name: group.name ?? group.id }))
           const provider = form?.provider ?? ''
-          React.useEffect(() => {
-            if (provider.length === 0) {
-              setModels([])
-              return undefined
-            }
-            let alive = true
-            fetch(`${INSPECT_MODELS_URL}?provider=${encodeURIComponent(provider)}`, { headers: { accept: 'application/json' } })
-              .then((res) => (res.ok ? res.json() : { models: [] }))
-              .then((data) => { if (alive) setModels(Array.isArray(data?.models) ? data.models : []) })
-              .catch(() => { if (alive) setModels([]) })
-            return () => { alive = false }
-          }, [provider])
+          const models = (groups.find((group) => group.id === provider)?.models) ?? []
 
           // Switching channel leaves the old model behind; once the new list
           // arrives, fall back to its first entry instead of saving an empty id.
@@ -1548,13 +1542,16 @@ window.__ModuleLoader__.load({
         }
 
         try {
-          ctx.slots.inject('settings.section', () => ctx.slots.register({
-            name: 'settings.section',
-            id: 'turn-queue-inspector',
-            order: 62,
-            label: () => t('settings.nav'),
-            locale: NS,
-          }, InspectorSection))
+          ctx.inject(['modelDirectories'], (scope) => {
+            const catalog = scope.modelDirectories?.catalog ?? null
+            scope.slots.inject('settings.section', () => scope.slots.register({
+              name: 'settings.section',
+              id: 'turn-queue-inspector',
+              order: 62,
+              label: () => t('settings.nav'),
+              locale: NS,
+            }, (props) => h(InspectorSection, { ...props, catalog })))
+          })
         } catch (error) {
           console.error(LOG, 'inspector settings section failed to register', error)
         }

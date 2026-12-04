@@ -42,7 +42,7 @@ async function main() {
 
   const route = routes.find(r => r.path === '/api/turn-queue/log')
   check('the trail route is registered', route !== undefined)
-  check('all four routes are registered', routes.length === 4)
+  check('all three routes are registered', routes.length === 3)
   check('the route is the one the client posts to', route.path === '/api/turn-queue/log')
   check('only POST is accepted', Array.isArray(route.methods) && route.methods.length === 1 && route.methods[0] === 'POST')
 

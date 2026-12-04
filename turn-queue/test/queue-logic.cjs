@@ -214,6 +214,9 @@ function boot(existing) {
       },
     },
     effect(run) { const dispose = run(); return typeof dispose === 'function' ? dispose : () => {} },
+    inject(names, factory) {
+      factory({ ...ctx, modelDirectories: { catalog: null } })
+    },
     get(name) {
       // Opening a session switches the view, exactly like the real workspace.
       if (name === 'uiWorkspace') return { openSession: (id) => { opened.push(id); setCurrentKey(id) } }
