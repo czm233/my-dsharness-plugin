@@ -2830,6 +2830,47 @@
           }
         }
       ]
+    },
+    {
+      "name": "czm-dsh-game-studio",
+      "title": {
+        "en": "Game Studio (czm)",
+        "zh": "游戏工坊"
+      },
+      "description": {
+        "en": "Describe a small 2D/3D game in one sentence, playtest in headless Chrome, swap in AI art, export WeChat Mini Games and GitHub Pages. Self-maintained fork of ZSeven-W/dsh-game-studio 0.1.0-rc.6 (MIT).",
+        "zh": "游戏工坊：说一句话做出能玩的小游戏，右栏试玩、换 AI 美术、导出微信小游戏与 GitHub Pages。自 ZSeven-W/dsh-game-studio 0.1.0-rc.6（MIT）fork 后由 czm233 自主维护。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "czm-dsh-game-studio"
+      },
+      "metadata": {
+        "category": "tools",
+        "keywords": [
+          "dsh",
+          "game",
+          "gamedev",
+          "ai-game-generator",
+          "html5-games",
+          "playtest",
+          "threejs",
+          "wechat-minigame",
+          "github-pages"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.1.0-czm.1",
+          "publishTimestamp": 1796366455,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "81c8551ee1da59fd62bc3dccd5fca1564bd95518",
+            "path": "czm-dsh-game-studio"
+          }
+        }
+      ]
     }
   ]
 }

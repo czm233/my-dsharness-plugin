@@ -13,6 +13,7 @@
 | video-cards | 视频卡片 | 0.6.3 | ✓ 0.6.3 |
 | auto-expand-thinking | 思考自动展开 | 1.6.0 | ✓ 1.6.0 |
 | business-flows | 业务流程 | 1.0.5 | ✓ 1.0.5 |
+| czm-dsh-game-studio | 游戏工坊 | 0.1.0-czm.1 | ✓ 0.1.0-czm.1 |
 | composer-effort-chips | 快捷挂档 | 1.4.3 | ✓ 1.4.3 |
 | composer-usage-plus | 输入框用量明细 | 1.5.1 | ✓ 1.5.1 |
 | dsh-bark-notifications | Bark 通知 | 0.4.6 | ✓ 0.4.6 |
@@ -42,6 +43,7 @@
 ## 已移除
 
 - **quote-selection（划词引用）**：2026-11-19 删除，DSH 官方已内置划词引用；另一台机器上已装的 0.5.7 可继续用，也可卸载腾位置。
+- **@zseven-w/dsh-game-studio（第三方 0.1.0-rc.6）**：2026-12-04 卸载，已被自研 fork `czm-dsh-game-studio`（游戏工坊）取代；另一台机器装了第三方版的话，直接改装自研版即可。
 
 ## 另一台电脑补装步骤
 
