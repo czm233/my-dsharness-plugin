@@ -13,6 +13,7 @@
  */
 
 import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { createInspector, DEFAULTS } from './inspector.js'
 
@@ -93,8 +94,8 @@ function makeCompleter(ctx, configOf) {
       model: config.model,
       maxTokens: config.maxTokens,
       messages: [
-        { role: 'system', content: [{ type: 'text', text: system }] },
-        { role: 'user', content: [{ type: 'text', text: user }] },
+        { id: randomUUID(), role: 'system', content: [{ type: 'text', text: system }] },
+        { id: randomUUID(), role: 'user', content: [{ type: 'text', text: user }] },
       ],
       signal,
     })

@@ -35,6 +35,18 @@ window.__ModuleLoader__.load({
         'count.recover': '待恢复',
         'count.alarm': '异常',
         'count.empty': '没有',
+        'settings.nav': '巡检',
+        'settings.enabled': '启用巡检',
+        'settings.start': '开始时间（分钟）',
+        'settings.interval': '间隔（分钟）',
+        'settings.low': '低效阈值',
+        'settings.suspect': '可疑阈值',
+        'settings.cooldown': '提醒冷却（分钟）',
+        'settings.provider': '渠道',
+        'settings.model': '模型',
+        'settings.save': '保存',
+        'settings.saved': '已保存',
+        'settings.loading': '读取中…',
       },
       en: {
         'menu.queue': 'Add to queue',
@@ -43,6 +55,18 @@ window.__ModuleLoader__.load({
         'count.recover': 'Recover',
         'count.alarm': 'Anomaly',
         'count.empty': 'None',
+        'settings.nav': 'Inspector',
+        'settings.enabled': 'Enable inspector',
+        'settings.start': 'Start after (minutes)',
+        'settings.interval': 'Interval (minutes)',
+        'settings.low': 'Low threshold',
+        'settings.suspect': 'Suspect threshold',
+        'settings.cooldown': 'Cooldown (minutes)',
+        'settings.provider': 'Provider',
+        'settings.model': 'Model',
+        'settings.save': 'Save',
+        'settings.saved': 'Saved',
+        'settings.loading': 'Loading…',
       },
     }
     const STORAGE_KEY = 'turn-queue.entries.v1'
@@ -263,6 +287,58 @@ window.__ModuleLoader__.load({
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+      .tqSet {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 4px 0;
+        font-size: 13px;
+      }
+      .tqSetRow {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .tqSetLabel {
+        color: var(--dsw-alias-label-primary, inherit);
+      }
+      .tqSetInput {
+        width: 180px;
+        height: 28px;
+        padding: 0 8px;
+        box-sizing: border-box;
+        border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28));
+        border-radius: 6px;
+        background: var(--dsw-alias-bg-layer-2, transparent);
+        color: var(--dsw-alias-label-primary, inherit);
+        font-family: inherit;
+        font-size: 12px;
+      }
+      .tqSetActions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .tqSetSave {
+        height: 28px;
+        padding: 0 14px;
+        border: none;
+        border-radius: 6px;
+        background: var(--dsw-alias-link, #4d6bfe);
+        color: #fff;
+        font-family: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .tqSetSave:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      .tqSetNote {
+        font-size: 12px;
+        color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
       }
       .tqAlarmEvidence {
         display: -webkit-box;
@@ -1303,6 +1379,127 @@ window.__ModuleLoader__.load({
           id: '@local/turn-queue',
           order: -1000,
         }, createQueueArea(store, ctx.sessions, ctx.uiSession, t)))
+
+
+        const INSPECT_SETTINGS_URL = '/api/turn-queue/inspect-settings'
+        const minutesOf = (value) => Math.round((Number(value) || 0) / 6_000) / 10
+        const wireOf = (form) => ({
+          enabled: form.enabled === true,
+          startAfterMs: Math.max(0, Math.round((Number(form.startMinutes) || 0) * 60_000)),
+          intervalMs: Math.max(1_000, Math.round((Number(form.intervalMinutes) || 0) * 60_000)),
+          lowScore: Math.max(0, Math.min(100, Math.round(Number(form.lowScore) || 0))),
+          suspectScore: Math.max(0, Math.min(100, Math.round(Number(form.suspectScore) || 0))),
+          cooldownMs: Math.max(0, Math.round((Number(form.cooldownMinutes) || 0) * 60_000)),
+          provider: String(form.provider || ''),
+          model: String(form.model || ''),
+        })
+
+        function InspectorSection() {
+          const [form, setForm] = React.useState(null)
+          const [note, setNote] = React.useState('')
+          const [busy, setBusy] = React.useState(false)
+
+          React.useEffect(() => {
+            let alive = true
+            fetch(INSPECT_SETTINGS_URL, { headers: { accept: 'application/json' } })
+              .then((res) => (res.ok ? res.json() : Promise.reject(new Error('HTTP ' + res.status))))
+              .then((data) => {
+                if (!alive) return
+                setForm({
+                  enabled: data.enabled !== false,
+                  startMinutes: minutesOf(data.startAfterMs),
+                  intervalMinutes: minutesOf(data.intervalMs),
+                  lowScore: data.lowScore,
+                  suspectScore: data.suspectScore,
+                  cooldownMinutes: minutesOf(data.cooldownMs),
+                  provider: data.provider,
+                  model: data.model,
+                })
+              })
+              .catch((error) => { if (alive) setNote(String(error?.message ?? error)) })
+            return () => { alive = false }
+          }, [])
+
+          const patch = (fields) => setForm((prev) => ({ ...prev, ...fields }))
+          const save = async () => {
+            if (form === null || busy) return
+            setBusy(true)
+            setNote('')
+            try {
+              const res = await fetch(INSPECT_SETTINGS_URL, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify(wireOf(form)),
+              })
+              if (!res.ok) throw new Error('HTTP ' + res.status)
+              setNote(t('settings.saved'))
+            } catch (error) {
+              setNote(String(error?.message ?? error))
+            } finally {
+              setBusy(false)
+            }
+          }
+
+          if (form === null) {
+            return h('div', { className: 'tqSet' }, note.length > 0 ? note : t('settings.loading'))
+          }
+
+          const number = (key, step) => h('input', {
+            className: 'tqSetInput',
+            type: 'number',
+            step,
+            value: form[key],
+            onChange: (event) => patch({ [key]: event.target.value }),
+          })
+          const text = (key) => h('input', {
+            className: 'tqSetInput',
+            type: 'text',
+            value: form[key] ?? '',
+            onChange: (event) => patch({ [key]: event.target.value }),
+          })
+          const row = (label, control) => h('div', { className: 'tqSetRow' },
+            h('span', { className: 'tqSetLabel' }, label), control)
+
+          return h('div', { className: 'tqSet' },
+            h('div', { className: 'tqSetRow' },
+              h('label', {
+                className: 'tqSetLabel',
+                htmlFor: 'tq-inspector-enabled',
+              }, t('settings.enabled')),
+              h('input', {
+                id: 'tq-inspector-enabled',
+                type: 'checkbox',
+                checked: form.enabled === true,
+                onChange: (event) => patch({ enabled: event.target.checked }),
+              })),
+            row(t('settings.start'), number('startMinutes', '1')),
+            row(t('settings.interval'), number('intervalMinutes', '1')),
+            row(t('settings.low'), number('lowScore', '1')),
+            row(t('settings.suspect'), number('suspectScore', '1')),
+            row(t('settings.cooldown'), number('cooldownMinutes', '1')),
+            row(t('settings.provider'), text('provider')),
+            row(t('settings.model'), text('model')),
+            h('div', { className: 'tqSetActions' },
+              h('button', {
+                type: 'button',
+                className: 'tqSetSave',
+                disabled: busy,
+                onClick: () => { void save() },
+              }, t('settings.save')),
+              note.length > 0 ? h('span', { className: 'tqSetNote' }, note) : null))
+        }
+
+        try {
+          ctx.slots.inject('settings.section', () => ctx.slots.register({
+            name: 'settings.section',
+            id: 'turn-queue-inspector',
+            order: 62,
+            label: () => t('settings.nav'),
+            locale: NS,
+          }, InspectorSection))
+        } catch (error) {
+          console.error(LOG, 'inspector settings section failed to register', error)
+        }
 
         console.log(LOG, 'queue slot registered')
       },

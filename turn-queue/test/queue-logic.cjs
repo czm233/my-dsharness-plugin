@@ -373,10 +373,12 @@ function check(name, condition) {
 {
   const env = boot()
   check('starts with an empty queue', env.storage.read().length === 0)
-  check('registers one header slot', env.registered.length === 1)
+  const headerSlot = env.registered.find((slot) => slot.config.name === 'conversation.session.header.utilities')
+  check('registers the header slot', headerSlot !== undefined)
+  check('also registers the inspector settings section', env.registered.some((slot) => slot.config.name === 'settings.section'))
   check('registers one sidebar menu action', env.menus.length === 1)
   check('contributes one menu icon', env.icons.length === 1 && env.icons[0].config.key === 'workspace.queue')
-  check('slot exposes a component', typeof env.registered[0].Component === 'function')
+  check('slot exposes a component', typeof headerSlot.Component === 'function')
 }
 
 // 2. A settled turn enters the queue, in order
