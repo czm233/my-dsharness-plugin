@@ -57,6 +57,7 @@ export function buildPrompt(input) {
     '注意：任务本身很复杂、动作很多，不等于低效；只有当你看到"重复、无新信息、方向偏离、只查不做"的具体证据时才给高分。',
     '没有证据时给低分，不要猜。',
     '',
+    'summary 不超过 40 个字，evidence 不超过 80 个字，不要展开分析。',
     '只输出这个 JSON：',
     '{"score": 0, "summary": "一句话：它现在在干什么", "evidence": "你看到了什么导致这个分数，引用上面的具体动作或原话；没有就写空字符串"}',
   ].join('\n'))
@@ -67,8 +68,9 @@ export function buildPrompt(input) {
 export function parseReply(text) {
   const raw = typeof text === 'string' ? text : ''
   const start = raw.indexOf('{')
+  if (start < 0) return null
   const end = raw.lastIndexOf('}')
-  if (start < 0 || end <= start) return null
+  if (end <= start) return salvageReply(raw)
   let parsed
   try {
     parsed = JSON.parse(raw.slice(start, end + 1))
@@ -77,11 +79,32 @@ export function parseReply(text) {
   }
   if (parsed === null || typeof parsed !== 'object') return null
   const score = Number(parsed.score)
-  if (!Number.isFinite(score)) return null
+  if (!Number.isFinite(score)) return salvageReply(raw)
   return {
     score: Math.max(0, Math.min(100, Math.round(score))),
     summary: oneLine(parsed.summary).slice(0, 200),
     evidence: oneLine(parsed.evidence).slice(0, 400),
+  }
+}
+
+/**
+ * A reply cut off mid-object still carries a usable score. Keep the number and
+ * whatever text was already written instead of throwing the round away.
+ */
+function salvageReply(raw) {
+  const scoreMatch = /"score"\s*:\s*(-?\d+(?:\.\d+)?)/u.exec(raw)
+  if (scoreMatch === null) return null
+  const score = Number(scoreMatch[1])
+  if (!Number.isFinite(score)) return null
+  const textOf = (key) => {
+    const match = new RegExp(`"${key}"\\s*:\\s*"([^"]*)`, 'u').exec(raw)
+    return match === null ? '' : oneLine(match[1]).slice(0, 200)
+  }
+  return {
+    score: Math.max(0, Math.min(100, Math.round(score))),
+    summary: textOf('summary'),
+    evidence: textOf('evidence'),
+    truncated: true,
   }
 }
 

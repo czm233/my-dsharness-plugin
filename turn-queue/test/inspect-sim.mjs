@@ -134,4 +134,21 @@ await settle()
 assert.equal(broken.snapshot(2).sessions.length, 0, 'an unparsable reply produces no finding')
 assert.equal(broken.snapshot(2).counts.low, 0)
 
+// A truncated reply must wait a full interval, never retry on the next tick.
+let calls = 0
+const flaky = createInspector({
+  complete: async () => { calls += 1; return '{"score": 88, "summary": "在绕圈' },
+  settings: { startAfterMs: 0, intervalMs: 60_000 },
+})
+const d = session('s4')
+flaky.onEvent(d, { type: 'turn/start', data: { turn: 1 } }, 1)
+flaky.onEvent(d, userSays('修个东西'), 1)
+flaky.tick(2)
+await settle()
+assert.equal(calls, 1, 'the first tick calls the model once')
+flaky.tick(3)
+await settle()
+assert.equal(calls, 1, 'an unparsable reply does not retry on the next tick')
+assert.equal(flaky.snapshot(4).sessions.length, 1, 'a truncated reply still yields a score')
+
 console.log('turn-queue inspector: all assertions passed')

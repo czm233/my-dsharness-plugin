@@ -23,7 +23,7 @@ export const DEFAULTS = {
   timeoutMs: 60_000,
   provider: 'qwen-token-plan-cn-l',
   model: 'deepseek-v4.1-flash',
-  maxTokens: 400,
+  maxTokens: 1000,
 }
 
 const MAX_SESSIONS = 200
@@ -229,7 +229,9 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
       const reply = await complete(prompt, { signal: controller.signal })
       const parsed = parseReply(reply)
       if (parsed === null) {
-        record.failures += 1
+        // Not a failure of the call, but it must still wait a full interval:
+        // otherwise a truncated reply retries on the very next tick.
+        record.lastJudgeAt = now
         trace('judge-unparsed', { id: record.id, reply: clip(reply, 300) })
         return
       }
