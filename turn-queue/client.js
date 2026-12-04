@@ -1112,7 +1112,7 @@ window.__ModuleLoader__.load({
             const x = event?.clientX
             const y = event?.clientY
             if (typeof x !== 'number' || typeof y !== 'number') return
-            const hovered = ['pending', 'working', 'recover'].find((kind) => covers(pillNodes.current[kind], x, y, 0, 6))
+            const hovered = ['pending', 'working', 'recover', 'inspect'].find((kind) => covers(pillNodes.current[kind], x, y, 0, 6))
             if (menuRef.current !== null) {
               // Wider margin on the way out than on the way in: a pointer
               // grazing the border must not chatter the list open and shut.
