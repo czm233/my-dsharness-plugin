@@ -220,7 +220,6 @@ window.__ModuleLoader__.load({
             forkInFlight.delete(key)
             rememberBranch(key, created)
             renameForkChild(parentId, created)
-            archiveSideChat(created)
           })
           .catch((error) => {
             forkInFlight.delete(key)
