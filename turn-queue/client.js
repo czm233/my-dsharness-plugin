@@ -316,6 +316,18 @@ window.__ModuleLoader__.load({
         font-family: inherit;
         font-size: 12px;
       }
+      .tqSetSelect {
+        width: 180px;
+        height: 28px;
+        padding: 0 6px;
+        box-sizing: border-box;
+        border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28));
+        border-radius: 6px;
+        background: var(--dsw-alias-bg-layer-2, transparent);
+        color: var(--dsw-alias-label-primary, inherit);
+        font-family: inherit;
+        font-size: 12px;
+      }
       .tqSetActions {
         display: flex;
         align-items: center;
@@ -1382,6 +1394,7 @@ window.__ModuleLoader__.load({
 
 
         const INSPECT_SETTINGS_URL = '/api/turn-queue/inspect-settings'
+        const INSPECT_MODELS_URL = '/api/turn-queue/inspect-models'
         const minutesOf = (value) => Math.round((Number(value) || 0) / 6_000) / 10
         const wireOf = (form) => ({
           enabled: form.enabled === true,
@@ -1398,6 +1411,8 @@ window.__ModuleLoader__.load({
           const [form, setForm] = React.useState(null)
           const [note, setNote] = React.useState('')
           const [busy, setBusy] = React.useState(false)
+          const [providers, setProviders] = React.useState([])
+          const [models, setModels] = React.useState([])
 
           React.useEffect(() => {
             let alive = true
@@ -1419,6 +1434,37 @@ window.__ModuleLoader__.load({
               .catch((error) => { if (alive) setNote(String(error?.message ?? error)) })
             return () => { alive = false }
           }, [])
+
+          React.useEffect(() => {
+            let alive = true
+            fetch(INSPECT_MODELS_URL, { headers: { accept: 'application/json' } })
+              .then((res) => (res.ok ? res.json() : { providers: [] }))
+              .then((data) => { if (alive) setProviders(Array.isArray(data?.providers) ? data.providers : []) })
+              .catch(() => { /* the picker keeps just the current value */ })
+            return () => { alive = false }
+          }, [])
+
+          const provider = form?.provider ?? ''
+          React.useEffect(() => {
+            if (provider.length === 0) {
+              setModels([])
+              return undefined
+            }
+            let alive = true
+            fetch(`${INSPECT_MODELS_URL}?provider=${encodeURIComponent(provider)}`, { headers: { accept: 'application/json' } })
+              .then((res) => (res.ok ? res.json() : { models: [] }))
+              .then((data) => { if (alive) setModels(Array.isArray(data?.models) ? data.models : []) })
+              .catch(() => { if (alive) setModels([]) })
+            return () => { alive = false }
+          }, [provider])
+
+          // Switching channel leaves the old model behind; once the new list
+          // arrives, fall back to its first entry instead of saving an empty id.
+          React.useEffect(() => {
+            if (form === null || models.length === 0) return
+            if (models.some((model) => model.id === form.model)) return
+            setForm((prev) => (prev === null ? prev : { ...prev, model: models[0].id }))
+          }, [models, form?.model])
 
           const patch = (fields) => setForm((prev) => ({ ...prev, ...fields }))
           const save = async () => {
@@ -1451,12 +1497,24 @@ window.__ModuleLoader__.load({
             value: form[key],
             onChange: (event) => patch({ [key]: event.target.value }),
           })
-          const text = (key) => h('input', {
-            className: 'tqSetInput',
-            type: 'text',
+          const optionsOf = (list, current) => {
+            const seen = new Set()
+            const options = []
+            for (const item of list) {
+              const id = String(item?.id ?? '')
+              if (id.length === 0 || seen.has(id)) continue
+              seen.add(id)
+              options.push({ value: id, label: String(item?.name ?? item?.id ?? id) })
+            }
+            if (current.length > 0 && !seen.has(current)) options.unshift({ value: current, label: current })
+            return options
+          }
+          const picker = (key, list, onPick) => h('select', {
+            className: 'tqSetSelect',
             value: form[key] ?? '',
-            onChange: (event) => patch({ [key]: event.target.value }),
-          })
+            onChange: (event) => onPick(event.target.value),
+          }, optionsOf(list, String(form[key] ?? '')).map((option) =>
+            h('option', { key: option.value, value: option.value }, option.label)))
           const row = (label, control) => h('div', { className: 'tqSetRow' },
             h('span', { className: 'tqSetLabel' }, label), control)
 
@@ -1477,8 +1535,8 @@ window.__ModuleLoader__.load({
             row(t('settings.low'), number('lowScore', '1')),
             row(t('settings.suspect'), number('suspectScore', '1')),
             row(t('settings.cooldown'), number('cooldownMinutes', '1')),
-            row(t('settings.provider'), text('provider')),
-            row(t('settings.model'), text('model')),
+            row(t('settings.provider'), picker('provider', providers, (value) => patch({ provider: value, model: '' }))),
+            row(t('settings.model'), picker('model', models, (value) => patch({ model: value }))),
             h('div', { className: 'tqSetActions' },
               h('button', {
                 type: 'button',

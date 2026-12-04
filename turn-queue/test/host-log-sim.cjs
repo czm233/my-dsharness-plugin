@@ -26,6 +26,9 @@ async function main() {
   const routes = []
   const disposers = []
   const ctx = {
+    on() { /* the inspector listens too; route checks do not need the feed */ },
+    effect(run) { const dispose = run(); if (typeof dispose === 'function') disposers.push(dispose) },
+    get() { return undefined },
     inject(names, factory) {
       check('host asks for the connection service', names.length === 1 && names[0] === 'connection')
       factory({
@@ -39,7 +42,7 @@ async function main() {
 
   const route = routes.find(r => r.path === '/api/turn-queue/log')
   check('the trail route is registered', route !== undefined)
-  check('all three routes are registered', routes.length === 3)
+  check('all four routes are registered', routes.length === 4)
   check('the route is the one the client posts to', route.path === '/api/turn-queue/log')
   check('only POST is accepted', Array.isArray(route.methods) && route.methods.length === 1 && route.methods[0] === 'POST')
 
@@ -68,6 +71,9 @@ async function main() {
   if (failures > 0) {
     console.error(`\n${failures} check(s) failed`)
     process.exit(1)
+  }
+  for (const dispose of disposers.splice(0)) {
+    try { dispose() } catch { /* one broken disposer must not hide the result */ }
   }
   console.log('\nall host checks passed')
 }

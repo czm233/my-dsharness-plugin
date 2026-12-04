@@ -83,6 +83,37 @@ function sanitizeSettings(input) {
   return out
 }
 
+
+/** Ask the provider for its model list; bounded and cached, never fatal. */
+const modelCache = new Map()
+const MODEL_CACHE_MS = 5 * 60_000
+
+async function discoverModels(llm, provider) {
+  const cached = modelCache.get(provider)
+  if (cached !== undefined && Date.now() - cached.at < MODEL_CACHE_MS) return cached.models
+  let settingsNs
+  try {
+    const configured = typeof llm.listConfigurableProviders === 'function' ? llm.listConfigurableProviders() : []
+    const entry = configured.find((item) => (item?.provider ?? item?.id) === provider)
+    settingsNs = entry?.settingsNs
+  } catch { /* fall through to the empty list */ }
+  if (typeof settingsNs !== 'string' || typeof llm.discoverModels !== 'function') return []
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 8_000)
+  try {
+    const found = await llm.discoverModels(settingsNs, { provider }, controller.signal)
+    const models = (Array.isArray(found) ? found : [])
+      .filter((model) => typeof model?.id === 'string' && model.id.length > 0)
+      .map((model) => ({ id: model.id, name: typeof model.name === 'string' ? model.name : model.id }))
+    modelCache.set(provider, { at: Date.now(), models })
+    return models
+  } catch {
+    return []
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** One model call: stream the reply and keep only its text. */
 function makeCompleter(ctx, configOf) {
   return async ({ system, user }, { signal }) => {
@@ -117,6 +148,8 @@ export function apply(ctx) {
   if (typeof ctx.inject !== 'function') return
 
   let titleService
+  let lastBeat = 0
+  let seenEvents = 0
   let inspector
   try {
     inspector = createInspector({
@@ -142,6 +175,10 @@ export function apply(ctx) {
   if (typeof ctx.on === 'function') {
     ctx.on('session/event', (session, event) => {
       try {
+        if (seenEvents < 5) {
+          seenEvents += 1
+          trace('event', { type: event?.type, id: session?.header?.id ?? session?.id, seq: seenEvents })
+        }
         const title = titleOf(session)
         if (title.length > 0) inspector.setTitle(session, title)
         inspector.onEvent(session, event, Date.now())
@@ -153,12 +190,19 @@ export function apply(ctx) {
 
   const timer = setInterval(() => {
     try {
-      inspector.tick(Date.now())
+      const now = Date.now()
+      inspector.tick(now)
+      // A beat proves the sweep is alive without drowning the log.
+      if (now - lastBeat > 60_000) {
+        lastBeat = now
+        let running = 0
+        for (const record of inspector.sessions.values()) if (record.running) running += 1
+        trace('beat', { total: inspector.sessions.size, running })
+      }
     } catch (error) {
       trace('tick-failed', { error: String(error?.stack ?? error) })
     }
   }, 1000)
-  if (typeof timer.unref === 'function') timer.unref()
   if (typeof ctx.effect === 'function') {
     ctx.effect(() => () => clearInterval(timer), 'turn-queue: inspector tick')
   }
@@ -223,5 +267,37 @@ export function apply(ctx) {
       })
       return () => { if (typeof dispose === 'function') dispose() }
     }, 'turn-queue: inspect settings route')
+
+    child.effect(() => {
+      const dispose = child.connection.fetch.register({
+        path: '/api/turn-queue/inspect-models',
+        methods: ['GET'],
+        requestBody: 'buffered',
+        fetch: async (request) => {
+          let provider = ''
+          try {
+            const url = new URL(request.url, 'http://localhost')
+            provider = url.searchParams.get('provider') ?? ''
+          } catch { /* an unparsable url yields the provider list */ }
+          try {
+            const llm = typeof ctx.get === 'function' ? ctx.get('llm') : undefined
+            if (llm === undefined) throw new Error('llm service unavailable')
+            if (provider.length === 0) {
+              const list = typeof llm.listProviders === 'function' ? llm.listProviders() : []
+              const providers = (Array.isArray(list) ? list : [])
+                .filter((item) => typeof item?.id === 'string' && item.id.length > 0)
+                .map((item) => ({ id: item.id, name: typeof item.name === 'string' ? item.name : item.id }))
+              return Response.json({ providers })
+            }
+            const models = await discoverModels(llm, provider)
+            return Response.json({ provider, models })
+          } catch (error) {
+            trace('models-failed', { provider, error: String(error?.message ?? error) })
+            return Response.json(provider.length === 0 ? { providers: [] } : { provider, models: [] })
+          }
+        },
+      })
+      return () => { if (typeof dispose === 'function') dispose() }
+    }, 'turn-queue: inspect models route')
   })
 }
