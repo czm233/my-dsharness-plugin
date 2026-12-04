@@ -33,6 +33,7 @@ window.__ModuleLoader__.load({
         'count.pending': '待处理',
         'count.working': '工作中',
         'count.recover': '待恢复',
+        'count.alarm': '异常',
         'count.empty': '没有',
       },
       en: {
@@ -40,6 +41,7 @@ window.__ModuleLoader__.load({
         'count.pending': 'Pending',
         'count.working': 'Working',
         'count.recover': 'Recover',
+        'count.alarm': 'Anomaly',
         'count.empty': 'None',
       },
     }
@@ -54,6 +56,51 @@ window.__ModuleLoader__.load({
     // read after the fact (the desktop client has no console).
     const LOG_KEY = 'turn-queue.log.v1'
     const LOG_URL = '/api/turn-queue/log'
+    const INSPECT_URL = '/api/turn-queue/inspect'
+    const INSPECT_POLL_MS = 5_000
+    const EMPTY_INSPECT = { counts: { low: 0, suspect: 0 }, sessions: [] }
+
+    /** Shared poller for the inspector verdicts: one timer for every header. */
+    const alarmStore = {
+      snapshot: EMPTY_INSPECT,
+      listeners: new Set(),
+      timer: 0,
+      subscribe: (listener) => {
+        alarmStore.listeners.add(listener)
+        if (alarmStore.timer === 0) {
+          void alarmStore.poll()
+          alarmStore.timer = setInterval(() => { void alarmStore.poll() }, INSPECT_POLL_MS)
+        }
+        return () => {
+          alarmStore.listeners.delete(listener)
+          if (alarmStore.listeners.size === 0 && alarmStore.timer !== 0) {
+            clearInterval(alarmStore.timer)
+            alarmStore.timer = 0
+          }
+        }
+      },
+      get: () => alarmStore.snapshot,
+      poll: async () => {
+        try {
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+          const response = await fetch(INSPECT_URL, { headers: { accept: 'application/json' } })
+          if (!response.ok) return
+          const body = await response.json()
+          const sessions = Array.isArray(body?.sessions) ? body.sessions : []
+          const next = {
+            counts: {
+              low: Number(body?.counts?.low) || 0,
+              suspect: Number(body?.counts?.suspect) || 0,
+            },
+            sessions,
+          }
+          alarmStore.snapshot = next
+          for (const listener of alarmStore.listeners) {
+            try { listener() } catch { /* one listener must not stop the rest */ }
+          }
+        } catch { /* the header simply keeps its last verdicts */ }
+      },
+    }
     const MAX_LOG = 200
     const MAX_ENTRIES = 50
     const MAX_READ = 300
@@ -169,6 +216,62 @@ window.__ModuleLoader__.load({
       }
       .tqCount[data-count="recover"] {
         color: var(--dsw-alias-state-error-primary, #e5484d);
+      }
+      .tqCount[data-count="alarm"] {
+        color: var(--dsw-alias-state-error-primary, #e5484d);
+      }
+      .tqCountWrap[data-band="suspect"] .tqCount[data-count="alarm"] {
+        color: var(--dsw-alias-state-warn-primary, #f59e0b);
+      }
+      .tqAlarmItem {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        width: 100%;
+        padding: 6px 10px;
+        box-sizing: border-box;
+        border: none;
+        border-radius: 7px;
+        background: transparent;
+        font-family: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      @media (hover: hover) {
+        .tqAlarmItem:hover {
+          background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.16));
+        }
+      }
+      .tqAlarmTitle {
+        font-size: 13px;
+        line-height: 18px;
+        color: var(--dsw-alias-label-primary, inherit);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .tqAlarmItem[data-band="low"] .tqAlarmTitle {
+        color: var(--dsw-alias-state-error-primary, #e5484d);
+      }
+      .tqAlarmItem[data-band="suspect"] .tqAlarmTitle {
+        color: var(--dsw-alias-state-warn-primary, #f59e0b);
+      }
+      .tqAlarmSummary {
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--dsw-alias-label-primary, inherit);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .tqAlarmEvidence {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        font-size: 11px;
+        line-height: 15px;
+        color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
       }
       .tqNum {
         margin-left: 4px;
@@ -962,6 +1065,9 @@ window.__ModuleLoader__.load({
           subscribeStatus,
           () => uiSession?.sessionStatus?.getSnapshot?.() ?? EMPTY_STATUS,
         )
+        const inspect = React.useSyncExternalStore(alarmStore.subscribe, alarmStore.get)
+        const alarmItems = (inspect.sessions ?? []).filter(item => item !== null && typeof item.id === 'string')
+        const alarmBand = alarmItems.some(item => item.band === 'low') ? 'low' : 'suspect'
         const workingItems = []
         for (const [id, row] of status) {
           if (row?.running !== true) continue
@@ -981,12 +1087,31 @@ window.__ModuleLoader__.load({
         }))
         const itemsOf = (kind) => (kind === 'working'
           ? workingItems
-          : kind === 'recover' ? recoverItems : pendingItems)
+          : kind === 'recover' ? recoverItems
+            : kind === 'alarm' ? alarmItems : pendingItems)
 
         const listOf = (kind) => {
           const items = itemsOf(kind)
           if (items.length === 0) {
             return h('div', { className: 'tqMenuItem', 'data-empty': 'true' }, t('count.empty'))
+          }
+          if (kind === 'alarm') {
+            return items.map((item) => h('button', {
+              key: item.id,
+              type: 'button',
+              className: 'tqAlarmItem',
+              role: 'menuitem',
+              'data-session': item.id,
+              'data-band': item.band,
+              title: [item.summary, item.evidence].filter(Boolean).join('\n'),
+              onClick: () => {
+                closeMenu('row')
+                void store.open({ id: item.id })
+              },
+            },
+            h('span', { className: 'tqAlarmTitle' }, titleOf(snapshot, item.id) || item.title || item.id),
+            item.summary ? h('span', { className: 'tqAlarmSummary' }, item.summary) : null,
+            item.evidence ? h('span', { className: 'tqAlarmEvidence' }, item.evidence) : null))
           }
           return items.map((item) => h('button', {
             key: item.id,
@@ -1004,9 +1129,10 @@ window.__ModuleLoader__.load({
 
         // Leaving the pill for the list is not leaving: the list closes the
         // instant the pointer goes anywhere else.
-        const counter = (kind, label, value) => h('span', {
+        const counter = (kind, label, value, band) => h('span', {
           key: kind,
           className: 'tqCountWrap',
+          'data-band': band,
           onBlur: (event) => {
             const next = event?.relatedTarget
             // Focusing a row in the list is not leaving the counter; closing
@@ -1031,6 +1157,7 @@ window.__ModuleLoader__.load({
           pending: pendingItems.length,
           working: workingItems.length,
           recover: recoverItems.length,
+          alarm: alarmItems.length,
         }
         // A list whose counter just dropped to zero is taken away too.
         React.useEffect(() => {
@@ -1044,7 +1171,8 @@ window.__ModuleLoader__.load({
         },
         counter('pending', t('count.pending'), pendingItems.length),
         counter('working', t('count.working'), workingItems.length),
-        recoverItems.length > 0 ? counter('recover', t('count.recover'), recoverItems.length) : null)
+        recoverItems.length > 0 ? counter('recover', t('count.recover'), recoverItems.length) : null,
+        alarmItems.length > 0 ? counter('alarm', t('count.alarm'), alarmItems.length, alarmBand) : null)
 
         // Keep the list glued to its pill even if the counters shift while the
         // list is up (a digit appears in the queue, the title grows, ...).
