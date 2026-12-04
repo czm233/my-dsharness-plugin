@@ -171,33 +171,70 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Keep every visible branch row directly under its parent row: the list is
-     * a plain document flow, so moving the row is what makes the child read as
-     * part of the parent group instead of the official updated-at order.
+     * Group branch rows under their parent without moving any DOM node: each
+     * row's container is switched to a column flex box and rows get an `order`,
+     * so a row that the official list deletes on archive still unmounts
+     * normally (moving the node instead would strand it).
      */
     function arrangeBranchRows() {
       const children = readBranchIndex()
       if (children.size === 0) return
-      const rowOf = id => document.querySelector(`[data-row-key="session:${id}"]`)
-      let moved = 0
-      const arrange = (parentId, parentRow) => {
-        let anchor = parentRow
-        for (const childId of children.get(parentId) ?? []) {
-          const childRow = rowOf(childId)
-          if (childRow === null) continue
-          if (anchor.nextElementSibling !== childRow) {
-            anchor.insertAdjacentElement('afterend', childRow)
-            moved += 1
-          }
-          anchor = childRow
-          arrange(childId, childRow)
+      const parentOf = new Map()
+      for (const [parentId, list] of children) for (const childId of list) parentOf.set(childId, parentId)
+      const rows = [...document.querySelectorAll('[data-row-key^="session:"]')]
+      const hosts = new Set()
+      for (const row of rows) if (row.parentElement !== null) hosts.add(row.parentElement)
+      let changed = 0
+      for (const host of hosts) {
+        const all = [...host.children]
+        const byKey = new Map()
+        for (const el of all) {
+          const key = el.getAttribute('data-row-key')
+          if (key !== null) byKey.set(key, el)
         }
+        const desired = []
+        const placed = new Set()
+        for (const el of all) {
+          const key = el.getAttribute('data-row-key')
+          const id = key !== null && key.startsWith('session:') ? key.slice('session:'.length) : null
+          if (id === null) {
+            desired.push(el)
+            continue
+          }
+          if (placed.has(id)) continue
+          if (parentOf.has(id)) continue
+          desired.push(el)
+          placed.add(id)
+          for (const childId of children.get(id) ?? []) {
+            const childEl = byKey.get('session:' + childId)
+            if (childEl !== undefined && !placed.has(childId)) {
+              desired.push(childEl)
+              placed.add(childId)
+              for (const grandId of children.get(childId) ?? []) {
+                const grandEl = byKey.get('session:' + grandId)
+                if (grandEl !== undefined && !placed.has(grandId)) {
+                  desired.push(grandEl)
+                  placed.add(grandId)
+                }
+              }
+            }
+          }
+        }
+        for (const el of all) if (!desired.includes(el)) desired.push(el)
+        if (host.style.display !== 'flex') {
+          host.style.display = 'flex'
+          host.style.flexDirection = 'column'
+          changed += 1
+        }
+        desired.forEach((el, index) => {
+          const order = String(index)
+          if (el.style.order !== order) {
+            el.style.order = order
+            changed += 1
+          }
+        })
       }
-      for (const parentId of children.keys()) {
-        const parentRow = rowOf(parentId)
-        if (parentRow !== null) arrange(parentId, parentRow)
-      }
-      if (moved > 0) recordDiag('branch-arrange', String(moved))
+      if (changed > 0) recordDiag('branch-arrange', String(changed))
     }
 
     function archiveSideChat(childId) {
