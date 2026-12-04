@@ -55,6 +55,8 @@ window.__ModuleLoader__.load({
     const BRANCH_STORAGE = 'dsh.side-chat.branch.v1.'
     const branches = new Map()
     const branchListeners = new Set()
+    let archiveBranch = null
+    const liveTabBodies = new Map()
 
     function tabKey(sessionId, tabId) {
       return JSON.stringify([sessionId, tabId])
@@ -118,6 +120,45 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function renameForkChild(parentId, childId) {
+      try {
+        const parentTitle = sessionDisplayName(parentId)
+        const base = parentTitle.replace(/\s*[（(]\d+[）)]\s*$/, '').trim() || parentTitle
+        let highest = 0
+        try {
+          for (let i = 0; i < localStorage.length; i += 1) {
+            const fullKey = localStorage.key(i)
+            if (fullKey === null || !fullKey.startsWith(BRANCH_STORAGE)) continue
+            let parsed
+            try { parsed = JSON.parse(fullKey.slice(BRANCH_STORAGE.length)) } catch (_badKey) { continue }
+            if (!Array.isArray(parsed) || parsed[0] !== parentId) continue
+            const siblingId = localStorage.getItem(fullKey)
+            if (typeof siblingId !== 'string' || siblingId === '' || siblingId === childId) continue
+            const match = /[（(](\d+)[）)]\s*$/.exec(sessionDisplayName(siblingId))
+            if (match !== null) highest = Math.max(highest, Number(match[1]))
+          }
+        } catch (_storageUnavailable) { /* keep what we have */ }
+        clientCtx.sessions.using(childId, { source: 'sideChat' }, reference => reference.binding.session.rename(`${base} (${highest + 1})`))
+          .then((result) => {
+            if (result === undefined || result.ok !== true) throw new Error((result && result.error && result.error.message) || 'rename rejected')
+            recordDiag('fork-renamed', `${base} (${highest + 1})`)
+          })
+          .catch(error => recordDiag('fork-rename-failed', String((error && error.message) || error)))
+      } catch (error) {
+        recordDiag('fork-rename-error', String((error && error.message) || error))
+      }
+    }
+
+    function archiveSideChat(childId) {
+      if (archiveBranch === null) {
+        recordDiag('branch-archive-missing', 'workspaces')
+        return
+      }
+      Promise.resolve(archiveBranch(childId))
+        .then(() => recordDiag('branch-archived', childId))
+        .catch(error => recordDiag('branch-archive-failed', String((error && error.message) || error)))
+    }
+
     // Eager-fork dedupe across remounts and React's double effect pass: one
     // in-flight fork per tab key, cleared on settle so a retry can run.
     const forkInFlight = new Set()
@@ -178,6 +219,8 @@ window.__ModuleLoader__.load({
           .then((created) => {
             forkInFlight.delete(key)
             rememberBranch(key, created)
+            renameForkChild(parentId, created)
+            archiveSideChat(created)
           })
           .catch((error) => {
             forkInFlight.delete(key)
@@ -187,6 +230,19 @@ window.__ModuleLoader__.load({
           })
         return undefined
       }, [childId, key, parentId, failure])
+
+      React.useEffect(() => {
+        if (childId === undefined) return undefined
+        const tabId = String(tab.id)
+        liveTabBodies.set(tabId, childId)
+        return () => {
+          liveTabBodies.delete(tabId)
+          window.setTimeout(() => {
+            if (liveTabBodies.has(tabId)) return
+            archiveSideChat(childId)
+          }, 900)
+        }
+      }, [childId, tab.id])
 
       // Retain the child through its exact session identity once the mapping
       // holds one; a reference whose session no longer resolves drops the
@@ -380,6 +436,10 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         clientCtx = ctx
         recordDiag('module', 'native-fork')
+        ctx.inject(['workspaces'], workspaceCtx => {
+          archiveBranch = sessionId => workspaceCtx.workspaces.archiveSession(sessionId)
+          recordDiag('archive-hook', 'ready')
+        })
         ctx.effect(() => {
           styles.spinnerKeyframes = document.head.appendChild(Object.assign(document.createElement('style'), {
             textContent: '@keyframes sidechat-spin{to{transform:rotate(360deg)}}',
