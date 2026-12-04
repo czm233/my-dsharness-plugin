@@ -1,0 +1,6 @@
+# czm-dsh-game-studio bundle patch: mounts the plugin into a profile layer stack.
+# Override `config` in your profile's cordis.patch.yml, e.g.
+#   config: { openaiModel: gpt-image-2.5-flare, openaiCredential: OPENAI_API_KEY }
+- insert:
+    - id: czm-dsh-game-studio
+      name: '@local/czm-dsh-game-studio'

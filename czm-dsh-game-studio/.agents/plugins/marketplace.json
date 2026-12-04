@@ -1,0 +1,12 @@
+{
+  "name": "czm-game-studio",
+  "interface": { "displayName": "czm · DSH Game Studio" },
+  "plugins": [
+    {
+      "name": "czm-dsh-game-studio",
+      "source": { "source": "local", "path": "./plugins/game-studio" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Creative & Media"
+    }
+  ]
+}
