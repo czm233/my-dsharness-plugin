@@ -76,7 +76,10 @@ assert.equal(inspector.tick(t0 + 30_000), 0, 'a turn younger than startAfterMs i
 replies.push('{"score": 20, "summary": "在读登录代码", "evidence": "读了 login.ts"}')
 assert.equal(inspector.tick(t0 + 61_000), 1, 'a turn past startAfterMs is judged')
 await settle()
-assert.equal(inspector.snapshot(t0 + 62_000).sessions.length, 0, 'a normal session never surfaces')
+const quiet = inspector.snapshot(t0 + 62_000)
+assert.equal(quiet.sessions.length, 1, 'a judged session stays visible so the counter proves the sweep runs')
+assert.equal(quiet.sessions[0].band, 'normal', 'a healthy session is reported as normal')
+assert.equal(quiet.counts.low, 0, 'a healthy session is not counted as low')
 
 replies.push('{"score": 88, "summary": "反复改同一个 CSS", "evidence": "第 4 次改 login.css"}')
 assert.equal(inspector.tick(t0 + 125_000), 1, 'the next interval judges again')
@@ -114,7 +117,7 @@ inspector.tick(t0 + 61_000)
 await settle()
 assert.equal(inspector.snapshot(t0 + 62_000).sessions.find(s => s.id === 's2')?.band, 'suspect', '60 lands in suspect under default thresholds')
 inspector.setSettings({ suspectScore: 61 })
-assert.equal(inspector.snapshot(t0 + 62_000).sessions.find(s => s.id === 's2'), undefined, 'raising the suspect threshold hides it')
+assert.equal(inspector.snapshot(t0 + 62_000).sessions.find(s => s.id === 's2')?.band, 'normal', 'raising the suspect threshold downgrades it to normal')
 
 // Disabled means silent.
 inspector.setSettings({ enabled: false })

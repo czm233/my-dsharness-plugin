@@ -33,7 +33,7 @@ window.__ModuleLoader__.load({
         'count.pending': '待处理',
         'count.working': '工作中',
         'count.recover': '待恢复',
-        'count.alarm': '异常',
+        'count.inspect': '巡检',
         'count.empty': '没有',
         'settings.nav': '巡检',
         'settings.enabled': '启用巡检',
@@ -53,7 +53,7 @@ window.__ModuleLoader__.load({
         'count.pending': 'Pending',
         'count.working': 'Working',
         'count.recover': 'Recover',
-        'count.alarm': 'Anomaly',
+        'count.inspect': 'Inspector',
         'count.empty': 'None',
         'settings.nav': 'Inspector',
         'settings.enabled': 'Enable inspector',
@@ -241,11 +241,14 @@ window.__ModuleLoader__.load({
       .tqCount[data-count="recover"] {
         color: var(--dsw-alias-state-error-primary, #e5484d);
       }
-      .tqCount[data-count="alarm"] {
-        color: var(--dsw-alias-state-error-primary, #e5484d);
+      .tqCount[data-count="inspect"] {
+        color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
       }
-      .tqCountWrap[data-band="suspect"] .tqCount[data-count="alarm"] {
+      .tqCountWrap[data-band="suspect"] .tqCount[data-count="inspect"] {
         color: var(--dsw-alias-state-warn-primary, #f59e0b);
+      }
+      .tqCountWrap[data-band="low"] .tqCount[data-count="inspect"] {
+        color: var(--dsw-alias-state-error-primary, #e5484d);
       }
       .tqAlarmItem {
         display: flex;
@@ -1154,8 +1157,11 @@ window.__ModuleLoader__.load({
           () => uiSession?.sessionStatus?.getSnapshot?.() ?? EMPTY_STATUS,
         )
         const inspect = React.useSyncExternalStore(alarmStore.subscribe, alarmStore.get)
-        const alarmItems = (inspect.sessions ?? []).filter(item => item !== null && typeof item.id === 'string')
-        const alarmBand = alarmItems.some(item => item.band === 'low') ? 'low' : 'suspect'
+        const inspectItems = (inspect.sessions ?? []).filter(item => item !== null && typeof item.id === 'string')
+        // The counter is the only proof the sweep is alive, so it shows every
+        // judged session; colour is reserved for the ones that look wrong.
+        const inspectBand = inspectItems.some(item => item.band === 'low') ? 'low'
+          : inspectItems.some(item => item.band === 'suspect') ? 'suspect' : null
         const workingItems = []
         for (const [id, row] of status) {
           if (row?.running !== true) continue
@@ -1176,14 +1182,14 @@ window.__ModuleLoader__.load({
         const itemsOf = (kind) => (kind === 'working'
           ? workingItems
           : kind === 'recover' ? recoverItems
-            : kind === 'alarm' ? alarmItems : pendingItems)
+            : kind === 'inspect' ? inspectItems : pendingItems)
 
         const listOf = (kind) => {
           const items = itemsOf(kind)
           if (items.length === 0) {
             return h('div', { className: 'tqMenuItem', 'data-empty': 'true' }, t('count.empty'))
           }
-          if (kind === 'alarm') {
+          if (kind === 'inspect') {
             return items.map((item) => h('button', {
               key: item.id,
               type: 'button',
@@ -1245,7 +1251,7 @@ window.__ModuleLoader__.load({
           pending: pendingItems.length,
           working: workingItems.length,
           recover: recoverItems.length,
-          alarm: alarmItems.length,
+          inspect: inspectItems.length,
         }
         // A list whose counter just dropped to zero is taken away too.
         React.useEffect(() => {
@@ -1260,7 +1266,7 @@ window.__ModuleLoader__.load({
         counter('pending', t('count.pending'), pendingItems.length),
         counter('working', t('count.working'), workingItems.length),
         recoverItems.length > 0 ? counter('recover', t('count.recover'), recoverItems.length) : null,
-        alarmItems.length > 0 ? counter('alarm', t('count.alarm'), alarmItems.length, alarmBand) : null)
+        inspectItems.length > 0 ? counter('inspect', t('count.inspect'), inspectItems.length, inspectBand) : null)
 
         // Keep the list glued to its pill even if the counters shift while the
         // list is up (a digit appears in the queue, the title grows, ...).

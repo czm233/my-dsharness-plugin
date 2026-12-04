@@ -298,15 +298,15 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
     return started
   }
 
-  /** Only sessions worth a look: suspect or low. Normal ones never surface. */
+  /** Every judged session, normal ones included: the counter proves the sweep runs. */
   function snapshot(now = Date.now()) {
+    if (!config.enabled) return { now, enabled: false, counts: { low: 0, suspect: 0 }, sessions: [] }
     const items = []
     for (const record of sessions.values()) {
       if (record.score === null) continue
       // Thresholds are re-applied here so a settings change takes effect on the
       // very next poll instead of waiting for the session to be judged again.
       const band = bandOf(record.score, config)
-      if (band === 'normal') continue
       items.push({
         id: record.id,
         title: record.title,
