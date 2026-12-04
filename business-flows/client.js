@@ -1108,12 +1108,6 @@ window.__ModuleLoader__.load({
             h('div', { className: 'bfc-head-row' },
               h('h1', null, note.title),
             ),
-            h('div', { className: 'bfc-meta' },
-              marker !== null && marker !== undefined
-                ? h(React.Fragment, null,
-                  h('span', null, `${templateName === '' ? t('gone') : templateName}${currentVersion > 0 ? ` · v${currentVersion}` : ''}${triggerText === '' ? '' : ` · ${triggerText}`}`))
-                : h('span', null, shortTime(note.createdAt)),
-            ),
           ),
           h('div', { className: 'bfc-actions' },
             editing
@@ -1138,6 +1132,11 @@ window.__ModuleLoader__.load({
                 h('button', { type: 'button', className: 'bfc-btn danger', onClick: () => submitRemove(note.id) }, t('del')),
                 h('button', { type: 'button', className: 'bfc-btn', onClick: () => setConfirmId('') }, t('cancel')))
               : h('button', { type: 'button', className: 'bfc-btn danger', onClick: () => setConfirmId(note.id) }, t('del')),
+          ),
+          h('div', { className: 'bfc-meta' },
+            marker !== null && marker !== undefined
+              ? h('span', null, `${templateName === '' ? t('gone') : templateName}${currentVersion > 0 ? ` · v${currentVersion}` : ''}${triggerText === '' ? '' : ` · ${triggerText}`}`)
+              : h('span', null, shortTime(note.createdAt)),
           ),
           sortedVersions.length > 1
             ? h('div', { className: 'bfc-vbar' },
