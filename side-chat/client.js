@@ -435,14 +435,6 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         clientCtx = ctx
         recordDiag('module', 'native-fork')
-        // Bump the token to force exactly one full page reload after a plugin
-        // change: a module hot swap cannot clear DOM state left by earlier code.
-        try {
-          if (localStorage.getItem('sidechat.reload-token') !== 'v1') {
-            localStorage.setItem('sidechat.reload-token', 'v1')
-            location.reload()
-          }
-        } catch (_reloadFailed) { /* noop */ }
         ctx.inject(['workspaces'], workspaceCtx => {
           archiveBranch = sessionId => workspaceCtx.workspaces.archiveSession(sessionId)
           recordDiag('archive-hook', 'ready')
