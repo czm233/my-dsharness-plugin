@@ -861,7 +861,6 @@ window.__ModuleLoader__.load({
             ? detail.snapshot.title
             : t('title')
 
-      const canEdit = detail !== null || tpl !== null
 
       const leftPanel = h('div', { className: 'bfc-palette', style: { width: paletteW } },
         h('div', { className: 'bfc-search' },
@@ -991,17 +990,23 @@ window.__ModuleLoader__.load({
             ),
           ),
           h('div', { className: 'bfc-actions' },
-            h('button', { type: 'button', className: 'bfc-btn primary', disabled: runningNow, onClick: () => submitRun(template.id) },
-              runningNow ? t('running') : t('run')),
-            h('button', {
-              type: 'button',
-              className: 'bfc-btn',
-              disabled: runningNow,
-              onClick: () => {
-                if (!scheduleMenu) setPresetDraft('')
-                setScheduleMenu(!scheduleMenu)
-              },
-            }, t('schedule')),
+            editing
+              ? h(React.Fragment, null,
+                h('button', { type: 'button', className: 'bfc-btn primary', disabled: busy === 'save', onClick: submitSave }, t('save')),
+                h('button', { type: 'button', className: 'bfc-btn', onClick: () => { setEditing(false); setNoteError('') } }, t('cancel')))
+              : h(React.Fragment, null,
+                h('button', { type: 'button', className: 'bfc-btn primary', disabled: runningNow, onClick: () => submitRun(template.id) },
+                  runningNow ? t('running') : t('run')),
+                h('button', {
+                  type: 'button',
+                  className: 'bfc-btn',
+                  disabled: runningNow,
+                  onClick: () => {
+                    if (!scheduleMenu) setPresetDraft('')
+                    setScheduleMenu(!scheduleMenu)
+                  },
+                }, t('schedule')),
+                h('button', { type: 'button', className: 'bfc-btn', onClick: startEdit }, t('edit'))),
             h('span', { className: 'bfc-spacer' }),
             confirmId === template.id
               ? h(React.Fragment, null,
@@ -1111,15 +1116,21 @@ window.__ModuleLoader__.load({
             ),
           ),
           h('div', { className: 'bfc-actions' },
-            hasPrevious ? h('button', { type: 'button', className: 'bfc-btn', onClick: submitCompare }, t('compare')) : null,
-            marker === null || marker === undefined
-              ? h('button', {
-                type: 'button',
-                className: 'bfc-btn primary',
-                disabled: busy === 'distill',
-                onClick: submitDistill,
-              }, busy === 'distill' ? t('distilling') : t('distill'))
-              : null,
+            editing
+              ? h(React.Fragment, null,
+                h('button', { type: 'button', className: 'bfc-btn primary', disabled: busy === 'save', onClick: submitSave }, t('save')),
+                h('button', { type: 'button', className: 'bfc-btn', onClick: () => { setEditing(false); setNoteError('') } }, t('cancel')))
+              : h(React.Fragment, null,
+                hasPrevious ? h('button', { type: 'button', className: 'bfc-btn', onClick: submitCompare }, t('compare')) : null,
+                marker === null || marker === undefined
+                  ? h('button', {
+                    type: 'button',
+                    className: 'bfc-btn primary',
+                    disabled: busy === 'distill',
+                    onClick: submitDistill,
+                  }, busy === 'distill' ? t('distilling') : t('distill'))
+                  : null,
+                h('button', { type: 'button', className: 'bfc-btn', onClick: startEdit }, t('edit'))),
             h('span', { className: 'bfc-spacer' }),
             confirmId === note.id
               ? h(React.Fragment, null,
@@ -1184,14 +1195,6 @@ window.__ModuleLoader__.load({
           h('span', { className: 'bfc-brand' }, '流'),
           h('span', { className: 'bfc-title' }, headerTitle),
           projectName === '' ? null : h('span', { className: 'bfc-proj' }, projectName),
-          h('span', { className: 'bfc-spacer' }),
-          editing
-            ? h(React.Fragment, null,
-              h('button', { type: 'button', className: 'bfc-btn primary', disabled: busy === 'save', onClick: submitSave }, t('save')),
-              h('button', { type: 'button', className: 'bfc-btn', onClick: () => { setEditing(false); setNoteError('') } }, t('cancel')))
-            : canEdit
-              ? h('button', { type: 'button', className: 'bfc-btn', onClick: startEdit }, t('edit'))
-              : null,
         ),
         h('div', { style: { flex: '1 1 auto', display: 'flex', minHeight: 0 } },
           leftPanel,
