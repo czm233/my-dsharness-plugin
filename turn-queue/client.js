@@ -269,24 +269,41 @@ window.__ModuleLoader__.load({
           background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.16));
         }
       }
+      .tqAlarmHead {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+      }
       .tqAlarmTitle {
+        flex: 1 1 auto;
+        min-width: 0;
         font-size: 13px;
         line-height: 18px;
+        font-weight: 600;
         color: var(--dsw-alias-label-primary, inherit);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      .tqAlarmItem[data-band="low"] .tqAlarmTitle {
+      .tqAlarmScore {
+        flex: none;
+        font-size: 11px;
+        line-height: 18px;
+        font-variant-numeric: tabular-nums;
+        color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
+      }
+      .tqAlarmItem[data-band="low"] .tqAlarmTitle,
+      .tqAlarmItem[data-band="low"] .tqAlarmScore {
         color: var(--dsw-alias-state-error-primary, #e5484d);
       }
-      .tqAlarmItem[data-band="suspect"] .tqAlarmTitle {
+      .tqAlarmItem[data-band="suspect"] .tqAlarmTitle,
+      .tqAlarmItem[data-band="suspect"] .tqAlarmScore {
         color: var(--dsw-alias-state-warn-primary, #f59e0b);
       }
       .tqAlarmSummary {
         font-size: 12px;
-        line-height: 16px;
-        color: var(--dsw-alias-label-primary, inherit);
+        line-height: 17px;
+        color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -360,9 +377,18 @@ window.__ModuleLoader__.load({
         -webkit-line-clamp: 2;
         -webkit-box-orient: vertical;
         overflow: hidden;
+        margin-top: 2px;
+        padding-left: 8px;
+        border-left: 2px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28));
         font-size: 11px;
         line-height: 15px;
         color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
+      }
+      .tqAlarmItem[data-band="low"] .tqAlarmEvidence {
+        border-left-color: var(--dsw-alias-state-error-primary, #e5484d);
+      }
+      .tqAlarmItem[data-band="suspect"] .tqAlarmEvidence {
+        border-left-color: var(--dsw-alias-state-warn-primary, #f59e0b);
       }
       .tqNum {
         margin-left: 4px;
@@ -1205,9 +1231,11 @@ window.__ModuleLoader__.load({
                 void store.open({ id: item.id })
               },
             },
-            h('span', { className: 'tqAlarmTitle' }, titleOf(snapshot, item.id) || item.title || item.id),
+            h('span', { className: 'tqAlarmHead' },
+              h('span', { className: 'tqAlarmTitle' }, titleOf(snapshot, item.id) || item.title || item.id),
+              Number.isFinite(item.score) ? h('span', { className: 'tqAlarmScore' }, String(item.score)) : null),
             item.summary ? h('span', { className: 'tqAlarmSummary' }, item.summary) : null,
-            item.evidence ? h('span', { className: 'tqAlarmEvidence' }, item.evidence) : null))
+            item.band !== 'normal' && item.evidence ? h('span', { className: 'tqAlarmEvidence' }, item.evidence) : null))
           }
           return items.map((item) => h('button', {
             key: item.id,
