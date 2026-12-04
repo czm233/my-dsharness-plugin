@@ -151,4 +151,16 @@ await settle()
 assert.equal(calls, 1, 'an unparsable reply does not retry on the next tick')
 assert.equal(flaky.snapshot(4).sessions.length, 1, 'a truncated reply still yields a score')
 
+// A plugin reloaded mid-turn adopts the session from its first activity.
+const late = createInspector({ complete: async () => '{"score": 10}', settings: {} })
+const mid = session('s5')
+late.onEvent(mid, { type: 'tool/call', data: { callId: 'x', name: 'read', arguments: '{}' } }, 1_000)
+assert.equal(late.sessions.get('s5').running, true, 'a mid-turn tool call marks the session running')
+assert.equal(late.sessions.get('s5').startedAt, 1_000, 'the excerpt starts at adoption time')
+
+// After the turn ends, a late result must not resurrect it.
+late.onEvent(mid, { type: 'turn/end', data: {} }, 2_000)
+late.onEvent(mid, { type: 'tool/result', data: { message: { toolCallId: 'x', content: [] } } }, 3_000)
+assert.equal(late.sessions.get('s5').running, false, 'activity after turn/end does not revive the session')
+
 console.log('turn-queue inspector: all assertions passed')

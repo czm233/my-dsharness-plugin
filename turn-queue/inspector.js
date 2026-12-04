@@ -137,6 +137,18 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
     record.alertedAt = 0
   }
 
+  /**
+   * A plugin reloaded mid-turn never saw `turn/start`. The first activity after
+   * that is the proof this session is running right now, so the excerpt starts
+   * from here instead of waiting for a turn boundary that may be minutes away.
+   */
+  function adoptRunning(record, now) {
+    if (record.running || record.endedAt > 0) return
+    record.running = true
+    if (record.startedAt === 0) record.startedAt = now
+    trace('adopt', { id: record.id })
+  }
+
   /** Fold one session event. The caller has already dropped child sessions. */
   function onEvent(session, event, now = Date.now()) {
     if (!config.enabled) return
@@ -160,6 +172,7 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
       }
       if (type === 'step/start') {
         if (Number.isInteger(data.step)) record.step = data.step
+        adoptRunning(record, now)
         return
       }
       if (type === 'user/message') {
@@ -173,12 +186,14 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
         return
       }
       if (type === 'assistant/message') {
+        adoptRunning(record, now)
         if (!record.running) return
         const text = reasoningOf(data.message)
         if (text.length > 0) pushCapped(record.reasonings, text, config.maxReasonings)
         return
       }
       if (type === 'tool/call') {
+        adoptRunning(record, now)
         if (!record.running) return
         const call = {
           callId: typeof data.callId === 'string' ? data.callId : '',
@@ -192,6 +207,7 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
         return
       }
       if (type === 'tool/result') {
+        adoptRunning(record, now)
         if (!record.running) return
         const message = data.message ?? {}
         const callId = typeof data.callId === 'string' ? data.callId
