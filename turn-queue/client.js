@@ -197,7 +197,7 @@ window.__ModuleLoader__.load({
         position: fixed;
         z-index: 80;
         min-width: 180px;
-        max-width: 300px;
+        max-width: min(340px, calc(100vw - 16px));
         max-height: 380px;
         overflow-y: auto;
         padding: 6px;
@@ -1032,7 +1032,7 @@ window.__ModuleLoader__.load({
         // Each counter drops its list open on hover; a short grace period lets
         // the pointer travel from the counter down into the panel.
         const [menu, setMenu] = React.useState(null)
-        const [anchor, setAnchor] = React.useState({ left: 0, top: 0 })
+        const [anchor, setAnchor] = React.useState({ right: 0, top: 0 })
         // The header sits inside a containment box, so a panel rendered there
         // is painted below the tab strip and the transcript: the pointer would
         // hit those instead. The list goes into a portal on <body> instead.
@@ -1086,7 +1086,9 @@ window.__ModuleLoader__.load({
           if (rect.width === 0 && rect.height === 0) return
           // A hair of overlap keeps the pointer from ever crossing bare space
           // on its way from the pill into the list.
-          setAnchor({ left: Math.round(rect.left), top: Math.round(rect.bottom) - 1 })
+          // Anchored by the right edge: the counters live near the window's
+          // right side, so a left-aligned menu would be clipped there.
+          setAnchor({ right: Math.max(8, Math.round(window.innerWidth - rect.right)), top: Math.round(rect.bottom) - 1 })
           if (menuRef.current === kind) return
           menuRef.current = kind
           trace('menu', kind, 'open')
@@ -1276,7 +1278,7 @@ window.__ModuleLoader__.load({
           if (pill !== null && pill !== undefined && typeof pill.getBoundingClientRect === 'function') {
             const rect = pill.getBoundingClientRect()
             if (rect.width !== 0 || rect.height !== 0) {
-              spot = { left: Math.round(rect.left), top: Math.round(rect.bottom) - 1 }
+              spot = { right: Math.max(8, Math.round(window.innerWidth - rect.right)), top: Math.round(rect.bottom) - 1 }
             }
           }
         }
@@ -1285,7 +1287,7 @@ window.__ModuleLoader__.load({
           'data-turn-queue-menu': '',
           ref: (node) => { panelNode.current = node },
           role: 'menu',
-          style: { left: `${spot.left}px`, top: `${spot.top}px` },
+          style: { right: `${spot.right}px`, top: `${spot.top}px` },
         }, listOf(menu)), document.body)
 
         // Nothing queued means no strip: the counters stay on their own.
