@@ -149,57 +149,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** Parent → child ids from the tab mapping, for grouping the list rows. */
-    function readBranchIndex() {
-      const children = new Map()
-      try {
-        for (let i = 0; i < localStorage.length; i += 1) {
-          const fullKey = localStorage.key(i)
-          if (fullKey === null || !fullKey.startsWith(BRANCH_STORAGE)) continue
-          let parsed
-          try { parsed = JSON.parse(fullKey.slice(BRANCH_STORAGE.length)) } catch (_badKey) { continue }
-          if (!Array.isArray(parsed) || typeof parsed[0] !== 'string') continue
-          const childId = localStorage.getItem(fullKey)
-          if (typeof childId !== 'string' || childId === '') continue
-          const parentId = parsed[0]
-          if (!children.has(parentId)) children.set(parentId, [])
-          const list = children.get(parentId)
-          if (!list.includes(childId)) list.push(childId)
-        }
-      } catch (_storageUnavailable) { /* noop */ }
-      return children
-    }
-
-    /**
-     * Keep every visible branch row directly under its parent row: the list is
-     * a plain document flow, so moving the row is what makes the child read as
-     * part of the parent group instead of the official updated-at order.
-     */
-    function arrangeBranchRows() {
-      const children = readBranchIndex()
-      if (children.size === 0) return
-      const rowOf = id => document.querySelector(`[data-row-key="session:${id}"]`)
-      let moved = 0
-      const arrange = (parentId, parentRow) => {
-        let anchor = parentRow
-        for (const childId of children.get(parentId) ?? []) {
-          const childRow = rowOf(childId)
-          if (childRow === null) continue
-          if (anchor.nextElementSibling !== childRow) {
-            anchor.insertAdjacentElement('afterend', childRow)
-            moved += 1
-          }
-          anchor = childRow
-          arrange(childId, childRow)
-        }
-      }
-      for (const parentId of children.keys()) {
-        const parentRow = rowOf(parentId)
-        if (parentRow !== null) arrange(parentId, parentRow)
-      }
-      if (moved > 0) recordDiag('branch-arrange', String(moved))
-    }
-
     function archiveSideChat(childId) {
       if (archiveBranch === null) {
         recordDiag('branch-archive-missing', 'workspaces')
@@ -490,12 +439,6 @@ window.__ModuleLoader__.load({
           archiveBranch = sessionId => workspaceCtx.workspaces.archiveSession(sessionId)
           recordDiag('archive-hook', 'ready')
         })
-
-        ctx.effect(() => {
-          arrangeBranchRows()
-          const timer = window.setInterval(arrangeBranchRows, 2000)
-          return () => window.clearInterval(timer)
-        }, 'side-chat: branch arrange')
         ctx.effect(() => {
           styles.spinnerKeyframes = document.head.appendChild(Object.assign(document.createElement('style'), {
             textContent: '@keyframes sidechat-spin{to{transform:rotate(360deg)}}',
