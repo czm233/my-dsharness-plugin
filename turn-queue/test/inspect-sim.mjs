@@ -34,10 +34,11 @@ assert.equal(parseReply('{"score": "abc"}'), null, 'non-numeric score is rejecte
 assert.equal(parseReply('{"score": 140}').score, 100, 'score is clamped to the top')
 assert.equal(parseReply('{"score": -5}').score, 0, 'score is clamped to the bottom')
 
-assert.equal(bandOf(75, { lowScore: 75, suspectScore: 45 }), 'low', 'low threshold is inclusive')
-assert.equal(bandOf(74, { lowScore: 75, suspectScore: 45 }), 'suspect', 'below low is suspect')
-assert.equal(bandOf(45, { lowScore: 75, suspectScore: 45 }), 'suspect', 'suspect threshold is inclusive')
-assert.equal(bandOf(44, { lowScore: 75, suspectScore: 45 }), 'normal', 'below suspect is normal')
+assert.equal(bandOf(24, { lowBelow: 25, suspectBelow: 55 }), 'low', 'below the low line is low')
+assert.equal(bandOf(25, { lowBelow: 25, suspectBelow: 55 }), 'suspect', 'the low line itself is already suspect')
+assert.equal(bandOf(54, { lowBelow: 25, suspectBelow: 55 }), 'suspect', 'below the suspect line stays suspect')
+assert.equal(bandOf(55, { lowBelow: 25, suspectBelow: 55 }), 'normal', 'the suspect line itself is normal')
+assert.equal(bandOf(100, { lowBelow: 25, suspectBelow: 55 }), 'normal', 'a full score is healthy')
 
 const prompt = buildPrompt({
   goal: '把登录页的错误提示修掉',
@@ -60,7 +61,7 @@ assert.equal(prompt.system.includes('JSON'), true, 'system prompt demands JSON')
 const replies = []
 const inspector = createInspector({
   complete: async () => replies.shift() ?? '{"score": 0, "summary": "", "evidence": ""}',
-  settings: { startAfterMs: 60_000, intervalMs: 60_000, lowScore: 75, suspectScore: 45, lingerMs: 300_000 },
+  settings: { startAfterMs: 60_000, intervalMs: 60_000, lowBelow: 25, suspectBelow: 55, lingerMs: 300_000 },
 })
 
 const a = session('s1')
@@ -73,7 +74,7 @@ inspector.onEvent(a, { type: 'assistant/message', data: { message: { content: [{
 
 assert.equal(inspector.tick(t0 + 30_000), 0, 'a turn younger than startAfterMs is not judged yet')
 
-replies.push('{"score": 20, "summary": "在读登录代码", "evidence": "读了 login.ts"}')
+replies.push('{"score": 80, "summary": "在读登录代码", "evidence": "读了 login.ts"}')
 assert.equal(inspector.tick(t0 + 61_000), 1, 'a turn past startAfterMs is judged')
 await settle()
 const quiet = inspector.snapshot(t0 + 62_000)
@@ -81,13 +82,13 @@ assert.equal(quiet.sessions.length, 1, 'a judged session stays visible so the co
 assert.equal(quiet.sessions[0].band, 'normal', 'a healthy session is reported as normal')
 assert.equal(quiet.counts.low, 0, 'a healthy session is not counted as low')
 
-replies.push('{"score": 88, "summary": "反复改同一个 CSS", "evidence": "第 4 次改 login.css"}')
+replies.push('{"score": 12, "summary": "反复改同一个 CSS", "evidence": "第 4 次改 login.css"}')
 assert.equal(inspector.tick(t0 + 125_000), 1, 'the next interval judges again')
 await settle()
 const loud = inspector.snapshot(t0 + 126_000)
 assert.equal(loud.sessions.length, 1, 'a low session surfaces')
 assert.equal(loud.sessions[0].band, 'low')
-assert.equal(loud.sessions[0].score, 88)
+assert.equal(loud.sessions[0].score, 12)
 assert.equal(loud.sessions[0].summary, '反复改同一个 CSS')
 assert.equal(loud.counts.low, 1)
 assert.equal(loud.sessions[0].title, '', 'title is empty until the host supplies one')
@@ -112,12 +113,12 @@ assert.equal(inspector.snapshot(t0 + 200_000 + 300_001).sessions.length, 0, 'the
 const b = session('s2')
 inspector.onEvent(b, { type: 'turn/start', data: { turn: 1 } }, t0)
 inspector.onEvent(b, userSays('整理一下文档'), t0 + 1_000)
-replies.push('{"score": 60, "summary": "在改文档", "evidence": "改了 README"}')
+replies.push('{"score": 40, "summary": "在改文档", "evidence": "改了 README"}')
 inspector.tick(t0 + 61_000)
 await settle()
-assert.equal(inspector.snapshot(t0 + 62_000).sessions.find(s => s.id === 's2')?.band, 'suspect', '60 lands in suspect under default thresholds')
-inspector.setSettings({ suspectScore: 61 })
-assert.equal(inspector.snapshot(t0 + 62_000).sessions.find(s => s.id === 's2')?.band, 'normal', 'raising the suspect threshold downgrades it to normal')
+assert.equal(inspector.snapshot(t0 + 62_000).sessions.find(s => s.id === 's2')?.band, 'suspect', '40 lands in suspect under default thresholds')
+inspector.setSettings({ suspectBelow: 40 })
+assert.equal(inspector.snapshot(t0 + 62_000).sessions.find(s => s.id === 's2')?.band, 'normal', 'lowering the suspect line clears it')
 
 // Disabled means silent.
 inspector.setSettings({ enabled: false })
@@ -140,7 +141,7 @@ assert.equal(broken.snapshot(2).counts.low, 0)
 // A truncated reply must wait a full interval, never retry on the next tick.
 let calls = 0
 const flaky = createInspector({
-  complete: async () => { calls += 1; return '{"score": 88, "summary": "在绕圈' },
+  complete: async () => { calls += 1; return '{"score": 12, "summary": "在绕圈' },
   settings: { startAfterMs: 0, intervalMs: 60_000 },
 })
 const d = session('s4')

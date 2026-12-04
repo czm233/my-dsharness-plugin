@@ -53,13 +53,13 @@ export function buildPrompt(input) {
   }
   lines.push([
     '【怎么打分】',
-    'score 是 0 到 100 的整数：0 表示明确在有效推进，100 表示明显在空转或跑偏。',
-    '注意：任务本身很复杂、动作很多，不等于低效；只有当你看到"重复、无新信息、方向偏离、只查不做"的具体证据时才给高分。',
-    '没有证据时给低分，不要猜。',
+    'score 是 0 到 100 的整数：100 表示明确在有效推进，0 表示明显在空转或跑偏。',
+    '注意：任务本身很复杂、动作很多，不等于低效；只有当你看到"重复、无新信息、方向偏离、只查不做"的具体证据时才压低分数。',
+    '没有证据时给高分，不要猜。',
     '',
     'summary 不超过 40 个字，evidence 不超过 80 个字，不要展开分析。',
     '只输出这个 JSON：',
-    '{"score": 0, "summary": "一句话：它现在在干什么", "evidence": "你看到了什么导致这个分数，引用上面的具体动作或原话；没有就写空字符串"}',
+    '{"score": 100, "summary": "一句话：它现在在干什么", "evidence": "你看到了什么导致这个分数，引用上面的具体动作或原话；没有就写空字符串"}',
   ].join('\n'))
   return { system: SYSTEM, user: lines.join('\n\n') }
 }
@@ -109,12 +109,13 @@ function salvageReply(raw) {
 }
 
 /**
- * Map a score onto the three bands. Thresholds are inclusive lower bounds.
+ * Map a health score onto the three bands. Higher is healthier; a band fires
+ * when the score falls BELOW its cut line.
  * @returns 'low' | 'suspect' | 'normal'
  */
-export function bandOf(score, { lowScore, suspectScore }) {
+export function bandOf(score, { lowBelow, suspectBelow }) {
   if (!Number.isFinite(score)) return 'normal'
-  if (score >= lowScore) return 'low'
-  if (score >= suspectScore) return 'suspect'
+  if (score < lowBelow) return 'low'
+  if (score < suspectBelow) return 'suspect'
   return 'normal'
 }

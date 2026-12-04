@@ -13,8 +13,8 @@ export const DEFAULTS = {
   enabled: true,
   startAfterMs: 60_000,
   intervalMs: 60_000,
-  lowScore: 75,
-  suspectScore: 45,
+  lowBelow: 25,
+  suspectBelow: 55,
   cooldownMs: 10 * 60_000,
   lingerMs: 5 * 60_000,
   maxCalls: 30,
@@ -325,7 +325,7 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
     items.sort((a, b) => {
       const rank = (item) => (item.band === 'low' ? 0 : 1)
       const byBand = rank(a) - rank(b)
-      return byBand !== 0 ? byBand : b.score - a.score
+      return byBand !== 0 ? byBand : a.score - b.score
     })
     return {
       now,
