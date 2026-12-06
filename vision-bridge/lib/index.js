@@ -16,8 +16,21 @@
 //
 // 零外部 import：纯用宿主服务（tools/fs/systemPrompt/llm/attachments/webServer）。
 
-import { STRATEGIES, readConfig } from './config.js'
+import { appendFileSync } from 'node:fs'
+import { STRATEGIES, readConfig, configPath } from './config.js'
 import { makeRoutes } from './routes.js'
+
+/** 宿主侧诊断日志：追加写，失败静默（日志本身不能影响主流程）。 */
+function logHost(event, detail) {
+  try {
+    appendFileSync(
+      configPath().replace(/\.json$/, '-host.log'),
+      JSON.stringify({ at: new Date().toISOString(), event, ...(detail !== undefined ? { detail } : {}) }) + '\n'
+    )
+  } catch {
+    /* ignore */
+  }
+}
 
 export const name = 'vision-bridge'
 
@@ -232,6 +245,7 @@ async function transcribeBlocks(llm, candidates, lastGoodRef, blocks, signal, ca
       text = cache.get(key)
     } else if (att && att.attachmentId) {
       const res = await callVisual(llm, candidates, lastGoodRef, instruction, [att], signal)
+      if (!res.ok) logHost('visual-failed', { errors: res.errors })
       text = res.ok ? res.text : null
       if (text && key) {
         cache.set(key, text)
@@ -374,8 +388,31 @@ export async function apply(ctx, config) {
       if (current.strategy === 'off') return next()
       // auto：主模型自己就能看图时，图原样交给它，桥不插手
       if (current.strategy === 'listed' && isNativeModel(p.agent, current)) return next()
-      const candidates = await resolveCandidates()
-      if (candidates.length === 0) return next()
+      // fail-safe 底线：主模型不能看图时，任何一条消息都不允许带着 image 块
+      // 走到 API——转述失败也必须把图替换成失败文本，否则纯文本模型直接 400。
+      const stripImages = (ms) =>
+        ms.map((m) => {
+          const c = m && m.content
+          if (!Array.isArray(c) || !c.some((b) => b && b.type === 'image')) return m
+          return {
+            ...m,
+            content: c.map((b) =>
+              b && b.type === 'image'
+                ? { type: 'text', text: TRANSCRIBE_FAILED_TEXT }
+                : b
+            ),
+          }
+        })
+      let candidates = []
+      try {
+        candidates = await resolveCandidates()
+      } catch (e) {
+        logHost('resolve-candidates-failed', { error: e && e.message ? e.message : String(e) })
+      }
+      if (candidates.length === 0) {
+        logHost('no-candidates-strip-images', {})
+        return { messages: stripImages(msgs) }
+      }
       const out = []
       try {
         for (const m of msgs) {
@@ -391,8 +428,9 @@ export async function apply(ctx, config) {
           const { blocks } = await transcribeBlocks(llm, candidates, lastGoodRef, c, p.signal, transcriptCache, question)
           out.push({ ...m, content: blocks })
         }
-      } catch {
-        return next()
+      } catch (e) {
+        logHost('transcribe-threw-strip-images', { error: e && e.message ? e.message : String(e) })
+        return { messages: stripImages(msgs) }
       }
       return { messages: out }
     })
