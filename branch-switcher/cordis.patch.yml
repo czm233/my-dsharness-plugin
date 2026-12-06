@@ -1,0 +1,3 @@
+- insert:
+    - id: branch-switcher
+      name: '@local/branch-switcher'

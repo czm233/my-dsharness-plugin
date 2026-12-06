@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Patch · Branch switch",
+    "description": "The branch name in the new-session panel was a dead label: the core offers no way to switch branches, so a Session can only edit whichever branch the project directory already had. This patch turns the branch name into a menu that lists local branches and checks out the chosen one in the project directory, showing git's own reason when it cannot. Uninstall once the core can switch branches itself."
+  }
+}
