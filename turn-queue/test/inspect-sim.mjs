@@ -105,9 +105,9 @@ assert.equal(inspector.sessions.has('kid'), false, 'subagent sessions are skippe
 
 // A finished turn lingers for a while, then disappears.
 inspector.onEvent(a, { type: 'turn/end', data: { reason: { kind: 'completed' } } }, t0 + 200_000)
-assert.equal(inspector.snapshot(t0 + 201_000).sessions.length, 1, 'a finished turn stays visible during the linger window')
+assert.equal(inspector.snapshot(t0 + 201_000).sessions.length, 0, 'a finished turn leaves the list at once: nothing is running')
 inspector.tick(t0 + 200_000 + 300_001)
-assert.equal(inspector.snapshot(t0 + 200_000 + 300_001).sessions.length, 0, 'the record is dropped after the linger window')
+assert.equal(inspector.sessions.has('s1'), false, 'the record itself is dropped after the linger window')
 
 // Thresholds are live: the same score can move band.
 const b = session('s2')

@@ -298,11 +298,14 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
     return started
   }
 
-  /** Every judged session, normal ones included: the counter proves the sweep runs. */
+  /** Running sessions only, healthy ones included, so the counter proves the sweep runs. */
   function snapshot(now = Date.now()) {
     if (!config.enabled) return { now, enabled: false, counts: { low: 0, suspect: 0 }, sessions: [] }
     const items = []
     for (const record of sessions.values()) {
+      // Inspection means watching a turn that is running right now: once the
+      // turn ends there is nothing left to inspect, so it leaves the list.
+      if (!record.running) continue
       if (record.score === null) continue
       // Thresholds are re-applied here so a settings change takes effect on the
       // very next poll instead of waiting for the session to be judged again.
