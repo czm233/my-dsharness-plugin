@@ -1336,11 +1336,13 @@ window.__ModuleLoader__.load({
             'data-manual': entry.kind === 'manual' ? 'true' : undefined,
             'data-parked': entry.parked === true ? 'true' : undefined,
             'data-current': entry.id === currentKey ? 'true' : undefined,
-            // A left click opens the session and only postpones the row; a
-            // right click is the explicit "handled" that takes it out.
+            // A left click opens the session; a right click opens it AND
+            // takes the row out, so the sidebar marks it as read (no green
+            // dot) the same way a visit would.
             onClick: () => { void store.open(entry) },
             onContextMenu: (event) => {
               event.preventDefault()
+              store.open(entry)
               store.dismiss(entry)
             },
           }, label))
