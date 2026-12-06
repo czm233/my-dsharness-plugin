@@ -166,6 +166,12 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots'],
       apply(ctx) {
+        // 装机后读日志即知客户端半有没有进页面（不依赖新会话页是否打开）。
+        ctx.effect(() => {
+          if (typeof document === 'undefined') return undefined;
+          const timer = setTimeout(() => log('client-loaded', { hero: !!document.querySelector('[data-branch-switcher]') }), 1500);
+          return () => clearTimeout(timer);
+        });
         ctx.effect(() => {
           if (typeof document === 'undefined') return undefined;
           const style = document.createElement('style');
