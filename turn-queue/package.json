@@ -1,6 +1,6 @@
 {
   "name": "@local/turn-queue",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "private": true,
   "type": "module",
   "description": "Session queue in the conversation header plus a third-party inspector: running turns are scored by a cheap model for wasted effort, and suspect ones show up as one more counter.",
