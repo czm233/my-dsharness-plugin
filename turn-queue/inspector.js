@@ -300,7 +300,19 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
 
   /** Running sessions only, healthy ones included, so the counter proves the sweep runs. */
   function snapshot(now = Date.now()) {
-    if (!config.enabled) return { now, enabled: false, counts: { low: 0, suspect: 0 }, sessions: [] }
+    // Run length belongs to the turn, not to the inspector: it is served even
+    // when judging is switched off, so the queue can still show how long a
+    // session has been working.
+    const running = []
+    for (const record of sessions.values()) {
+      if (!record.running) continue
+      running.push({
+        id: record.id,
+        startedAt: record.startedAt,
+        minutes: record.startedAt > 0 ? Math.max(0, Math.round((now - record.startedAt) / 60_000)) : 0,
+      })
+    }
+    if (!config.enabled) return { now, enabled: false, counts: { low: 0, suspect: 0 }, running, sessions: [] }
     const items = []
     for (const record of sessions.values()) {
       // Inspection means watching a turn that is running right now: once the
@@ -337,6 +349,7 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
         low: items.filter(item => item.band === 'low').length,
         suspect: items.filter(item => item.band === 'suspect').length,
       },
+      running,
       sessions: items,
     }
   }

@@ -34,6 +34,13 @@ window.__ModuleLoader__.load({
         'count.working': '工作中',
         'count.recover': '待恢复',
         'count.inspect': '巡检',
+        'work.minutes': '已工作 {n} 分钟',
+        'work.under': '刚开始',
+        'inspect.judged': '上次巡检 {ago}',
+        'inspect.agoNow': '刚刚',
+        'inspect.agoMinutes': '{n} 分钟前',
+        'inspect.agoHours': '{n} 小时前',
+        'inspect.agoDays': '{n} 天前',
         'count.empty': '没有',
         'settings.nav': '巡检',
         'settings.enabled': '启用巡检',
@@ -54,6 +61,13 @@ window.__ModuleLoader__.load({
         'count.working': 'Working',
         'count.recover': 'Recover',
         'count.inspect': 'Inspector',
+        'work.minutes': 'Working {n}m',
+        'work.under': 'Just started',
+        'inspect.judged': 'Inspected {ago}',
+        'inspect.agoNow': 'just now',
+        'inspect.agoMinutes': '{n}m ago',
+        'inspect.agoHours': '{n}h ago',
+        'inspect.agoDays': '{n}d ago',
         'count.empty': 'None',
         'settings.nav': 'Inspector',
         'settings.enabled': 'Enable inspector',
@@ -268,6 +282,31 @@ window.__ModuleLoader__.load({
         .tqAlarmItem:hover {
           background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.16));
         }
+      }
+      .tqMenuItemStacked {
+        height: auto;
+        min-height: 34px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 1px;
+      }
+      .tqMenuItemTitle {
+        font-size: 13px;
+        line-height: 18px;
+        color: var(--dsw-alias-label-primary, inherit);
+      }
+      .tqMenuItemSub {
+        font-size: 11px;
+        line-height: 15px;
+        color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
+      }
+      .tqAlarmMeta {
+        font-size: 11px;
+        line-height: 15px;
+        color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
+        opacity: 0.75;
       }
       .tqAlarmHead {
         display: flex;
@@ -1190,12 +1229,27 @@ window.__ModuleLoader__.load({
         // judged session; colour is reserved for the ones that look wrong.
         const inspectBand = inspectItems.some(item => item.band === 'low') ? 'low'
           : inspectItems.some(item => item.band === 'suspect') ? 'suspect' : null
+        const runningById = new Map()
+        for (const item of inspect.running ?? []) {
+          if (item !== null && typeof item?.id === 'string') runningById.set(item.id, item)
+        }
         const workingItems = []
         for (const [id, row] of status) {
           if (row?.running !== true) continue
           const listed = snapshot.byId[id]
           if (listed !== undefined && listed.subagent !== null && listed.subagent !== undefined) continue
-          workingItems.push({ id, title: titleOf(snapshot, id) })
+          const run = runningById.get(id)
+          const minutes = typeof run?.minutes === 'number' ? run.minutes : null
+          workingItems.push({
+            id,
+            title: titleOf(snapshot, id),
+            minutes,
+            subtitle: minutes === null
+              ? undefined
+              : minutes >= 1
+                ? fill(t('work.minutes'), { n: minutes })
+                : t('work.under'),
+          })
         }
         const pendingItems = entries.map((entry) => ({
           id: entry.id,
@@ -1211,6 +1265,19 @@ window.__ModuleLoader__.load({
           ? workingItems
           : kind === 'recover' ? recoverItems
             : kind === 'inspect' ? inspectItems : pendingItems)
+
+        // Relative time for the last judging round; the host clock is the
+        // reference so a skewed client clock cannot say "in 3 minutes".
+        const agoText = (at) => {
+          const now = typeof inspect.now === 'number' ? inspect.now : Date.now()
+          const seconds = Math.max(0, Math.round((now - at) / 1000))
+          if (seconds < 60) return t('inspect.agoNow')
+          const minutes = Math.round(seconds / 60)
+          if (minutes < 60) return fill(t('inspect.agoMinutes'), { n: minutes })
+          const hours = Math.round(minutes / 60)
+          if (hours < 24) return fill(t('inspect.agoHours'), { n: hours })
+          return fill(t('inspect.agoDays'), { n: Math.round(hours / 24) })
+        }
 
         const listOf = (kind) => {
           const items = itemsOf(kind)
@@ -1235,7 +1302,26 @@ window.__ModuleLoader__.load({
               h('span', { className: 'tqAlarmTitle' }, titleOf(snapshot, item.id) || item.title || item.id),
               Number.isFinite(item.score) ? h('span', { className: 'tqAlarmScore' }, String(item.score)) : null),
             item.summary ? h('span', { className: 'tqAlarmSummary' }, item.summary) : null,
-            item.band !== 'normal' && item.evidence ? h('span', { className: 'tqAlarmEvidence' }, item.evidence) : null))
+            item.band !== 'normal' && item.evidence ? h('span', { className: 'tqAlarmEvidence' }, item.evidence) : null,
+            item.judgedAt > 0
+              ? h('span', { className: 'tqAlarmMeta' }, fill(t('inspect.judged'), { ago: agoText(item.judgedAt) }))
+              : null))
+          }
+          if (items.some((item) => item.subtitle !== undefined)) {
+            return items.map((item) => h('button', {
+              key: item.id,
+              type: 'button',
+              className: 'tqMenuItem tqMenuItemStacked',
+              role: 'menuitem',
+              'data-session': item.id,
+              title: item.title,
+              onClick: () => {
+                closeMenu('row')
+                void store.open({ id: item.id })
+              },
+            },
+            h('span', { className: 'tqMenuItemTitle' }, item.title),
+            item.subtitle ? h('span', { className: 'tqMenuItemSub' }, item.subtitle) : null))
           }
           return items.map((item) => h('button', {
             key: item.id,
@@ -1444,6 +1530,8 @@ window.__ModuleLoader__.load({
           provider: String(form.provider || ''),
           model: String(form.model || ''),
         })
+
+        const fill = (text, vars) => String(text ?? '').replace(/\{(\w+)\}/gu, (_, key) => String(vars[key] ?? ''))
 
         function InspectorSection({ catalog }) {
           const [form, setForm] = React.useState(null)
