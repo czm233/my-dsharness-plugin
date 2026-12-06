@@ -1277,4 +1277,9 @@ if (failures > 0) {
   console.error(`\n${failures} check(s) failed`)
   process.exit(1)
 }
+// The header component lives at module scope, so any helper it calls must
+// live there too; one placed inside apply() throws at render time and takes
+// the whole header down (0.11.0 regression).
+check('template helper lives at module scope', /^ {4}const fill = /m.test(SOURCE))
+
 console.log('\nall queue checks passed')

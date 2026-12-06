@@ -98,6 +98,9 @@ window.__ModuleLoader__.load({
     const INSPECT_POLL_MS = 5_000
     const EMPTY_INSPECT = { now: 0, counts: { low: 0, suspect: 0 }, running: [], sessions: [] }
 
+    /** Fill `{name}` placeholders without pulling in a formatter. */
+    const fill = (text, vars) => String(text ?? '').replace(/\{(\w+)\}/gu, (_, key) => String(vars[key] ?? ''))
+
     /** Shared poller for the inspector verdicts: one timer for every header. */
     const alarmStore = {
       snapshot: EMPTY_INSPECT,
@@ -1534,8 +1537,6 @@ window.__ModuleLoader__.load({
           provider: String(form.provider || ''),
           model: String(form.model || ''),
         })
-
-        const fill = (text, vars) => String(text ?? '').replace(/\{(\w+)\}/gu, (_, key) => String(vars[key] ?? ''))
 
         function InspectorSection({ catalog }) {
           const [form, setForm] = React.useState(null)
