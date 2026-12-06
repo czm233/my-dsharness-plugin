@@ -96,7 +96,7 @@ window.__ModuleLoader__.load({
     const LOG_URL = '/api/turn-queue/log'
     const INSPECT_URL = '/api/turn-queue/inspect'
     const INSPECT_POLL_MS = 5_000
-    const EMPTY_INSPECT = { counts: { low: 0, suspect: 0 }, sessions: [] }
+    const EMPTY_INSPECT = { now: 0, counts: { low: 0, suspect: 0 }, running: [], sessions: [] }
 
     /** Shared poller for the inspector verdicts: one timer for every header. */
     const alarmStore = {
@@ -126,10 +126,14 @@ window.__ModuleLoader__.load({
           const body = await response.json()
           const sessions = Array.isArray(body?.sessions) ? body.sessions : []
           const next = {
+            now: typeof body?.now === 'number' ? body.now : Date.now(),
             counts: {
               low: Number(body?.counts?.low) || 0,
               suspect: Number(body?.counts?.suspect) || 0,
             },
+            // Run lengths live beside the verdicts, not inside them: a session
+            // that has not been judged yet still needs its elapsed time.
+            running: Array.isArray(body?.running) ? body.running : [],
             sessions,
           }
           alarmStore.snapshot = next
