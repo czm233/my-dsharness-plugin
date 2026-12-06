@@ -221,6 +221,9 @@ window.__ModuleLoader__.load({
         max-width: min(340px, calc(100vw - 16px));
         max-height: 380px;
         overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
         padding: 6px;
         box-sizing: border-box;
         border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28));
@@ -274,9 +277,9 @@ window.__ModuleLoader__.load({
       .tqAlarmItem {
         display: flex;
         flex-direction: column;
-        gap: 1px;
+        gap: 3px;
         width: 100%;
-        padding: 6px 10px;
+        padding: 7px 10px;
         box-sizing: border-box;
         border: none;
         border-radius: 7px;
@@ -291,13 +294,15 @@ window.__ModuleLoader__.load({
         }
       }
       .tqMenuItemStacked {
+        display: flex;
         height: auto;
         min-height: 34px;
         padding-top: 6px;
         padding-bottom: 6px;
         align-items: flex-start;
         flex-direction: column;
-        gap: 1px;
+        gap: 2px;
+        line-height: normal;
       }
       .tqMenuItemTitle {
         font-size: 13px;
