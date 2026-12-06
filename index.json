@@ -2784,12 +2784,12 @@
       },
       "versions": [
         {
-          "version": "0.7.1",
-          "publishTimestamp": 1796280722,
+          "version": "0.7.2",
+          "publishTimestamp": 1796569200,
           "source": {
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "commit": "82b50a3acadb929587e75a2b1338287716abb6f0",
+            "commit": "195949dc42b0a3e9a2ea1e2dc9b8624cc61bb80c",
             "path": "vision-bridge"
           }
         }
