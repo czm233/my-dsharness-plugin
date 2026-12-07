@@ -360,12 +360,9 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-state-warn-primary, #f59e0b);
       }
       .tqAlarmSummary {
-        display: -webkit-box;
-        -webkit-line-clamp: 2;
-        -webkit-box-orient: vertical;
-        overflow: hidden;
         font-size: 12px;
         line-height: 17px;
+        white-space: normal;
         color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
       }
       .tqSet {
