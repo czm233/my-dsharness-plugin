@@ -15,19 +15,21 @@ window.__ModuleLoader__.load({
 
     const zh = {
       label: '新会话（沿用标题）',
-      description: '在同一工作区新建空白会话，沿用当前标题并切换过去',
+      description: '在同一工作区新建空白会话并沿用当前标题；旧会话改名加时间后缀后归档',
       blank: '当前会话还是空的，没有可沿用的内容',
       noWorkspace: '找不到当前会话所在的工作区',
       createFailed: '新建会话失败：{message}',
-      renameFailed: '新会话已打开，但标题没有沿用成功：{message}',
+      renameFailed: '新会话已打开，但标题没有沿用成功，旧会话未归档：{message}',
+      archiveFailed: '新会话已就绪，但旧会话没有归档成功：{message}',
     }
     const en = {
       label: 'New session (same title)',
-      description: 'Create a blank session in the same workspace, keep the title, and switch to it',
+      description: 'Create a blank session in the same workspace with the current title; the old session gets a time suffix and is archived',
       blank: 'This session is still blank',
       noWorkspace: 'The workspace of this session was not found',
       createFailed: 'Could not create the session: {message}',
-      renameFailed: 'The new session is open, but its title was not carried over: {message}',
+      renameFailed: 'The new session is open, but its title was not carried over, so the old session was kept: {message}',
+      archiveFailed: 'The new session is ready, but the old session was not archived: {message}',
     }
 
     // 诊断落盘：桌面客户端没有控制台，客户端行为写进 Host 路由能落到的文件。
@@ -43,6 +45,13 @@ window.__ModuleLoader__.load({
     }
 
     const text = (error) => (error instanceof Error ? error.message : String(error))
+
+    /** 本地时间 yyyymmddhhmmss，如 20261207112345。 */
+    function stamp(date = new Date()) {
+      const p = (n, w) => String(n).padStart(w, '0')
+      return `${date.getFullYear()}${p(date.getMonth() + 1, 2)}${p(date.getDate(), 2)}`
+        + `${p(date.getHours(), 2)}${p(date.getMinutes(), 2)}${p(date.getSeconds(), 2)}`
+    }
 
     return {
       inject: SERVICES,
@@ -67,16 +76,17 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 新建空白会话 → 沿用标题 → 切换过去。
+     * 新建空白会话 → 切换过去 → 新会话沿用标题 → 旧会话改名加时间后缀并归档。
+     * 新会话标题没写成时不动旧会话，保证 titled 的那个会话始终还在列表里。
      * @returns 完成后 resolve；失败已通过会话输入框的提示通道告知。
      */
     async function startNew(scope, t, sessionId) {
-      const notice = (key, params) => scope.commandUi.noticeFor(sessionId, 'error', t(key, params))
+      const notice = (id, key, params) => scope.commandUi.noticeFor(id, 'error', t(key, params))
       try {
         const row = scope.sessions.list.getSnapshot().byId[sessionId]
         if (row === undefined) return
         if (row.blank === true) {
-          notice('blank')
+          notice(sessionId, 'blank')
           return
         }
         // 优先按工作区建（新会话进同一个工作区分组）；不在任何工作区时退回按目录建。
@@ -86,7 +96,7 @@ window.__ModuleLoader__.load({
           ? { workspaceId: workspace.workspaceId }
           : row.cwd !== undefined ? { cwd: row.cwd } : undefined
         if (target === undefined) {
-          notice('noWorkspace')
+          notice(sessionId, 'noWorkspace')
           return
         }
 
@@ -95,18 +105,29 @@ window.__ModuleLoader__.load({
           newId = await scope.sessions.create(target)
         } catch (error) {
           report('create-failed', text(error))
-          notice('createFailed', { message: text(error) })
+          notice(sessionId, 'createFailed', { message: text(error) })
           return
         }
         report('created', JSON.stringify({ from: sessionId, to: newId, titled: row.title !== undefined }))
 
-        // 先切过去：标题写失败也不让用户停在一个「建了却没打开」的会话外面。
+        // 先切过去，后面的步骤失败时用户已经站在新会话里。
         scope.uiWorkspace.openSession(newId)
-        if (row.title === undefined) return
-        const renamed = await scope.sessions.manager.rename(newId, row.title)
-        if (!renamed.ok) {
-          report('rename-failed', `${renamed.error.code}: ${renamed.error.message}`)
-          scope.commandUi.noticeFor(newId, 'error', t('renameFailed', { message: renamed.error.message }))
+        if (row.title !== undefined) {
+          const renamed = await scope.sessions.manager.rename(newId, row.title)
+          if (!renamed.ok) {
+            report('rename-failed', `${renamed.error.code}: ${renamed.error.message}`)
+            notice(newId, 'renameFailed', { message: renamed.error.message })
+            return
+          }
+          const suffixed = await scope.sessions.manager.rename(sessionId, `${row.title}-${stamp()}`)
+          if (!suffixed.ok) report('old-rename-failed', `${suffixed.error.code}: ${suffixed.error.message}`)
+        }
+        try {
+          await scope.workspaces.archiveSession(sessionId)
+          report('archived', sessionId)
+        } catch (error) {
+          report('archive-failed', text(error))
+          notice(newId, 'archiveFailed', { message: text(error) })
         }
       } catch (error) {
         report('failed', text(error))

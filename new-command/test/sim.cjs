@@ -30,9 +30,9 @@ function check(name, ok) {
 const tick = () => new Promise((r) => setTimeout(r, 0))
 
 /** 建一份假的客户端上下文与服务。 */
-function build({ rows, workspaces, createError, renameOk = true } = {}) {
+function build({ rows, workspaces, createError, renameOk = true, archiveError, renameFailsFor } = {}) {
   const state = {
-    created: [], renamed: [], opened: [], notices: [], registered: null, required: null,
+    created: [], renamed: [], opened: [], notices: [], archived: [], registered: null, required: null,
   }
   const byId = Object.fromEntries((rows || []).map((row) => [row.id, row]))
   const services = {
@@ -55,12 +55,17 @@ function build({ rows, workspaces, createError, renameOk = true } = {}) {
       manager: {
         rename: async (id, title) => {
           state.renamed.push({ id, title })
+          if (renameFailsFor === id) return { ok: false, error: { code: 'x', message: 'boom' } }
           return renameOk ? { ok: true } : { ok: false, error: { code: 'x', message: 'boom' } }
         },
       },
     },
     workspaces: {
       list: { getSnapshot: () => ({ items: workspaces || [] }) },
+      archiveSession: async (id) => {
+        if (archiveError) throw archiveError
+        state.archived.push(id)
+      },
     },
     uiWorkspace: {
       openSession: (id) => state.opened.push(id),
@@ -96,7 +101,9 @@ async function run(name, opts, sessionId = 's1') {
   let s = await run('normal', base)
   check('按工作区新建', s.created.length === 1 && s.created[0].workspaceId === 'w1')
   check('切换到新会话', JSON.stringify(s.opened) === '["new-1"]')
-  check('标题原样沿用', s.renamed.length === 1 && s.renamed[0].id === 'new-1' && s.renamed[0].title === '我的插件')
+  check('标题原样沿用', s.renamed[0]?.id === 'new-1' && s.renamed[0]?.title === '我的插件')
+  check('旧会话改名加 14 位时间后缀并归档', /^我的插件-\d{14}$/.test(s.renamed[1]?.title || '') && s.renamed[1]?.id === 's1' && s.archived[0] === 's1')
+  check('归档发生在切换之后（切换在最前）', s.opened[0] === 'new-1')
   check('无错误提示', s.notices.length === 0)
 
   // 3. 不在任何工作区：退回按目录建
@@ -109,7 +116,7 @@ async function run(name, opts, sessionId = 's1') {
 
   // 5. 没有自定义标题：只建不改名
   s = await run('untitled', { ...base, rows: [row({ title: undefined })] })
-  check('无标题时只新建、不改名', s.created.length === 1 && s.opened[0] === 'new-1' && s.renamed.length === 0)
+  check('无标题时只新建、不改名，旧会话仍归档', s.created.length === 1 && s.opened[0] === 'new-1' && s.renamed.length === 0 && s.archived[0] === 's1')
 
   // 6. 新建失败：提示、不切换
   s = await run('create-fail', { ...base, createError: new Error('session/conflict') })
@@ -117,7 +124,15 @@ async function run(name, opts, sessionId = 's1') {
 
   // 7. 改名失败：仍切换，提示落在新会话
   s = await run('rename-fail', { ...base, renameOk: false })
-  check('改名失败仍切换并提示', s.opened[0] === 'new-1' && s.notices[0]?.id === 'new-1' && s.notices[0]?.text.includes('boom'))
+  check('新会话改名失败：仍切换、提示、旧会话不归档', s.opened[0] === 'new-1' && s.notices[0]?.id === 'new-1' && s.notices[0]?.text.includes('boom') && s.archived.length === 0)
+
+  // 7b. 旧会话改名失败：照常归档
+  s = await run('old-rename-fail', { ...base, renameFailsFor: 's1' })
+  check('旧会话改名失败仍归档', s.renamed.length === 2 && s.archived[0] === 's1' && s.notices.length === 0)
+
+  // 7c. 归档失败：新会话已就绪，提示落在新会话
+  s = await run('archive-fail', { ...base, archiveError: new Error('workspace archive failed: x: nope') })
+  check('归档失败时提示落在新会话', s.renamed[0]?.title === '我的插件' && s.opened[0] === 'new-1' && s.notices[0]?.id === 'new-1' && s.notices[0]?.text.includes('nope'))
 
   // 8. 诊断路由独立
   check('诊断走 /api/new-command/log', posts.length > 0 && posts.every((c) => c.url === '/api/new-command/log'))

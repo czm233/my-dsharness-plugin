@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "New Session, Same Title",
-    "description": "Type /new in a session: creates a blank session in the same workspace, keeps the current title, and switches to it. The original session is left unchanged."
+    "description": "Type /new in a session: creates a blank session in the same workspace, keeps the current title, and switches to it. The old session gets a time suffix (yyyymmddhhmmss) and is archived."
   }
 }

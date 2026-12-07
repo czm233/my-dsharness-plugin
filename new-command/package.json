@@ -1,9 +1,9 @@
 {
   "name": "@local/new-command",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "沿用标题新会话：在当前会话输入 /new，在同一工作区新建一个空白会话并沿用当前会话的标题，自动切换过去；原会话保持不变。",
+  "description": "沿用标题新会话：在当前会话输入 /new，在同一工作区新建一个空白会话并沿用当前会话的标题，自动切换过去；旧会话改名加时间后缀（yyyymmddhhmmss）后归档。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
