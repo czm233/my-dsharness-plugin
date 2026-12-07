@@ -144,7 +144,10 @@ function load(sandbox) {
       return { createPortal: (node) => node }
     }
     if (name === '@deepseek-ai/dsh-client-ui-primitives') {
-      return { IconQueueOutlineRegular: function IconQueueOutlineRegular() { return null } }
+      return {
+        IconQueueOutlineRegular: function IconQueueOutlineRegular() { return null },
+        IconPinFillRegular: function IconPinFillRegular() { return null },
+      }
     }
     throw new Error(`unexpected require ${name}`)
   }
@@ -387,7 +390,9 @@ function check(name, condition) {
   check('registers the header slot', headerSlot !== undefined)
   check('also registers the inspector settings section', env.registered.some((slot) => slot.config.name === 'settings.section'))
   check('registers one sidebar menu action', env.menus.length === 1)
-  check('contributes one menu icon', env.icons.length === 1 && env.icons[0].config.key === 'workspace.queue')
+  check('contributes two menu icons', env.icons.length === 2)
+  check('the queue icon keeps its key', env.icons[0].config.key === 'workspace.queue')
+  check('the urgent action has its own icon key', env.icons[1].config.key === 'workspace.urgent')
   check('slot exposes a component', typeof headerSlot.Component === 'function')
 }
 
@@ -1293,6 +1298,8 @@ function check(name, condition) {
   finishTurn(env, 'B', new Map())
   check('two ordinary rows', env.storage.read().join(',') === 'A,B')
   check('the sidebar offers the mark', menuAction(env, 'B', 'urgent').label === 'menu.urgent')
+  check('the two actions use different icons',
+    menuAction(env, 'B', 'urgent').icon.key !== menuAction(env, 'B', 'queue').icon.key)
   menuAction(env, 'B', 'urgent').run()
   check('the marked row pins to the head', env.storage.read().join(',') === 'B,A')
   check('the sidebar now offers to clear it', menuAction(env, 'B', 'urgent').label === 'menu.urgentOff')

@@ -22,7 +22,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const ReactDOM = require('react-dom')
-    const { IconQueueOutlineRegular: IconQueue } = require('@deepseek-ai/dsh-client-ui-primitives')
+    const { IconQueueOutlineRegular: IconQueue, IconPinFillRegular: IconPin } = require('@deepseek-ai/dsh-client-ui-primitives')
     const h = React.createElement
 
     const LOG = '[turn-queue]'
@@ -1693,6 +1693,12 @@ window.__ModuleLoader__.load({
             name: 'contextMenu.icon',
             key: 'workspace.queue',
           }, IconQueue)
+          // The urgent action must not wear the queue icon: a pin reads as
+          // "this one stays at the top", which is exactly what the mark does.
+          yield ctx.slots.register({
+            name: 'contextMenu.icon',
+            key: 'workspace.urgent',
+          }, IconPin)
         })
 
         // Sidebar right-click: queue a session by hand, or take it back out.
@@ -1710,7 +1716,7 @@ window.__ModuleLoader__.load({
             resolve: ({ sessionId }) => [{
               id: 'urgent',
               label: store.isUrgent(sessionId) ? t('menu.urgentOff') : t('menu.urgent'),
-              icon: { key: 'workspace.queue' },
+              icon: { key: 'workspace.urgent' },
               run: () => { store.toggleUrgent(sessionId) },
             }, {
               id: 'queue',
