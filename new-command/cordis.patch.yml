@@ -1,0 +1,3 @@
+- insert:
+    - id: new-command
+      name: '@local/new-command'
