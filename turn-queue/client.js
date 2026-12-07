@@ -22,7 +22,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const ReactDOM = require('react-dom')
-    const { IconQueueOutlineRegular: IconQueue, IconPinFillRegular: IconPin } = require('@deepseek-ai/dsh-client-ui-primitives')
+    const { IconQueueOutlineRegular: IconQueue, IconWarningTriangleOutlineRegular: IconUrgent } = require('@deepseek-ai/dsh-client-ui-primitives')
     const h = React.createElement
 
     const LOG = '[turn-queue]'
@@ -1693,12 +1693,13 @@ window.__ModuleLoader__.load({
             name: 'contextMenu.icon',
             key: 'workspace.queue',
           }, IconQueue)
-          // The urgent action must not wear the queue icon: a pin reads as
-          // "this one stays at the top", which is exactly what the mark does.
+          // The urgent action must not wear the queue icon. A pin would read
+          // as "pinned to the top", so it takes the warning triangle instead:
+          // the mark is about importance, not about where the row sits.
           yield ctx.slots.register({
             name: 'contextMenu.icon',
             key: 'workspace.urgent',
-          }, IconPin)
+          }, IconUrgent)
         })
 
         // Sidebar right-click: queue a session by hand, or take it back out.

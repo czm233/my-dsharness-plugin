@@ -146,7 +146,7 @@ function load(sandbox) {
     if (name === '@deepseek-ai/dsh-client-ui-primitives') {
       return {
         IconQueueOutlineRegular: function IconQueueOutlineRegular() { return null },
-        IconPinFillRegular: function IconPinFillRegular() { return null },
+        IconWarningTriangleOutlineRegular: function IconWarningTriangleOutlineRegular() { return null },
       }
     }
     throw new Error(`unexpected require ${name}`)
