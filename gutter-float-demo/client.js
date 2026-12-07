@@ -79,22 +79,47 @@ window.__ModuleLoader__.load({
       return null
     }
 
+    /** Fallback reading width: the column publishes `--dsh-chat-content-width` as a resolved px value. */
+    function contentWidthFromVar(anchor) {
+      const raw = window.getComputedStyle(anchor).getPropertyValue('--dsh-chat-content-width').trim()
+      const match = /^([\d.]+)px$/.exec(raw)
+      if (match === null) return null
+      const value = Number.parseFloat(match[1])
+      return Number.isFinite(value) && value > 0 ? value : null
+    }
+
+    /** The widest mounted Chat scrollport — the main occurrence, not an embedded one. */
+    function findBand() {
+      let best = null
+      for (const anchor of document.querySelectorAll(FLOW_SELECTOR)) {
+        const rect = (anchor.closest(SCROLL_SELECTOR) ?? anchor).getBoundingClientRect()
+        if (rect.width < 480 || rect.height < 200) continue
+        if (best === null || rect.width > best.rect.width) best = { anchor, rect }
+      }
+      return best
+    }
+
     /** Card box in the overlay layer's coordinates, or null when there is no usable gutter. */
     function measure() {
-      const anchor = document.querySelector(FLOW_SELECTOR)
       const layer = document.querySelector(LAYER_SELECTOR)
-      if (anchor === null || layer === null) return null
-      const band = (anchor.closest(SCROLL_SELECTOR) ?? anchor).getBoundingClientRect()
-      if (band.width <= 0 || band.height <= 0) return null
-      const column = columnRect(anchor, band.width)
-      if (column === null) return null
-      const gutter = band.right - column.right
+      const band = findBand()
+      if (layer === null || band === null) return null
+      const { anchor, rect } = band
+      const column = columnRect(anchor, rect.width)
+      let gutter
+      if (column !== null) {
+        gutter = rect.right - column.right
+      } else {
+        const contentWidth = contentWidthFromVar(anchor)
+        if (contentWidth === null) return null
+        gutter = (rect.width - contentWidth) / 2
+      }
       const width = Math.min(CARD_MAX, Math.floor(gutter - CARD_EDGE * 2))
       if (width < CARD_MIN) return null
       const frame = layer.getBoundingClientRect()
       return {
-        left: Math.round(band.right - CARD_EDGE - width - frame.left),
-        top: Math.round(band.top + CARD_TOP - frame.top),
+        left: Math.round(rect.right - CARD_EDGE - width - frame.left),
+        top: Math.round(rect.top + CARD_TOP - frame.top),
         width,
       }
     }
