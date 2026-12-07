@@ -19,7 +19,6 @@
 | composer-usage-plus | 输入框用量明细 | 1.5.1 | ✓ 1.5.1 |
 | dsh-bark-notifications | Bark 通知 | 0.4.6 | ✓ 0.4.6 |
 | dsh-full-access-default | 新会话默认完全权限 | 1.0.2 | ✓ 1.0.2 |
-| new-command | 沿用标题新会话 | 0.2.0 | 待验证后登记 |
 | image-reject-heal | 补丁·图片被拒自愈 | 0.1.4 | ✓ 0.1.4 |
 | edit-restart | 修改重发 | 0.22.7 | ✓ 0.22.7 |
 | side-chat | 侧边对话 | 0.5.0 | ✓ 0.5.0 |
