@@ -1,0 +1,11 @@
+{
+  "meta": {
+    "title": "UI · Gutter float demo",
+    "description": "Appearance only, no functional change: a temporary demo card floating in the conversation's right side gutter. It is painted by the plugin on the frame-wide overlay; uninstalling removes the card and restores the stock layout."
+  },
+  "card": {
+    "title": "Gutter float card",
+    "note": "Plugin paint · right gutter",
+    "close": "Close"
+  }
+}
