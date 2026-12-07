@@ -23,7 +23,7 @@
 | edit-restart | 修改重发 | 0.22.7 | ✓ 0.22.7 |
 | side-chat | 侧边对话 | 0.5.0 | ✓ 0.5.0 |
 | session-highlight | UI·会话高亮 | 0.1.1 | ✓ 0.1.1 |
-| gutter-float-demo | UI·沟槽悬浮卡（演示） | 0.1.1 | ✓ 0.1.1 |
+| gutter-float-demo | UI·沟槽悬浮卡（演示） | 0.1.2 | ✓ 0.1.2 |
 | session-inspector | 会话巡检 | 0.1.0 | ✓ 0.1.0 |
 | turn-cost | 本轮费用 | 1.18.0 | ✓ 1.18.0 |
 | turn-queue | 完成队列 | 0.9.13 | ✓ 0.9.13 |

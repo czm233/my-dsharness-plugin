@@ -2938,12 +2938,12 @@
    },
    "versions": [
     {
-     "version": "0.1.1",
-     "publishTimestamp": 1796626127,
+     "version": "0.1.2",
+     "publishTimestamp": 1796626240,
      "source": {
       "type": "git",
       "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "c433d62bd43ca98738b10a08a71cef5e452be60d",
+      "commit": "0eeb2a12de8940431fa6286d219280c27b0a77bf",
       "path": "gutter-float-demo"
      }
     }
