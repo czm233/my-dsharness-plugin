@@ -1,6 +1,6 @@
 {
   "name": "@local/gutter-float-demo",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "Demo: paint a floating card into the conversation's right side gutter through the frame-wide shell.overlay slot.",

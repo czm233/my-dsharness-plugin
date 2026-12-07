@@ -33,6 +33,7 @@ window.__ModuleLoader__.load({
     const CARD_MIN = 132
     const CARD_EDGE = 12
     const CARD_TOP = 92
+    const CARD_INSET = 32
 
     const zh = {
       'card.title': '沟槽悬浮卡',
@@ -106,19 +107,22 @@ window.__ModuleLoader__.load({
       if (layer === null || band === null) return null
       const { anchor, rect } = band
       const column = columnRect(anchor, rect.width)
-      let gutter
+      let columnRight
       if (column !== null) {
-        gutter = rect.right - column.right
+        columnRight = column.right
       } else {
         const contentWidth = contentWidthFromVar(anchor)
         if (contentWidth === null) return null
-        gutter = (rect.width - contentWidth) / 2
+        columnRight = rect.left + (rect.width + contentWidth) / 2
       }
-      const width = Math.min(CARD_MAX, Math.floor(gutter - CARD_EDGE * 2))
+      // Sit just outside the reading column, like a margin note, but never
+      // closer to the panel edge than one edge gap.
+      const left = columnRight + CARD_INSET
+      const width = Math.min(CARD_MAX, Math.floor(rect.right - CARD_EDGE - left))
       if (width < CARD_MIN) return null
       const frame = layer.getBoundingClientRect()
       return {
-        left: Math.round(rect.right - CARD_EDGE - width - frame.left),
+        left: Math.round(left - frame.left),
         top: Math.round(rect.top + CARD_TOP - frame.top),
         width,
       }
