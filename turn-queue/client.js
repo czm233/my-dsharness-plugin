@@ -1317,7 +1317,7 @@ window.__ModuleLoader__.load({
                 ? h('span', { className: 'tqAlarmScore' }, fill(t('inspect.score'), { n: item.score }))
                 : null),
             item.summary ? h('span', { className: 'tqAlarmSummary' }, item.summary) : null,
-            item.band !== 'normal' && item.evidence ? h('span', { className: 'tqAlarmEvidence' }, item.evidence) : null,
+            item.evidence ? h('span', { className: 'tqAlarmEvidence' }, item.evidence) : null,
             item.judgedAt > 0
               ? h('span', { className: 'tqAlarmMeta' }, fill(t('inspect.judged'), { ago: agoText(item.judgedAt) }))
               : null))
