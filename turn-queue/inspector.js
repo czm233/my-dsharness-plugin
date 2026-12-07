@@ -273,7 +273,7 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
       if (record.failures >= 3) trace('judge-give-up', { id: record.id })
     } finally {
       clearTimeout(timer)
-      inflight -= 1
+      inflight = Math.max(0, inflight - 1)
       record.judging = false
     }
   }
