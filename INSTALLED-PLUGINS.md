@@ -12,6 +12,7 @@
 | agent-workflow-board | 流程画布 | 2.19.0 | ✓ 2.19.0 |
 | video-cards | 视频卡片 | 0.6.3 | ✓ 0.6.3 |
 | auto-expand-thinking | 思考自动展开 | 1.6.0 | ✓ 1.6.0 |
+| branch-switcher | 补丁·分支切换 | 0.1.0 | 待实测后登记 0.1.0 |
 | business-flows | 业务流程 | 1.0.5 | ✓ 1.0.5 |
 | czm-dsh-game-studio | 游戏工坊 | 0.1.0-czm.1 | ✓ 0.1.0-czm.1 |
 | composer-effort-chips | 快捷挂档 | 1.4.3 | ✓ 1.4.3 |
@@ -52,4 +53,4 @@
 3. 按 npm 包名安装 3 个第三方插件；
 4. 安装即自动写入 profile 的 bundles 登记表，重载界面生效。
 
-> 补丁类：补的是内核缺口，不是功能。内核自己能在图片被拒后自愈时，本插件应卸载。
+> 补丁类：补的是内核缺口，不是功能。内核自己能在图片被拒后自愈时，image-reject-heal 应卸载；内核的新会话面板自己能切换分支时，branch-switcher 应卸载。

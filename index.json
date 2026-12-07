@@ -2871,6 +2871,34 @@
           }
         }
       ]
+    },
+    {
+      "name": "branch-switcher",
+      "title": {
+        "en": "Patch · Branch switch",
+        "zh": "补丁·分支切换"
+      },
+      "description": {
+        "en": "The branch name in the new-session panel was a dead label: the core offers no way to switch branches, so a Session can only edit whichever branch the project directory already had. This patch turns it into a menu that lists local branches and checks out the chosen one, showing git's own reason when it cannot. Remove once the core can switch branches itself.",
+        "zh": "新会话面板里的分支名原本只是灰字，内核没有提供切换分支的入口，会话只能改在打开时所在的分支上。本补丁把分支名变成可点的菜单：列出本地分支，选一条就把项目目录切到该分支；切不了时显示 git 给出的原因。内核自己能切换分支后应卸载。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "branch-switcher"
+      },
+      "metadata": {
+        "category": "reliability",
+        "keywords": [
+          "dsh",
+          "git",
+          "branch",
+          "checkout",
+          "switch",
+          "worktree",
+          "patch"
+        ]
+      },
+      "versions": []
     }
   ]
 }

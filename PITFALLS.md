@@ -619,3 +619,17 @@ strings "/Applications/DeepSeek Harness.app/Contents/Resources/app.asar" | grep 
 - **解法**：① 不缓存组合状态，只认**当前这一下事件**自带的 `isComposing` / `keyCode === 229`（官方内联编辑器也是这么判的）；② `compositionend` 只记时间戳，用于识别「先上屏、再补派发同一下回车」的输入法——这一下只 `preventDefault()` 吞掉，**不再放行换行**，也不发送；③ 按键改用原生捕获监听挂在卡片上（`ref` 回调里 `addEventListener('keydown', fn, true)`），不依赖 React 合成事件：编辑框嵌在官方消息行里，合成事件要先冒泡到插件自己的 React 根，链路上任何一层被上层截断就静默失效；④ 每次回车落一条诊断（`shift`、`sinceCompositionEnd`），下次再出问题能直接从 `~/.dsh/storages/edit-restart/client.log` 分辨是「事件没到」还是「被判定成上屏」；⑤ 「刚上屏」窗口只该覆盖同一下按键的同一次派发（几毫秒级），原设 120ms 太大——0.22.5 上线次日实测：打完字 116ms 后按回车，被这 120ms 判成「刚上屏」吞掉，用户看到的是「按了回车没反应」（日志 `enter sinceCompositionEnd:116` 紧跟 `enter right after composition end (swallowed)`）。0.22.7 收到 50ms。
 - **门禁**：`node edit-restart/test/layout-harness.cjs` 里补了四条：组合中不发送且不拦、上屏后 120ms 内不发送但拦掉默认行为、Shift+回车不拦、普通回车发送并拦掉默认行为。假 DOM 的 `fire()` 改成沿父链冒泡，否则挂在卡片上的捕获监听测不到。
 - **教训**：任何「输入法/焦点/按下状态」都不要用自己维护的布尔值做判据，浏览器在每次事件里都带了权威字段；自己维护的那份只会在异常路径上永久卡死，而表现是「功能静默变成另一个功能」（发送 → 换行），比报错难查得多。
+
+## 38. 新会话面板的分支名不能切分支：内核只做了「工作树基准分支」选择（2026-12-06，branch-switcher 0.1.0）
+
+- **现象**：新会话输入框右上角的 `⎇ main` 是灰的，点了只弹「当前分支：main」。用户要在别的分支上干活，却只能任由改动落在当前分支。
+- **根因**：`@deepseek-ai/dsh-experimental-client-ui-forge` 的 `WorktreeToggle` 里，分支名在没勾「新建工作树」时只是一个带 `data-forge-current-branch` 的按钮，外面套 Tooltip；勾上之后才变成 `BaseMenu`，而那个菜单选的是**新工作树的基准分支**（选中即 `requestWorktree`），从头到尾没有「把项目目录切到某分支」这个功能。全 asar 的界面文字里也没有任何切分支入口。所以不是坏了，是没做，但长得像能切。
+- **当前兜底**：`branch-switcher` 在同一槽位另注册一项（id 不同，共存），分支名按钮 + 菜单 → 宿主 `git checkout`；用一条 `:has()` 样式把官方灰字标签藏起来（它变成基准菜单后不再带该属性，照常显示）。
+- **踩到的坑**：
+  - 官方标签的隐藏不能只写 `[data-forge-current-branch]{display:none}` 的父级通配——它可能是 forge 根节点（会把「新建工作树」复选框一起藏掉），所以排除 `[data-forge-worktree]` 与行容器。
+  - 探针别只放在组件里：`conversation.hero.options` 只在**新会话页**渲染，用户停在对话页时组件根本不挂载，日志没探针 ≠ 插件没加载。加载探针放 `apply()` 里。
+  - 新装的插件不需要重启：`plugin_manager` 安装后 Host 半立即组合，客户端半靠 `/plugins/events` 的 graph 帧补进页面（本次实测出现 `client-loaded`）。
+  - 写最小 React 运行时做门禁时，`useEffect`/`useCallback` **必须按 deps 记忆**，否则加载 effect 每帧重跑，把切分支后的状态覆盖回旧分支，看起来像真 bug（排查了四轮才定位到是测试台）。
+  - 这台机器的 git 对「分支被别的工作树占用」的原话是 `'x' is already used by worktree at '...'`，不是文档里常见的 `already checked out`，断言别写死一种。
+- **内核修好后要删什么**：卸载 `branch-switcher`（profile 里的 link 条目与 bundles 登记）、AGENTS.md 表中该行、INSTALLED-PLUGINS.md 该行与补丁说明里的对应半句、index.json 该条目、本条。
+
