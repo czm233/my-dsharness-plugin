@@ -432,24 +432,6 @@ window.__ModuleLoader__.load({
         font-size: 12px;
         color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
       }
-      .tqAlarmEvidence {
-        display: -webkit-box;
-        -webkit-line-clamp: 4;
-        -webkit-box-orient: vertical;
-        overflow: hidden;
-        margin-top: 2px;
-        padding-left: 8px;
-        border-left: 2px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28));
-        font-size: 11px;
-        line-height: 15px;
-        color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
-      }
-      .tqAlarmItem[data-band="low"] .tqAlarmEvidence {
-        border-left-color: var(--dsw-alias-state-error-primary, #e5484d);
-      }
-      .tqAlarmItem[data-band="suspect"] .tqAlarmEvidence {
-        border-left-color: var(--dsw-alias-state-warn-primary, #f59e0b);
-      }
       .tqNum {
         margin-left: 4px;
         font-weight: 600;
@@ -1504,7 +1486,6 @@ window.__ModuleLoader__.load({
                 ? h('span', { className: 'tqAlarmScore' }, fill(t('inspect.score'), { n: item.score }))
                 : null),
             item.summary ? h('span', { className: 'tqAlarmSummary' }, item.summary) : null,
-            item.evidence ? h('span', { className: 'tqAlarmEvidence' }, item.evidence) : null,
             item.judgedAt > 0
               ? h('span', { className: 'tqAlarmMeta' }, fill(t('inspect.judged'), { ago: agoText(item.judgedAt) }))
               : null))
