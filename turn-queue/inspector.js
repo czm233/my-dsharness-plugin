@@ -256,7 +256,7 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
       record.judgedAt = Date.now()
       record.lastJudgeAt = now
       record.failures = 0
-      trace('judge-done', { id: record.id, score: parsed.score, band })
+      trace('judge-done', { id: record.id, score: parsed.score, band, summary: clip(parsed.summary, 120) })
     } catch (error) {
       record.failures += 1
       record.lastJudgeAt = now
