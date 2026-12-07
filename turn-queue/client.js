@@ -1238,6 +1238,25 @@ window.__ModuleLoader__.load({
         )
         const inspect = React.useSyncExternalStore(alarmStore.subscribe, alarmStore.get)
         const inspectItems = (inspect.sessions ?? []).filter(item => item !== null && typeof item.id === 'string')
+        // The list refreshes every few seconds; without a freeze a row being
+        // read would jump or vanish. Order and membership are captured when the
+        // menu opens, while the text itself keeps updating.
+        const frozenInspect = React.useRef(null)
+        React.useEffect(() => {
+          if (menu !== 'inspect') {
+            frozenInspect.current = null
+            return
+          }
+          if (frozenInspect.current !== null) return
+          const byId = new Map()
+          for (const item of inspectItems) byId.set(item.id, item)
+          frozenInspect.current = { order: inspectItems.map((item) => item.id), byId }
+        }, [menu, inspectItems])
+        const shownInspect = frozenInspect.current === null
+          ? inspectItems
+          : frozenInspect.current.order
+            .map((id) => inspectItems.find((item) => item.id === id) ?? frozenInspect.current.byId.get(id))
+            .filter((item) => item !== undefined)
         // The counter is the only proof the sweep is alive, so it shows every
         // judged session; colour is reserved for the ones that look wrong.
         const inspectBand = inspectItems.some(item => item.band === 'low') ? 'low'
@@ -1277,7 +1296,7 @@ window.__ModuleLoader__.load({
         const itemsOf = (kind) => (kind === 'working'
           ? workingItems
           : kind === 'recover' ? recoverItems
-            : kind === 'inspect' ? inspectItems : pendingItems)
+            : kind === 'inspect' ? shownInspect : pendingItems)
 
         // Relative time for the last judging round; the host clock is the
         // reference so a skewed client clock cannot say "in 3 minutes".
