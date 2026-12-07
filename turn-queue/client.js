@@ -218,7 +218,7 @@ window.__ModuleLoader__.load({
         position: fixed;
         z-index: 80;
         min-width: 180px;
-        max-width: min(340px, calc(100vw - 16px));
+        max-width: min(440px, calc(100vw - 16px));
         max-height: 380px;
         overflow-y: auto;
         display: flex;
@@ -352,12 +352,13 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-state-warn-primary, #f59e0b);
       }
       .tqAlarmSummary {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
         font-size: 12px;
         line-height: 17px;
         color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
       }
       .tqSet {
         display: flex;
@@ -425,7 +426,7 @@ window.__ModuleLoader__.load({
       }
       .tqAlarmEvidence {
         display: -webkit-box;
-        -webkit-line-clamp: 2;
+        -webkit-line-clamp: 4;
         -webkit-box-orient: vertical;
         overflow: hidden;
         margin-top: 2px;
