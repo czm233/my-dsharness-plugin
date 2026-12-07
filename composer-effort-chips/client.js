@@ -586,6 +586,14 @@ window.__ModuleLoader__.load({
             '  width: 176px;',
             '  flex: none;',
             '}',
+            // Compact mode: when the row cannot fit, the shipped selector
+            // hides the model/effort text and shows its 16px icon. Keeping
+            // the frozen 176px there wastes ~128px and pushes the row to
+            // wrap, which defeats the point of the collapse. Let it shrink
+            // to its content while compact.
+            '[data-model-compact] button:has([class*="triggerEffort"]) {',
+            '  width: auto;',
+            '}',
             // Layout: the composer row directly parents our entries and also
             // contains the shipped model seat somewhere below. Reversing that
             // row renders [ours..., shipped seat] as [shipped seat, ...ours]
