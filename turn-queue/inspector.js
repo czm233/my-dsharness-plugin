@@ -15,7 +15,6 @@ export const DEFAULTS = {
   intervalMs: 60_000,
   lowBelow: 25,
   suspectBelow: 55,
-  cooldownMs: 10 * 60_000,
   lingerMs: 5 * 60_000,
   maxCalls: 30,
   maxReasonings: 12,
@@ -105,7 +104,6 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
         evidence: '',
         judging: false,
         failures: 0,
-        alertedAt: 0,
       }
       sessions.set(id, record)
       if (sessions.size > MAX_SESSIONS) {
@@ -134,7 +132,6 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
     record.summary = ''
     record.evidence = ''
     record.failures = 0
-    record.alertedAt = 0
   }
 
   /**
@@ -252,7 +249,6 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
         return
       }
       const band = bandOf(parsed.score, config)
-      const previous = record.band
       record.score = parsed.score
       record.band = band
       record.summary = parsed.summary
@@ -260,7 +256,6 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
       record.judgedAt = Date.now()
       record.lastJudgeAt = now
       record.failures = 0
-      if (band === 'low' && previous !== 'low') record.alertedAt = Date.now()
       trace('judge-done', { id: record.id, score: parsed.score, band })
     } catch (error) {
       record.failures += 1
@@ -334,7 +329,6 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
         step: record.step,
         minutes: record.startedAt > 0 ? Math.max(0, Math.round((now - record.startedAt) / 60_000)) : 0,
         judgedAt: record.judgedAt,
-        alertedAt: record.alertedAt,
       })
     }
     items.sort((a, b) => {
