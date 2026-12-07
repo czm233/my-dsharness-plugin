@@ -16,6 +16,7 @@ export const DEFAULTS = {
   lowBelow: 25,
   suspectBelow: 55,
   lingerMs: 5 * 60_000,
+  staleMs: 10 * 60_000,
   maxCalls: 30,
   maxReasonings: 12,
   maxConcurrent: 2,
@@ -103,6 +104,8 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
         summary: '',
         evidence: '',
         judging: false,
+        judgeStartedAt: 0,
+        lastEventAt: 0,
         failures: 0,
       }
       sessions.set(id, record)
@@ -159,6 +162,7 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
       record = recordFor(session)
     } catch { return }
     if (record === undefined) return
+    record.lastEventAt = now
     try {
       if (type === 'turn/start') {
         resetForTurn(record, data.turn, now)
@@ -167,6 +171,9 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
       if (type === 'turn/end') {
         record.running = false
         record.endedAt = now
+        // Leave the start at zero so a turn whose `turn/start` was missed
+        // measures from its own first activity, not from the previous turn.
+        record.startedAt = 0
         return
       }
       if (type === 'step/start') {
@@ -234,6 +241,7 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
 
   async function judge(record, now) {
     record.judging = true
+    record.judgeStartedAt = now
     inflight += 1
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), config.timeoutMs)
@@ -275,6 +283,21 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
     if (!config.enabled) return 0
     for (const [id, record] of sessions) {
       if (!record.running && record.endedAt > 0 && now - record.endedAt > config.lingerMs) sessions.delete(id)
+    }
+    for (const record of sessions.values()) {
+      // A lost `turn/end` would keep judging a session that already stopped,
+      // so silence for long enough is treated as the turn being over.
+      if (record.running && record.lastEventAt > 0 && now - record.lastEventAt > config.staleMs) {
+        record.running = false
+        record.endedAt = now
+        record.startedAt = 0
+        trace('stale', { id: record.id, silentMs: now - record.lastEventAt })
+      }
+      // A judgment that never settles must not block the session forever.
+      if (record.judging && record.judgeStartedAt > 0 && now - record.judgeStartedAt > config.timeoutMs * 3) {
+        record.judging = false
+        trace('judge-timeout', { id: record.id })
+      }
     }
     const due = []
     for (const record of sessions.values()) {

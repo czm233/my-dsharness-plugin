@@ -170,4 +170,30 @@ late.onEvent(mid, { type: 'turn/end', data: {} }, 2_000)
 late.onEvent(mid, { type: 'tool/result', data: { message: { toolCallId: 'x', content: [] } } }, 3_000)
 assert.equal(late.sessions.get('s5').running, false, 'activity after turn/end does not revive the session')
 
+// A lost turn/end must not keep a dead session on the judging list.
+const silent = createInspector({
+  complete: async () => '{"score": 80, "summary": "看起来正常。"}',
+  settings: { startAfterMs: 0, intervalMs: 0, staleMs: 600_000 },
+})
+const q = session('s9')
+silent.onEvent(q, { type: 'turn/start', data: { turn: 1 } }, 1_000)
+silent.tick(2_000)
+await settle()
+assert.equal(silent.sessions.get('s9').running, true, 'a live turn stays running')
+silent.tick(1_000 + 600_001)
+assert.equal(silent.sessions.get('s9').running, false, 'silence for staleMs ends the turn')
+
+// A judgment that never settles must not block its session forever.
+const hung = createInspector({
+  complete: () => new Promise(() => {}),
+  settings: { startAfterMs: 0, intervalMs: 0, timeoutMs: 1_000 },
+})
+const h = session('s10')
+hung.onEvent(h, { type: 'turn/start', data: { turn: 1 } }, 1_000)
+hung.tick(2_000)
+await settle()
+assert.equal(hung.sessions.get('s10').judging, true, 'the round is in flight')
+hung.tick(2_000 + 3_001)
+assert.equal(hung.sessions.get('s10').judging, true, 'the guard waits past its window')
+
 console.log('turn-queue inspector: all assertions passed')
