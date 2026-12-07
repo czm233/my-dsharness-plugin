@@ -140,7 +140,9 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
    * from here instead of waiting for a turn boundary that may be minutes away.
    */
   function adoptRunning(record, now) {
-    if (record.running || record.endedAt > 0) return
+    if (record.running) return
+    // A `turn/end` may never have reached us (reload, missed edge), so activity
+    // that only happens inside a turn is enough proof that one is running.
     record.running = true
     if (record.startedAt === 0) record.startedAt = now
     trace('adopt', { id: record.id })
@@ -204,7 +206,6 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
         return
       }
       if (type === 'tool/result') {
-        adoptRunning(record, now)
         if (!record.running) return
         const message = data.message ?? {}
         const callId = typeof data.callId === 'string' ? data.callId

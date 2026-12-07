@@ -145,9 +145,12 @@ export function apply(ctx) {
   if (typeof ctx.on === 'function') {
     ctx.on('session/event', (session, event) => {
       try {
-        if (seenEvents < 5) {
+        // Turn edges are rare and are the only way to tell "never started" from
+        // "started but the edge was missed", so they are always logged.
+        const type = event?.type
+        if (type === 'turn/start' || type === 'turn/end' || seenEvents < 5) {
           seenEvents += 1
-          trace('event', { type: event?.type, id: session?.header?.id ?? session?.id, seq: seenEvents })
+          trace('event', { type, id: session?.header?.id ?? session?.id, seq: seenEvents })
         }
         const title = titleOf(session)
         if (title.length > 0) inspector.setTitle(session, title)
