@@ -1013,6 +1013,16 @@
    },
    "versions": [
     {
+     "version": "1.4.4",
+     "publishTimestamp": 1796628161,
+     "source": {
+      "type": "git",
+      "url": "https://github.com/czm233/my-dsharness-plugin",
+      "commit": "0b2ce875c6a1c4c9d0dc5a8c87fa9d7ae2810126",
+      "path": "composer-effort-chips"
+     }
+    },
+    {
      "version": "1.4.3",
      "publishTimestamp": 1795489877,
      "source": {
