@@ -238,7 +238,7 @@ function boot(existing) {
   }
   mod.apply(ctx)
   return {
-    storage, list, status, opened, registered, icons, ctx, clock, menus, archived, hooks,
+    storage, list, status, opened, registered, icons, ctx, clock, menus, archived, hooks, mod,
     // The sidebar archived one Session: the archive set changes and only the
     // workspace store announces it (no session event is emitted).
     archive: (id) => {
@@ -354,6 +354,13 @@ function countsOf(env) {
   const nodes = countNodes(env)
   if (nodes.length === 0) return null
   return nodes.map((item) => Number(item.children[1].children[0]))
+}
+
+/** One sidebar menu action by id: the urgent one sits ahead of the queue one. */
+function menuAction(env, id, name = 'queue') {
+  const action = env.menus[0].resolve({ sessionId: id }).find((item) => item.id === name)
+  if (action === undefined) throw new Error(`sidebar action ${name} is missing`)
+  return action
 }
 
 /** Render the slot once and click the nth button cell. */
@@ -715,7 +722,7 @@ function check(name, condition) {
     { id: 'B', displayTitle: 'Session B', subagent: null },
   ])
   finishTurn(env, 'A')
-  const action = () => env.menus[0].resolve({ sessionId: 'B', displayTitle: 'Session B' })[0]
+  const action = () => menuAction(env, 'B')
   check('menu offers to queue', action().label === 'menu.queue')
   action().run()
   check('menu queues the session at the tail', env.storage.read().join(',') === 'A,B')
@@ -731,7 +738,7 @@ function check(name, condition) {
     { id: 'B', displayTitle: 'Session B', subagent: null },
   ])
   env.setCurrent('Z')
-  env.menus[0].resolve({ sessionId: 'B' })[0].run()
+  menuAction(env, 'B').run()
   finishTurn(env, 'A')
   check('automatic row jumps ahead of the hand-queued row', env.storage.read().join(',') === 'A,B')
   const cells = cellsOf(env)
@@ -750,7 +757,7 @@ function check(name, condition) {
   const env = boot()
   env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
   env.setCurrent('Z')
-  env.menus[0].resolve({ sessionId: 'A' })[0].run()
+  menuAction(env, 'A').run()
   finishTurn(env, 'A')
   const raw = JSON.parse(env.storage.getItem('turn-queue.entries.v1'))
   check('one row per session', raw.length === 1 && raw[0].id === 'A')
@@ -767,7 +774,7 @@ function check(name, condition) {
   env.status.set(new Map([['A', { running: true, pendingInteraction: { key: 'q1' } }]]))
   finishTurn(env, 'B')
   check('auto rows first', env.storage.read().join(',') === 'A,B')
-  env.menus[0].resolve({ sessionId: 'A' })[0].run()
+  menuAction(env, 'A').run()
   check('still one row for the session', env.storage.read().join(',') === 'B,A')
   const raw = JSON.parse(env.storage.getItem('turn-queue.entries.v1'))
   check('the row became hand-queued at the tail', raw[1].kind === 'manual')
@@ -777,7 +784,7 @@ function check(name, condition) {
 {
   const env = boot()
   env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
-  env.menus[0].resolve({ sessionId: 'A' })[0].run()
+  menuAction(env, 'A').run()
   env.archived.push('A')
   env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
   check('archived hand-queued row is dropped', env.storage.read().length === 0)
@@ -808,7 +815,7 @@ function check(name, condition) {
     { id: 'D', displayTitle: 'Session D', subagent: null },
   ])
   env.setCurrent('Z')
-  const queueByHand = (id) => env.menus[0].resolve({ sessionId: id })[0].run()
+  const queueByHand = (id) => menuAction(env, id).run()
   queueByHand('A')
   queueByHand('B')
   check('hand-queued rows keep arrival order', env.storage.read().join(',') === 'A,B')
@@ -853,7 +860,7 @@ function check(name, condition) {
   ])
   env.setCurrent('Z')
   const map = new Map()
-  const queueByHand = (id) => env.menus[0].resolve({ sessionId: id })[0].run()
+  const queueByHand = (id) => menuAction(env, id).run()
   queueByHand('B')
   queueByHand('C')
   check('hand-queued rows keep arrival order', env.storage.read().join(',') === 'B,C')
@@ -921,7 +928,7 @@ function check(name, condition) {
   // A hand-queued row the user never opened is a pin, so it stays.
   const pinned = boot()
   pinned.list.set([{ id: 'B', displayTitle: 'Session B', subagent: null }])
-  pinned.menus[0].resolve({ sessionId: 'B' })[0].run()
+  menuAction(pinned, 'B').run()
   pinned.status.set(new Map([['B', { running: true }]]))
   check('an untouched hand-queued row survives', pinned.storage.read().join(',') === 'B')
 
@@ -929,7 +936,7 @@ function check(name, condition) {
   const touched = boot()
   touched.list.set([{ id: 'C', displayTitle: 'Session C', subagent: null }])
   touched.setCurrent('Z')
-  touched.menus[0].resolve({ sessionId: 'C' })[0].run()
+  menuAction(touched, 'C').run()
   clickCell(touched)
   touched.switchTo('Z')
   check('the opened pin is parked once left', readRaw(touched)[0].parked === true)
@@ -1271,6 +1278,140 @@ function check(name, condition) {
   // Coming back from the archive means the session is on screen again, and it
   // is still an unfinished piece of work, so it returns as a pending row.
   check('unarchiving brings the session back as pending work', env.storage.read().join(',') === 'A')
+}
+
+
+// 36. The sidebar marks a session urgent and the row pins to the head
+{
+  const env = boot()
+  env.list.set([
+    { id: 'A', displayTitle: 'Session A', subagent: null },
+    { id: 'B', displayTitle: 'Session B', subagent: null },
+  ])
+  env.setCurrent('Z')
+  finishTurn(env, 'A', new Map())
+  finishTurn(env, 'B', new Map())
+  check('two ordinary rows', env.storage.read().join(',') === 'A,B')
+  check('the sidebar offers the mark', menuAction(env, 'B', 'urgent').label === 'menu.urgent')
+  menuAction(env, 'B', 'urgent').run()
+  check('the marked row pins to the head', env.storage.read().join(',') === 'B,A')
+  check('the sidebar now offers to clear it', menuAction(env, 'B', 'urgent').label === 'menu.urgentOff')
+  check('the card is painted urgent', cellsOf(env)[0].props['data-urgent'] === 'true')
+  check('an ordinary card is not', cellsOf(env)[1].props['data-urgent'] === undefined)
+}
+
+// 37. A marked session in flight shows no row; it returns when the turn settles
+{
+  const env = boot()
+  env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
+  env.setCurrent('Z')
+  env.status.set(new Map([['A', { running: true, completionUnread: false }]]))
+  env.poke()
+  menuAction(env, 'A', 'urgent').run()
+  check('no row while the marked session is still working', env.storage.read().length === 0)
+  env.status.set(new Map([['A', { running: false, completionUnread: true }]]))
+  env.poke()
+  check('the marked row appears once the work stops', env.storage.read().join(',') === 'A')
+  check('it is the pinned row', cellsOf(env)[0].props['data-urgent'] === 'true')
+}
+
+// 38. Walking away from a marked row does not park it or move it
+{
+  const env = boot()
+  env.list.set([
+    { id: 'A', displayTitle: 'Session A', subagent: null },
+    { id: 'B', displayTitle: 'Session B', subagent: null },
+  ])
+  env.setCurrent('Z')
+  finishTurn(env, 'A', new Map())
+  finishTurn(env, 'B', new Map())
+  menuAction(env, 'B', 'urgent').run()
+  cellsOf(env)[0].props.onClick()
+  check('clicking it opens the marked session', env.opened.join(',') === 'B')
+  env.switchTo('Z')
+  check('leaving keeps it at the head', env.storage.read().join(',') === 'B,A')
+  check('and leaves it unparked', readRaw(env)[0].parked !== true)
+}
+
+// 39. Pinned rows do not use up the five ordinary slots
+{
+  const env = boot()
+  const rows = ['A', 'B', 'C', 'D', 'E', 'F'].map((id) => ({ id, displayTitle: `Session ${id}`, subagent: null }))
+  env.list.set(rows)
+  env.setCurrent('Z')
+  const map = new Map()
+  for (const id of ['A', 'B', 'C', 'D', 'E', 'F']) finishTurn(env, id, map)
+  check('six settled turns are queued', env.storage.read().length === 6)
+  check('only five ordinary rows show', cellsOf(env).length === 5)
+  menuAction(env, 'F', 'urgent').run()
+  check('the pinned row comes on top of five ordinary ones', cellsOf(env).length === 6)
+  check('the pinned row is first', cellsOf(env)[0].props['data-session'] === 'F')
+}
+
+// 40. Right-clicking a pinned row takes both the row and the mark out
+{
+  const env = boot()
+  env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
+  env.setCurrent('Z')
+  menuAction(env, 'A', 'urgent').run()
+  check('the mark alone puts a row in the queue', env.storage.read().join(',') === 'A')
+  cellsOf(env)[0].props.onContextMenu({ preventDefault() {} })
+  check('right-clicking empties the row', env.storage.read().length === 0)
+  check('and takes the mark off', menuAction(env, 'A', 'urgent').label === 'menu.urgent')
+}
+
+// 41. Replying in the marked session counts as handling it
+{
+  const env = boot()
+  env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
+  env.setCurrent('Z')
+  menuAction(env, 'A', 'urgent').run()
+  const markedAt = env.clock.now
+  env.mod.__setUserAt('A', markedAt - 5_000)
+  env.poke()
+  check('an older message does not clear the mark', env.storage.read().join(',') === 'A')
+  env.mod.__setUserAt('A', markedAt + 5_000)
+  env.poke()
+  check('replying clears the row', env.storage.read().length === 0)
+  check('and the mark', menuAction(env, 'A', 'urgent').label === 'menu.urgent')
+}
+
+// 42. Clearing the mark keeps a row that an event put there
+{
+  const env = boot()
+  env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
+  env.setCurrent('Z')
+  menuAction(env, 'A', 'urgent').run()
+  menuAction(env, 'A', 'urgent').run()
+  check('clearing a mark-only row removes it', env.storage.read().length === 0)
+
+  finishTurn(env, 'A', new Map())
+  menuAction(env, 'A', 'urgent').run()
+  menuAction(env, 'A', 'urgent').run()
+  check('a finished turn keeps its row without the mark', env.storage.read().join(',') === 'A')
+  check('the row is no longer urgent', cellsOf(env)[0].props['data-urgent'] === undefined)
+}
+
+// 43. A mark outlives a restart
+{
+  const env = boot()
+  env.list.set([
+    { id: 'A', displayTitle: 'Session A', subagent: null },
+    { id: 'B', displayTitle: 'Session B', subagent: null },
+  ])
+  env.setCurrent('Z')
+  finishTurn(env, 'A', new Map())
+  finishTurn(env, 'B', new Map())
+  menuAction(env, 'B', 'urgent').run()
+
+  const again = boot({ storage: env.storage, clock: { now: 400000 } })
+  again.list.set([
+    { id: 'A', displayTitle: 'Session A', subagent: null },
+    { id: 'B', displayTitle: 'Session B', subagent: null },
+  ])
+  again.setCurrent('Z')
+  check('the mark survives the restart', again.storage.read().join(',') === 'B,A')
+  check('and still reads as urgent', menuAction(again, 'B', 'urgent').label === 'menu.urgentOff')
 }
 
 if (failures > 0) {

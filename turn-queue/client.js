@@ -30,6 +30,8 @@ window.__ModuleLoader__.load({
     const DICTS = {
       zh: {
         'menu.queue': '加入队列',
+        'menu.urgent': '标为紧急',
+        'menu.urgentOff': '取消紧急',
         'count.pending': '待处理',
         'count.working': '工作中',
         'count.recover': '待恢复',
@@ -57,6 +59,8 @@ window.__ModuleLoader__.load({
       },
       en: {
         'menu.queue': 'Add to queue',
+        'menu.urgent': 'Mark urgent',
+        'menu.urgentOff': 'Clear urgent',
         'count.pending': 'Pending',
         'count.working': 'Working',
         'count.recover': 'Recover',
@@ -90,6 +94,12 @@ window.__ModuleLoader__.load({
     const RUNNING_KEY = 'turn-queue.running.v1'
     // Interrupted sessions still waiting for the user to pick them back up.
     const INTERRUPTED_KEY = 'turn-queue.interrupted.v1'
+    // Sessions the user marked urgent: they stay pinned at the top of the
+    // queue until the user handles them (sends a message in that session or
+    // takes the row out) — normal queue rules do not touch them.
+    const URGENT_KEY = 'turn-queue.urgent.v1'
+    const USER_AT_URL = '/api/turn-queue/user-at'
+    const USER_AT_POLL_MS = 3_000
     // A small ring of what the queue did, mirrored to a Host file so it can be
     // read after the fact (the desktop client has no console).
     const LOG_KEY = 'turn-queue.log.v1'
@@ -523,6 +533,26 @@ window.__ModuleLoader__.load({
           color: #eafff3;
         }
       }
+      /* Marked urgent: stays at the head of the strip and wears the alarm
+         colour, so it can never be mistaken for one more finished row. */
+      .tqCard[data-urgent="true"],
+      .tqCard[data-urgent="true"][data-kind="done"],
+      .tqCard[data-urgent="true"][data-waiting="true"] {
+        background: var(--dsw-alias-state-error-primary, #e5484d);
+        color: #fff;
+        font-weight: 600;
+      }
+      @media (hover: hover) {
+        .tqCard[data-urgent="true"]:hover {
+          background: var(--dsw-alias-state-error-primary, #e5484d);
+          color: #fff;
+        }
+      }
+      .tqCard[data-urgent="true"][data-current="true"] {
+        background: #b91c1c;
+        color: #fff;
+        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.3);
+      }
     `
 
     const entryKey = (id, token) => `${id}|${token}`
@@ -585,6 +615,9 @@ window.__ModuleLoader__.load({
             token: typeof entry.token === 'string' && entry.token !== '' ? entry.token : `legacy:${String(entry.at ?? 0)}`,
             at: typeof entry.at === 'number' ? entry.at : 0,
             parked: entry.parked === true,
+            // A row that exists only because the session is marked urgent:
+            // taking the mark off removes it instead of leaving a stray row.
+            seed: entry.seed === 'urgent' ? 'urgent' : undefined,
           }))
       } catch {
         return []
@@ -635,6 +668,28 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** Urgent marks: sessionId -> the moment the user marked it. */
+    function readUrgent() {
+      try {
+        const raw = localStorage.getItem(URGENT_KEY)
+        const parsed = raw === null ? null : JSON.parse(raw)
+        if (!Array.isArray(parsed)) return new Map()
+        const map = new Map()
+        for (const item of parsed) {
+          if (!Array.isArray(item)) continue
+          if (typeof item[0] === 'string' && item[0] !== '' && typeof item[1] === 'number') map.set(item[0], item[1])
+        }
+        return map
+      } catch {
+        return new Map()
+      }
+    }
+
+    // When each session last received a real user message (host-fed). The
+    // queue uses it to tell "the user replied here" from a goal continuing on
+    // its own: only the former counts as handling an urgent row.
+    const USER_AT = new Map()
+
     /** Queue state shared by the header slot and the plugin lifetime. */
     function createQueueStore(ctx) {
       let entries = []
@@ -647,11 +702,17 @@ window.__ModuleLoader__.load({
       let lastOnScreen
       let interrupted = readInterrupted()
       let runningMap = readRunning()
+      let urgent = readUrgent()
       let recovered = false
       const bootAt = Date.now()
       const persistInterrupted = () => {
         try {
           localStorage.setItem(INTERRUPTED_KEY, JSON.stringify(interrupted))
+        } catch { /* storage unavailable */ }
+      }
+      const persistUrgent = () => {
+        try {
+          localStorage.setItem(URGENT_KEY, JSON.stringify([...urgent.entries()]))
         } catch { /* storage unavailable */ }
       }
       const listeners = new Set()
@@ -698,6 +759,48 @@ window.__ModuleLoader__.load({
         } catch {
           return undefined
         }
+      }
+      const statusRow = (id) => {
+        try {
+          return ctx.uiSession.sessionStatus.getSnapshot().get(id)
+        } catch {
+          return undefined
+        }
+      }
+      /** A turn in flight with nobody waiting on the user: the queue shows nothing for it. */
+      const isWorking = (id) => {
+        const row = statusRow(id)
+        if (row === undefined || row === null || row.running !== true) return false
+        const interaction = row.pendingInteraction
+        return interaction === undefined || interaction === null
+      }
+      const isUrgent = (id) => urgent.has(id)
+      /** Urgent rows come first, oldest mark on top; everything else keeps its order. */
+      const urgentRank = (entry) => (urgent.has(entry.id) ? urgent.get(entry.id) : Number.MAX_SAFE_INTEGER)
+      const orderUrgent = () => {
+        if (urgent.size === 0) return false
+        const before = entries.map((entry) => entry.id).join('|')
+        entries = entries.slice().sort((left, right) => urgentRank(left) - urgentRank(right))
+        return entries.map((entry) => entry.id).join('|') !== before
+      }
+      /** A row that exists only because the session is marked urgent. */
+      const ensureUrgentEntry = (id) => {
+        if (entries.some((entry) => entry.id === id)) return false
+        tokenSeq += 1
+        entries.push({ id, kind: 'manual', token: `u:${Date.now()}:${tokenSeq}`, at: Date.now(), seed: 'urgent' })
+        return true
+      }
+      /** Forget one urgent mark and, if the row was only there for it, the row. */
+      const clearUrgent = (id, why) => {
+        urgent.delete(id)
+        trace('urgent-off', id, why)
+        const entry = entries.find((item) => item.id === id)
+        if (entry !== undefined) {
+          read.set(entryKey(entry.id, entry.token), Date.now())
+          entries = entries.filter((item) => item.id !== id)
+        }
+        persistUrgent()
+        return true
       }
       /**
        * A goal that has not reached `complete` means the task is still owned by
@@ -789,7 +892,9 @@ window.__ModuleLoader__.load({
         // it to the tail, so clicking a card never reorders the list under the
         // cursor; the row only settles once the user looks away.
         if (lastOnScreen !== undefined && lastOnScreen !== onScreen) {
-          const left = entries.find((entry) => entry.id === lastOnScreen && entry.parked !== true)
+          // An urgent row is pinned: walking away from it must not drop it to
+          // the tail like an ordinary glance.
+          const left = entries.find((entry) => entry.id === lastOnScreen && entry.parked !== true && !isUrgent(entry.id))
           // Leaving only parks the row: opening a row and walking away must
           // never lose it. A session that went busy while it was on screen has
           // already had its row retired by the working rule below.
@@ -814,7 +919,7 @@ window.__ModuleLoader__.load({
             runningNow.add(id)
             const before = entries.length
             entries = entries.filter((entry) => !(entry.id === id
-              && (entry.kind !== 'manual' || entry.parked === true)))
+              && (isUrgent(id) || entry.kind !== 'manual' || entry.parked === true)))
             if (entries.length !== before) {
               changed = true
               trace('drop', id, 'working')
@@ -854,11 +959,48 @@ window.__ModuleLoader__.load({
         // Drop entries whose task turned out to still belong to a live goal.
         const beforeGoalFilter = entries.length
         entries = entries.filter((entry) => {
-          if (entry.kind !== 'done' || !hasUnfinishedGoal(entry.id)) return true
+          if (entry.kind !== 'done' || isUrgent(entry.id) || !hasUnfinishedGoal(entry.id)) return true
           trace('drop', entry.id, 'goal')
           return false
         })
         if (entries.length !== beforeGoalFilter) changed = true
+
+        // A real user message in a marked session means the user has taken it
+        // in hand: the mark and its row go away. The Host reports when each
+        // session last received one, because a goal continuing by itself also
+        // flips the session to "running".
+        for (const [id, markedAt] of [...urgent.entries()]) {
+          const at = USER_AT.get(id)
+          if (typeof at === 'number' && at > markedAt) {
+            clearUrgent(id, 'handled')
+            changed = true
+          }
+        }
+        // Urgent rows ignore every normal rule: they come back whenever the
+        // session is not working (a turn in flight shows nothing), always sit
+        // at the head, and are never parked or dropped by the filters above.
+        for (const id of [...urgent.keys()]) {
+          if (!exists(id) || isArchived(id) || isSubagent(id)) {
+            urgent.delete(id)
+            entries = entries.filter((entry) => entry.id !== id)
+            persistUrgent()
+            trace('urgent-off', id, 'gone')
+            changed = true
+            continue
+          }
+          if (isWorking(id)) {
+            const before = entries.length
+            entries = entries.filter((entry) => entry.id !== id)
+            if (entries.length !== before) {
+              changed = true
+              trace('drop', id, 'urgent-working')
+            }
+            continue
+          }
+          if (ensureUrgentEntry(id)) changed = true
+        }
+        if (orderUrgent()) changed = true
+
         if (pruneMissing()) changed = true
         if (pruneRead()) changed = true
 
@@ -902,7 +1044,10 @@ window.__ModuleLoader__.load({
           if (stateChanged) persistInterrupted()
         }
         if (entries.length > MAX_ENTRIES) {
-          entries = entries.slice(entries.length - MAX_ENTRIES)
+          // The cap only ever eats ordinary rows: an urgent mark outlives it.
+          const pinnedRows = entries.filter((entry) => isUrgent(entry.id))
+          const rest = entries.filter((entry) => !isUrgent(entry.id))
+          entries = [...pinnedRows, ...rest.slice(Math.max(0, rest.length - (MAX_ENTRIES - pinnedRows.length)))]
           changed = true
         }
         if (changed) commit()
@@ -914,6 +1059,13 @@ window.__ModuleLoader__.load({
         trace('dismiss', entry.id, entry.kind)
         read.set(entryKey(entry.id, entry.token), Date.now())
         entries = entries.filter((item) => !(item.id === entry.id && item.token === entry.token))
+        // Taking the row out is also the way out of an urgent mark: the user
+        // says this piece of work is done with.
+        if (urgent.has(entry.id)) {
+          urgent.delete(entry.id)
+          persistUrgent()
+          trace('urgent-off', entry.id, 'dismiss')
+        }
         commit()
       }
 
@@ -941,6 +1093,7 @@ window.__ModuleLoader__.load({
 
       /** Drop a row to the tail without reading it: nothing is marked read. */
       const markParked = (entry) => {
+        if (isUrgent(entry.id)) return false
         const index = entries.findIndex((item) => item.id === entry.id && item.token === entry.token)
         if (index === -1 || entries[index].parked === true) return false
         trace('park', entry.id)
@@ -986,6 +1139,9 @@ window.__ModuleLoader__.load({
        */
       const queue = (id) => {
         if (typeof id !== 'string' || id === '') return false
+        // An urgent row is already at the head; the sidebar hand-off has
+        // nothing to add.
+        if (urgent.has(id)) return false
         if (entries.some((entry) => entry.id === id && entry.kind === 'manual' && entry.parked !== true)) return false
         tokenSeq += 1
         const existing = entries.find((entry) => entry.id === id)
@@ -1000,12 +1156,72 @@ window.__ModuleLoader__.load({
         return true
       }
 
+      /** A real user message since the mark means the user has handled it. */
+      const applyUserAt = (map) => {
+        if (urgent.size === 0) return false
+        let changed = false
+        for (const [id, at] of Object.entries(map ?? {})) {
+          const markedAt = urgent.get(id)
+          if (markedAt === undefined || typeof at !== 'number' || at <= markedAt) continue
+          urgent.delete(id)
+          trace('urgent-off', id, 'handled')
+          const entry = entries.find((item) => item.id === id)
+          if (entry !== undefined) {
+            read.set(entryKey(entry.id, entry.token), Date.now())
+            entries = entries.filter((item) => item.id !== id)
+          }
+          changed = true
+        }
+        if (!changed) return false
+        persistUrgent()
+        commit()
+        return true
+      }
+
+      /** Mark a session urgent: pinned at the head until the user handles it. */
+      const markUrgent = (id) => {
+        if (typeof id !== 'string' || id === '') return false
+        if (!exists(id) || isArchived(id) || isSubagent(id)) return false
+        if (urgent.has(id)) return false
+        urgent.set(id, Date.now())
+        trace('urgent', id)
+        // A turn in flight shows nothing in the strip; the row appears the
+        // moment the turn settles and sync runs.
+        if (!isWorking(id)) {
+          ensureUrgentEntry(id)
+          orderUrgent()
+        }
+        persistUrgent()
+        commit()
+        return true
+      }
+
+      /** Take the mark off. A row that was only there for the mark goes too. */
+      const unmarkUrgent = (id) => {
+        if (!urgent.has(id)) return false
+        urgent.delete(id)
+        trace('urgent-off', id, 'unmark')
+        const entry = entries.find((item) => item.id === id)
+        if (entry !== undefined) {
+          entries = entries.filter((item) => item.id !== id)
+          // A row with a real event goes back to its ordinary lane; one that
+          // only existed for the mark is simply gone.
+          if (entry.seed !== 'urgent') insertInLane(entry)
+        }
+        persistUrgent()
+        commit()
+        return true
+      }
+
+      const toggleUrgent = (id) => (urgent.has(id) ? unmarkUrgent(id) : markUrgent(id))
+
       const start = () => {
         read = readReads()
+        urgent = readUrgent()
         const stored = readEntries().slice(-MAX_ENTRIES)
         entries = stored.filter((entry) => exists(entry.id) && !(isPinned(entry) && isArchived(entry.id)))
         if (entries.length !== stored.length) persist()
-        trace('boot', undefined, `rows=${entries.length}`)
+        trace('boot', undefined, `rows=${entries.length} urgent=${urgent.size}`)
         publish()
         const disposers = []
         try {
@@ -1041,8 +1257,18 @@ window.__ModuleLoader__.load({
         // queue still converges if a push is dropped or the subscription lands
         // after the edge it was meant to observe.
         const poll = setInterval(sync, 1500)
+        // Only the Host sees raw session events, so it reports the last real
+        // user message per session; a mark is cleared when one lands after it.
+        const watch = setInterval(() => {
+          if (urgent.size === 0 || typeof fetch !== 'function') return
+          fetch(USER_AT_URL, { headers: { accept: 'application/json' } })
+            .then((response) => (response.ok ? response.json() : null))
+            .then((body) => { if (body !== null) applyUserAt(body?.userAt) })
+            .catch(() => {})
+        }, USER_AT_POLL_MS)
         return () => {
           clearInterval(poll)
+          clearInterval(watch)
           for (const dispose of disposers) dispose()
         }
       }
@@ -1061,6 +1287,11 @@ window.__ModuleLoader__.load({
         start,
         dismiss,
         queue,
+        markUrgent,
+        unmarkUrgent,
+        toggleUrgent,
+        applyUserAt,
+        isUrgent,
         clearInterrupted,
         getInterrupted: () => snapshot.interrupted,
         isQueued: (id) => entries.some((entry) => entry.id === id && entry.kind === 'manual'),
@@ -1441,7 +1672,10 @@ window.__ModuleLoader__.load({
         // Nothing queued means no strip: the counters stay on their own.
         if (entries.length === 0) return [null, counts, menuNode]
         const cells = []
-        const count = Math.min(VISIBLE, entries.length)
+        // Urgent rows are pinned above the strip and do not use up the five
+        // ordinary slots; the rest keep the usual cap.
+        const pinnedCount = entries.filter((entry) => store.isUrgent(entry.id)).length
+        const count = pinnedCount + Math.min(VISIBLE, entries.length - pinnedCount)
         for (let index = 0; index < count; index += 1) {
           const entry = entries[index]
           const label = titleOf(snapshot, entry.id)
@@ -1454,6 +1688,7 @@ window.__ModuleLoader__.load({
             'data-kind': entry.kind,
             'data-waiting': entry.kind === 'waiting' ? 'true' : undefined,
             'data-manual': entry.kind === 'manual' ? 'true' : undefined,
+            'data-urgent': store.isUrgent(entry.id) ? 'true' : undefined,
             'data-parked': entry.parked === true ? 'true' : undefined,
             'data-current': entry.id === currentKey ? 'true' : undefined,
             // A left click opens the session; a right click opens it AND
@@ -1473,6 +1708,11 @@ window.__ModuleLoader__.load({
 
     return {
       inject: ['slots', 'sessions', 'uiSession', 'contextMenus', 'locale', 'workspaces'],
+      // Test seam: in the app the Host poller is the only writer of this map,
+      // and the offline harness has no fetch, so it feeds the same map.
+      __setUserAt(id, at) {
+        if (typeof id === 'string' && id !== '') USER_AT.set(id, typeof at === 'number' ? at : Date.now())
+      },
       apply(ctx) {
         const t = typeof ctx.locale?.bind === 'function'
           ? ctx.locale.bind(NS)
@@ -1536,6 +1776,11 @@ window.__ModuleLoader__.load({
             target: 'session',
             order: 50,
             resolve: ({ sessionId }) => [{
+              id: 'urgent',
+              label: store.isUrgent(sessionId) ? t('menu.urgentOff') : t('menu.urgent'),
+              icon: { key: 'workspace.queue' },
+              run: () => { store.toggleUrgent(sessionId) },
+            }, {
               id: 'queue',
               label: t('menu.queue'),
               icon: { key: 'workspace.queue' },

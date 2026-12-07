@@ -25,8 +25,9 @@ async function main() {
   process.env.HOME = home
   const routes = []
   const disposers = []
+  const handlers = {}
   const ctx = {
-    on() { /* the inspector listens too; route checks do not need the feed */ },
+    on(type, handler) { handlers[type] = handler },
     effect(run) { const dispose = run(); if (typeof dispose === 'function') disposers.push(dispose) },
     get() { return undefined },
     inject(names, factory) {
@@ -42,7 +43,7 @@ async function main() {
 
   const route = routes.find(r => r.path === '/api/turn-queue/log')
   check('the trail route is registered', route !== undefined)
-  check('all three routes are registered', routes.length === 3)
+  check('all four routes are registered', routes.length === 4)
   check('the route is the one the client posts to', route.path === '/api/turn-queue/log')
   check('only POST is accepted', Array.isArray(route.methods) && route.methods.length === 1 && route.methods[0] === 'POST')
 
@@ -64,6 +65,26 @@ async function main() {
 
   const broken = await route.fetch({ json: async () => { throw new Error('bad body') } })
   check('a broken body is not fatal', broken.status === 204)
+
+  const userAtRoute = routes.find(r => r.path === '/api/turn-queue/user-at')
+  check('the user-message route is registered', userAtRoute !== undefined)
+  check('it only accepts GET', userAtRoute.methods.length === 1 && userAtRoute.methods[0] === 'GET')
+  const emptyTimes = await (await userAtRoute.fetch({})).json()
+  check('nothing is reported before a message', Object.keys(emptyTimes.userAt).length === 0)
+
+  const feed = (session, event) => handlers['session/event']?.(session, event)
+  feed({ header: { id: 'A' } }, { type: 'user/message', data: { source: { kind: 'time-context' } } })
+  feed({ header: { id: 'A' } }, { type: 'user/message', data: { source: { kind: 'agent-instructions' } } })
+  const afterSynthetic = await (await userAtRoute.fetch({})).json()
+  check('synthetic context is not a user message', Object.keys(afterSynthetic.userAt).length === 0)
+
+  feed({ header: { id: 'A' } }, { type: 'user/message', data: { source: { kind: 'user' } } })
+  const afterReal = await (await userAtRoute.fetch({})).json()
+  check('a real message is reported', typeof afterReal.userAt.A === 'number' && afterReal.userAt.A > 0)
+
+  feed({ header: { id: 'B' } }, { type: 'user/message', data: { message: { source: { kind: 'user' } } } })
+  const afterNested = await (await userAtRoute.fetch({})).json()
+  check('the nested message shape is understood too', typeof afterNested.userAt.B === 'number')
 
   for (const dispose of disposers) dispose()
   fs.rmSync(home, { recursive: true, force: true })
