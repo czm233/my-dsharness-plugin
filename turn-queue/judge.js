@@ -17,6 +17,13 @@ function oneLine(text) {
   return String(text ?? '').replace(/\s+/gu, ' ').trim()
 }
 
+/** A verdict is meant to read like a colleague's note, never like source code. */
+function looksLikeCode(text) {
+  const value = oneLine(text)
+  if (value.length === 0) return false
+  return /[{}]|=>|\b(const|let|var|function|return|import|export|async|await)\b|\.(js|ts|mjs|cjs|css|jsx|tsx|py)\b|\bTypeError\b|\bError\b/u.test(value)
+}
+
 const SYSTEM = [
   '你是一个第三方监工，负责判断另一个 AI 代理当前是否在有效推进任务。',
   '你看不到它的完整历史，只能看到下面摘录的：用户的要求、它最近的思考片段、它最近的工具调用与结果。',
@@ -62,11 +69,12 @@ export function buildPrompt(input) {
     '- 正常：第一句写"看起来正常。"',
     '- 可疑：第一句写"它有可能开始在绕圈了。"或"它有可能在死循环。"——你只是怀疑，用不确定的说法。',
     '- 低效：第一句写"它已经钻进死胡同了。"或"它已经在原地打转了。"——用确定的说法。',
-    '第一句之后，说清它具体在做什么、你凭什么这么判断，像同事在旁边跟你解释，不要用"该代理""此会话"这类书面词。',
-    'summary 总共不超过 100 个字。',
-    'evidence 只放你引用的一句原动作或原话，不超过 60 个字，不要重复 summary。',
+    '之后用大白话说明它在忙什么、你凭什么这么判断，就像跟主管汇报手下的员工：有没有在瞎忙，要不要人介入。',
+    '不要出现代码、函数名、变量名、报错原文或日志片段；也不要逐条复述它做过的动作。',
+    'summary 不超过 80 个字，结尾可以带一句"不用管"或"建议看一眼"这类结论。',
+    'evidence 用一句大白话说出关键事实（例如"同一个文件已经改了四次"），不超过 40 个字，同样不许引用代码或原文。',
     '只输出这个 JSON：',
-    '{"score": 100, "summary": "看起来正常。它在……因为……", "evidence": "第 4 次改 login.css"}',
+    '{"score": 20, "summary": "它已经钻进死胡同了。同一个样式文件改到第四次，前三次都被下一次改动覆盖回去，用户要的只是行别挤。建议叫停。", "evidence": "同一文件改了四次，三次被覆盖"}',
   ].join('\n'))
   return { system: SYSTEM, user: lines.join('\n\n') }
 }
@@ -90,7 +98,7 @@ export function parseReply(text) {
   return {
     score: Math.max(0, Math.min(100, Math.round(score))),
     summary: oneLine(parsed.summary).slice(0, 200),
-    evidence: oneLine(parsed.evidence).slice(0, 400),
+    evidence: looksLikeCode(parsed.evidence) ? '' : oneLine(parsed.evidence).slice(0, 200),
   }
 }
 

@@ -196,4 +196,10 @@ assert.equal(hung.sessions.get('s10').judging, true, 'the round is in flight')
 hung.tick(2_000 + 3_001)
 assert.equal(hung.sessions.get('s10').judging, true, 'the guard waits past its window')
 
+// A verdict must read like a note from a colleague, not like source code.
+const codeNote = parseReply('{"score": 80, "summary": "看起来正常。", "evidence": "const trace = (ev, id, k) => ... Error"}')
+assert.equal(codeNote.evidence, '', 'code in the evidence line is dropped')
+const plainNote = parseReply('{"score": 80, "summary": "看起来正常。", "evidence": "同一文件改了四次"}')
+assert.equal(plainNote.evidence, '同一文件改了四次', 'plain evidence survives')
+
 console.log('turn-queue inspector: all assertions passed')
