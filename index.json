@@ -2898,7 +2898,18 @@
           "patch"
         ]
       },
-      "versions": []
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1796570790,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "c31cd8e05ed0947f806431c6b0bbe626e4493119",
+            "path": "branch-switcher"
+          }
+        }
+      ]
     }
   ]
 }
