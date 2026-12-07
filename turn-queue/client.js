@@ -36,6 +36,7 @@ window.__ModuleLoader__.load({
         'count.inspect': '巡检',
         'work.minutes': '已工作 {n} 分钟',
         'work.under': '刚开始',
+        'inspect.score': '{n} 分',
         'inspect.judged': '上次巡检 {ago}',
         'inspect.agoNow': '刚刚',
         'inspect.agoMinutes': '{n} 分钟前',
@@ -63,6 +64,7 @@ window.__ModuleLoader__.load({
         'count.inspect': 'Inspector',
         'work.minutes': 'Working {n}m',
         'work.under': 'Just started',
+        'inspect.score': '{n} pts',
         'inspect.judged': 'Inspected {ago}',
         'inspect.agoNow': 'just now',
         'inspect.agoMinutes': '{n}m ago',
@@ -1312,7 +1314,9 @@ window.__ModuleLoader__.load({
             },
             h('span', { className: 'tqAlarmHead' },
               h('span', { className: 'tqAlarmTitle' }, titleOf(snapshot, item.id) || item.title || item.id),
-              Number.isFinite(item.score) ? h('span', { className: 'tqAlarmScore' }, String(item.score)) : null),
+              Number.isFinite(item.score)
+                ? h('span', { className: 'tqAlarmScore' }, fill(t('inspect.score'), { n: item.score }))
+                : null),
             item.summary ? h('span', { className: 'tqAlarmSummary' }, item.summary) : null,
             item.band !== 'normal' && item.evidence ? h('span', { className: 'tqAlarmEvidence' }, item.evidence) : null,
             item.judgedAt > 0
