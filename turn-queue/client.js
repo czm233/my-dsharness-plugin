@@ -341,7 +341,7 @@ window.__ModuleLoader__.load({
         font-size: 11px;
         line-height: 18px;
         font-variant-numeric: tabular-nums;
-        color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
+        color: var(--dsw-alias-state-success-primary, #3fb950);
       }
       .tqAlarmItem[data-band="low"] .tqAlarmTitle,
       .tqAlarmItem[data-band="low"] .tqAlarmScore {
