@@ -1538,7 +1538,8 @@ window.__ModuleLoader__.load({
         const wireOf = (form) => ({
           enabled: form.enabled === true,
           startAfterMs: Math.max(0, Math.round((Number(form.startMinutes) || 0) * 60_000)),
-          intervalMs: Math.max(1_000, Math.round((Number(form.intervalMinutes) || 0) * 60_000)),
+          // A zero would mean "judge on every tick"; one minute is the floor.
+          intervalMs: Math.max(60_000, Math.round((Number(form.intervalMinutes) || 0) * 60_000)),
           lowBelow: Math.max(0, Math.min(100, Math.round(Number(form.lowBelow) || 0))),
           suspectBelow: Math.max(0, Math.min(100, Math.round(Number(form.suspectBelow) || 0))),
           provider: String(form.provider || ''),
