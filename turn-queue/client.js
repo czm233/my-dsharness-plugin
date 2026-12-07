@@ -98,8 +98,6 @@ window.__ModuleLoader__.load({
     // queue until the user handles them (sends a message in that session or
     // takes the row out) — normal queue rules do not touch them.
     const URGENT_KEY = 'turn-queue.urgent.v1'
-    const USER_AT_URL = '/api/turn-queue/user-at'
-    const USER_AT_POLL_MS = 3_000
     // A small ring of what the queue did, mirrored to a Host file so it can be
     // read after the fact (the desktop client has no console).
     const LOG_KEY = 'turn-queue.log.v1'
@@ -685,11 +683,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    // When each session last received a real user message (host-fed). The
-    // queue uses it to tell "the user replied here" from a goal continuing on
-    // its own: only the former counts as handling an urgent row.
-    const USER_AT = new Map()
-
     /** Queue state shared by the header slot and the plugin lifetime. */
     function createQueueStore(ctx) {
       let entries = []
@@ -788,18 +781,6 @@ window.__ModuleLoader__.load({
         if (entries.some((entry) => entry.id === id)) return false
         tokenSeq += 1
         entries.push({ id, kind: 'manual', token: `u:${Date.now()}:${tokenSeq}`, at: Date.now(), seed: 'urgent' })
-        return true
-      }
-      /** Forget one urgent mark and, if the row was only there for it, the row. */
-      const clearUrgent = (id, why) => {
-        urgent.delete(id)
-        trace('urgent-off', id, why)
-        const entry = entries.find((item) => item.id === id)
-        if (entry !== undefined) {
-          read.set(entryKey(entry.id, entry.token), Date.now())
-          entries = entries.filter((item) => item.id !== id)
-        }
-        persistUrgent()
         return true
       }
       /**
@@ -965,17 +946,6 @@ window.__ModuleLoader__.load({
         })
         if (entries.length !== beforeGoalFilter) changed = true
 
-        // A real user message in a marked session means the user has taken it
-        // in hand: the mark and its row go away. The Host reports when each
-        // session last received one, because a goal continuing by itself also
-        // flips the session to "running".
-        for (const [id, markedAt] of [...urgent.entries()]) {
-          const at = USER_AT.get(id)
-          if (typeof at === 'number' && at > markedAt) {
-            clearUrgent(id, 'handled')
-            changed = true
-          }
-        }
         // Urgent rows ignore every normal rule: they come back whenever the
         // session is not working (a turn in flight shows nothing), always sit
         // at the head, and are never parked or dropped by the filters above.
@@ -1156,28 +1126,6 @@ window.__ModuleLoader__.load({
         return true
       }
 
-      /** A real user message since the mark means the user has handled it. */
-      const applyUserAt = (map) => {
-        if (urgent.size === 0) return false
-        let changed = false
-        for (const [id, at] of Object.entries(map ?? {})) {
-          const markedAt = urgent.get(id)
-          if (markedAt === undefined || typeof at !== 'number' || at <= markedAt) continue
-          urgent.delete(id)
-          trace('urgent-off', id, 'handled')
-          const entry = entries.find((item) => item.id === id)
-          if (entry !== undefined) {
-            read.set(entryKey(entry.id, entry.token), Date.now())
-            entries = entries.filter((item) => item.id !== id)
-          }
-          changed = true
-        }
-        if (!changed) return false
-        persistUrgent()
-        commit()
-        return true
-      }
-
       /** Mark a session urgent: pinned at the head until the user handles it. */
       const markUrgent = (id) => {
         if (typeof id !== 'string' || id === '') return false
@@ -1257,18 +1205,8 @@ window.__ModuleLoader__.load({
         // queue still converges if a push is dropped or the subscription lands
         // after the edge it was meant to observe.
         const poll = setInterval(sync, 1500)
-        // Only the Host sees raw session events, so it reports the last real
-        // user message per session; a mark is cleared when one lands after it.
-        const watch = setInterval(() => {
-          if (urgent.size === 0 || typeof fetch !== 'function') return
-          fetch(USER_AT_URL, { headers: { accept: 'application/json' } })
-            .then((response) => (response.ok ? response.json() : null))
-            .then((body) => { if (body !== null) applyUserAt(body?.userAt) })
-            .catch(() => {})
-        }, USER_AT_POLL_MS)
         return () => {
           clearInterval(poll)
-          clearInterval(watch)
           for (const dispose of disposers) dispose()
         }
       }
@@ -1290,7 +1228,6 @@ window.__ModuleLoader__.load({
         markUrgent,
         unmarkUrgent,
         toggleUrgent,
-        applyUserAt,
         isUrgent,
         clearInterrupted,
         getInterrupted: () => snapshot.interrupted,
@@ -1708,11 +1645,6 @@ window.__ModuleLoader__.load({
 
     return {
       inject: ['slots', 'sessions', 'uiSession', 'contextMenus', 'locale', 'workspaces'],
-      // Test seam: in the app the Host poller is the only writer of this map,
-      // and the offline harness has no fetch, so it feeds the same map.
-      __setUserAt(id, at) {
-        if (typeof id === 'string' && id !== '') USER_AT.set(id, typeof at === 'number' ? at : Date.now())
-      },
       apply(ctx) {
         const t = typeof ctx.locale?.bind === 'function'
           ? ctx.locale.bind(NS)

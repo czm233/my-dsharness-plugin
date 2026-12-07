@@ -238,7 +238,7 @@ function boot(existing) {
   }
   mod.apply(ctx)
   return {
-    storage, list, status, opened, registered, icons, ctx, clock, menus, archived, hooks, mod,
+    storage, list, status, opened, registered, icons, ctx, clock, menus, archived, hooks,
     // The sidebar archived one Session: the archive set changes and only the
     // workspace store announces it (no session event is emitted).
     archive: (id) => {
@@ -1360,20 +1360,34 @@ function check(name, condition) {
   check('and takes the mark off', menuAction(env, 'A', 'urgent').label === 'menu.urgent')
 }
 
-// 41. Replying in the marked session counts as handling it
+// 41. Replying keeps the mark: the row leaves while working and returns pinned
 {
   const env = boot()
   env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
   env.setCurrent('Z')
   menuAction(env, 'A', 'urgent').run()
-  const markedAt = env.clock.now
-  env.mod.__setUserAt('A', markedAt - 5_000)
+  check('the mark alone puts a row up', env.storage.read().join(',') === 'A')
+
+  // Sending a message starts a turn: the row leaves the queue like any
+  // working session, but the mark must survive it.
+  env.status.set(new Map([['A', { running: true, completionUnread: false }]]))
   env.poke()
-  check('an older message does not clear the mark', env.storage.read().join(',') === 'A')
-  env.mod.__setUserAt('A', markedAt + 5_000)
+  check('the row leaves while the marked session works', env.storage.read().length === 0)
+  check('the mark is still on', menuAction(env, 'A', 'urgent').label === 'menu.urgentOff')
+
+  env.status.set(new Map([['A', { running: false, completionUnread: true }]]))
   env.poke()
-  check('replying clears the row', env.storage.read().length === 0)
-  check('and the mark', menuAction(env, 'A', 'urgent').label === 'menu.urgent')
+  check('the row comes back when the turn settles', env.storage.read().join(',') === 'A')
+  check('and it is still urgent', cellsOf(env)[0].props['data-urgent'] === 'true')
+
+  // A second turn behaves the same way.
+  env.status.set(new Map([['A', { running: true, completionUnread: false }]]))
+  env.poke()
+  check('the next turn takes the row out again', env.storage.read().length === 0)
+  env.status.set(new Map([['A', { running: false, completionUnread: true }]]))
+  env.poke()
+  check('and it returns pinned again', env.storage.read().join(',') === 'A')
+  check('still marked urgent', menuAction(env, 'A', 'urgent').label === 'menu.urgentOff')
 }
 
 // 42. Clearing the mark keeps a row that an event put there

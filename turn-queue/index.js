@@ -132,29 +132,6 @@ export function apply(ctx) {
     return
   }
 
-  // Last real user message per session. The client marks a session urgent and
-  // needs to know when the user replied there: a goal continuing on its own
-  // flips the same "running" bit, so nothing on the client side can tell them
-  // apart. Bounded, because only recently marked sessions are ever asked about.
-  const userAt = new Map()
-  const MAX_USER_AT = 500
-  const noteUserMessage = (session, event) => {
-    const data = event?.data ?? {}
-    const kind = data?.source?.kind ?? data?.message?.source?.kind
-    // Synthetic context (time, reminders, instructions) shares the
-    // user/message type; only a real authored message counts.
-    if (kind !== 'user' && kind !== 'edit-restart') return
-    const id = session?.header?.id ?? session?.id
-    if (typeof id !== 'string' || id === '') return
-    userAt.set(id, Date.now())
-    if (userAt.size > MAX_USER_AT) {
-      for (const key of userAt.keys()) {
-        if (userAt.size <= MAX_USER_AT) break
-        userAt.delete(key)
-      }
-    }
-  }
-
   const titleOf = (session) => {
     try {
       titleService ??= typeof ctx.get === 'function' ? ctx.get('sessionTitle') : undefined
@@ -175,7 +152,6 @@ export function apply(ctx) {
           seenEvents += 1
           trace('event', { type, id: session?.header?.id ?? session?.id, seq: seenEvents })
         }
-        if (type === 'user/message') noteUserMessage(session, event)
         const title = titleOf(session)
         if (title.length > 0) inspector.setTitle(session, title)
         inspector.onEvent(session, event, Date.now())
@@ -238,16 +214,6 @@ export function apply(ctx) {
       })
       return () => { if (typeof dispose === 'function') dispose() }
     }, 'turn-queue: inspect route')
-
-    child.effect(() => {
-      const dispose = child.connection.fetch.register({
-        path: '/api/turn-queue/user-at',
-        methods: ['GET'],
-        requestBody: 'buffered',
-        fetch: () => Response.json({ now: Date.now(), userAt: Object.fromEntries(userAt) }),
-      })
-      return () => { if (typeof dispose === 'function') dispose() }
-    }, 'turn-queue: user message times')
 
     child.effect(() => {
       const dispose = child.connection.fetch.register({
