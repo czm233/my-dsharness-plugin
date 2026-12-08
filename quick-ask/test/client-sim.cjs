@@ -77,7 +77,7 @@ function makeElement(className) {
   }
 }
 
-function main() {
+async function main() {
   const slots = []
   const styles = []
   const head = { children: [], appendChild(node) { this.children.push(node); styles.push(node) }, removeChild() {} }
@@ -132,11 +132,15 @@ function main() {
     open: () => null,
   }
 
+  let askResponse = null
   const sandbox = {
     window,
     document,
     console,
-    fetch: () => Promise.resolve(new Response(null, { status: 204 })),
+    fetch: (url) => (String(url).includes('/api/quick-ask/ask') && askResponse !== null
+      ? Promise.resolve(askResponse())
+      : Promise.resolve(new Response(null, { status: 204 }))),
+    AbortController,
     TextDecoder,
     Response,
     requestAnimationFrame: () => 0,
@@ -180,6 +184,24 @@ function main() {
   const cardSlot = slots.find((slot) => slot.entry.id === '@local/quick-ask/card')
   check('card component exists', cardSlot !== undefined)
 
+  askResponse = () => {
+    const body = [
+      JSON.stringify({ type: 'delta', text: '先' }),
+      JSON.stringify({ type: 'delta', text: '答这个' }),
+      JSON.stringify({ type: 'done' }),
+    ].join('\n') + '\n'
+    return {
+      ok: true,
+      status: 200,
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(body))
+          controller.close()
+        },
+      }),
+    }
+  }
+
   mod.__test.openCard(ctx, 's1', '引用的原文')
   const state = mod.__test.snapshot()
   check('card opened for session', state.cards.has('s1') && state.cards.get('s1').quote === '引用的原文')
@@ -205,6 +227,18 @@ function main() {
   check('pill falls under the bar at the edge', below !== null && below.left === 700 && below.top === 236)
   const offscreen = mod.__test.pillPlacement({ left: 0, top: 0, width: 800, height: 260 }, { left: 700, top: 200, right: 795, bottom: 230, width: 95, height: 30 }, 84, 27)
   check('pill hides when there is no room', offscreen === null)
+
+  mod.__test.patchCard('s1', { draft: '这是什么意思？' })
+  await mod.__test.send('s1')
+  const asked = mod.__test.snapshot().cards.get('s1')
+  check('streamed answer lands in the thread', asked.thread.length === 2 && asked.thread[1].text === '先答这个')
+  check('busy clears after done', asked.busy === false && asked.error === null)
+
+  askResponse = () => ({ ok: false, status: 409, json: async () => ({ error: '没有可用的模型，请先在设置里选一个' }) })
+  mod.__test.patchCard('s1', { draft: '再问一次' })
+  await mod.__test.send('s1')
+  const failed = mod.__test.snapshot().cards.get('s1')
+  check('route refusal surfaces in the card', failed.error === '没有可用的模型，请先在设置里选一个' && failed.busy === false)
 
   sessionVisible = false
   const hiddenTree = cardSlot.component({ t: (key) => key })
@@ -239,4 +273,4 @@ function main() {
   process.exit(failures === 0 ? 0 : 1)
 }
 
-main()
+main().catch((error) => { console.error(error); process.exit(1) })

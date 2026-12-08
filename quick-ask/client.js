@@ -346,10 +346,10 @@ window.__ModuleLoader__.load({
       const card = cardOf(sessionId)
       if (card === null) return
       const text = card.draft.trim()
-      if (text.length === 0 || card.busy) return
+      if (text.length === 0 || card.busy || card.quote.length === 0) return
       pushMessage(sessionId, { role: 'user', text })
       patchCard(sessionId, { draft: '' })
-      void stream(sessionId)
+      return stream(sessionId)
     }
 
     function retry(sessionId) {
@@ -981,7 +981,7 @@ window.__ModuleLoader__.load({
         console.log(LOG, 'registered')
       },
     }
-    api.__test = { openCard, closeCard, send, snapshot, renderMarkdown, resolveSessionModel, pillPlacement }
+    api.__test = { openCard, closeCard, send, patchCard, snapshot, renderMarkdown, resolveSessionModel, pillPlacement }
     return api
   },
 })
