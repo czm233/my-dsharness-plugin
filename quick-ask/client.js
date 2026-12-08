@@ -409,6 +409,7 @@ window.__ModuleLoader__.load({
       const pillRef = useRef(null)
       const pending = useRef(null)
       const surfaceRef = useRef(null)
+      const shownRef = useRef(false)
 
       useEffect(() => {
         let alive = true
@@ -420,7 +421,13 @@ window.__ModuleLoader__.load({
           surfaceRef.current = surface === null ? null : surface.element
           if (layer === null || surface === null) {
             if (lastKey !== '') { lastKey = ''; setPlace(null) }
+            if (shownRef.current) { shownRef.current = false; trail('pill-hidden', {}) }
             return
+          }
+          if (!shownRef.current) {
+            shownRef.current = true
+            const session = surface.element.closest(CONV)?.getAttribute('data-conversation-session') ?? ''
+            trail('pill-shown', { session })
           }
           const frame = layer.getBoundingClientRect()
           const placed = pillPlacement(frame, surface.rect, pillRef.current?.offsetWidth || width, pillRef.current?.offsetHeight || 27)
@@ -471,6 +478,7 @@ window.__ModuleLoader__.load({
           const context = pending.current
           pending.current = null
           if (context !== null) {
+            trail('pill-click', { chars: context.text.length })
             openCard(ctx, context.sessionId, context.text)
             try { window.getSelection()?.removeAllRanges() } catch { /* no selection */ }
           }
