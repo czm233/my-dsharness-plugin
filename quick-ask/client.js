@@ -923,6 +923,7 @@ window.__ModuleLoader__.load({
           id: '@local/quick-ask/pill',
           order: 890,
           locale: NS,
+          inject: () => ({}),
         }, (props) => h(CompanionPill, { ctx, t: props.t })))
 
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
@@ -930,6 +931,7 @@ window.__ModuleLoader__.load({
           id: '@local/quick-ask/card',
           order: 891,
           locale: NS,
+          inject: () => ({}),
         }, (props) => h(QuickAskCard, { ctx, t: props.t })))
 
         try {
