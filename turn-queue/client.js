@@ -40,6 +40,10 @@ window.__ModuleLoader__.load({
         'work.under': '刚开始',
         'inspect.score': '{n} 分',
         'inspect.judged': '上次巡检 {ago}',
+        'inspect.times': '已巡检 {n} 次',
+        'inspect.nextSeconds': '下次 {n} 秒后',
+        'inspect.nextMinutes': '下次 {n} 分钟后',
+        'inspect.nextNow': '正在巡检…',
         'inspect.agoNow': '刚刚',
         'inspect.agoMinutes': '{n} 分钟前',
         'inspect.agoHours': '{n} 小时前',
@@ -69,6 +73,10 @@ window.__ModuleLoader__.load({
         'work.under': 'Just started',
         'inspect.score': '{n} pts',
         'inspect.judged': 'Inspected {ago}',
+        'inspect.times': '{n} inspections',
+        'inspect.nextSeconds': 'Next in {n}s',
+        'inspect.nextMinutes': 'Next in {n}m',
+        'inspect.nextNow': 'Inspecting…',
         'inspect.agoNow': 'just now',
         'inspect.agoMinutes': '{n}m ago',
         'inspect.agoHours': '{n}h ago',
@@ -1399,6 +1407,13 @@ window.__ModuleLoader__.load({
           for (const item of inspectItems) byId.set(item.id, item)
           frozenInspect.current = { order: inspectItems.map((item) => item.id), byId }
         }, [menu, inspectItems])
+        const [, bumpClock] = React.useState(0)
+        const clockOn = menu === 'inspect'
+        React.useEffect(() => {
+          if (!clockOn) return undefined
+          const timer = setInterval(() => bumpClock((count) => count + 1), 1000)
+          return () => clearInterval(timer)
+        }, [clockOn])
         const shownInspect = frozenInspect.current === null
           ? inspectItems
           : frozenInspect.current.order
@@ -1483,9 +1498,20 @@ window.__ModuleLoader__.load({
                 ? h('span', { className: 'tqAlarmScore' }, fill(t('inspect.score'), { n: item.score }))
                 : null),
             item.summary ? h('span', { className: 'tqAlarmSummary' }, item.summary) : null,
-            item.judgedAt > 0
-              ? h('span', { className: 'tqAlarmMeta' }, fill(t('inspect.judged'), { ago: agoText(item.judgedAt) }))
-              : null))
+            (() => {
+              const parts = []
+              if (item.judgedAt > 0) parts.push(fill(t('inspect.judged'), { ago: agoText(item.judgedAt) }))
+              if (item.judgements > 0) parts.push(fill(t('inspect.times'), { n: item.judgements }))
+              if (typeof item.nextAt === 'number') {
+                const remain = item.nextAt - Date.now()
+                parts.push(remain <= 0
+                  ? t('inspect.nextNow')
+                  : remain < 60_000
+                    ? fill(t('inspect.nextSeconds'), { n: Math.max(1, Math.ceil(remain / 1000)) })
+                    : fill(t('inspect.nextMinutes'), { n: Math.ceil(remain / 60_000) }))
+              }
+              return parts.length > 0 ? h('span', { className: 'tqAlarmMeta' }, parts.join(' · ')) : null
+            })()))
           }
           if (items.some((item) => item.subtitle !== undefined)) {
             return items.map((item) => h('button', {

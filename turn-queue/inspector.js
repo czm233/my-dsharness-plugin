@@ -106,6 +106,7 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
         judging: false,
         judgeStartedAt: 0,
         lastEventAt: 0,
+        judgements: 0,
         failures: 0,
       }
       sessions.set(id, record)
@@ -264,6 +265,7 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
       record.evidence = parsed.evidence
       record.judgedAt = Date.now()
       record.lastJudgeAt = now
+      record.judgements += 1
       record.failures = 0
       trace('judge-done', { id: record.id, score: parsed.score, band, summary: clip(parsed.summary, 120) })
     } catch (error) {
@@ -353,6 +355,10 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
         step: record.step,
         minutes: record.startedAt > 0 ? Math.max(0, Math.round((now - record.startedAt) / 60_000)) : 0,
         judgedAt: record.judgedAt,
+        judgements: record.judgements,
+        nextAt: record.lastJudgeAt > 0
+          ? record.lastJudgeAt + config.intervalMs
+          : record.startedAt + config.startAfterMs,
       })
     }
     items.sort((a, b) => {
