@@ -688,8 +688,12 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         const timer = window.setInterval(() => setTick((value) => value + 1), 300)
-        window.addEventListener('resize', () => setTick((value) => value + 1))
-        return () => window.clearInterval(timer)
+        const onResize = () => setTick((value) => value + 1)
+        window.addEventListener('resize', onResize)
+        return () => {
+          window.clearInterval(timer)
+          window.removeEventListener('resize', onResize)
+        }
       }, [])
 
       useEffect(() => {
