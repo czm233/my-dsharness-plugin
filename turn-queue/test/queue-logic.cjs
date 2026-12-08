@@ -193,6 +193,7 @@ function boot(existing) {
   const archived = []
   const workspaceListeners = new Set()
   const menus = []
+  const areaItems = []
   const ctx = {
     sessions: {
       list,
@@ -200,7 +201,7 @@ function boot(existing) {
     },
     workspaces: {
       list: {
-        getSnapshot: () => ({ archivedSessionIds: archived }),
+        getSnapshot: () => ({ archivedSessionIds: archived, items: areaItems }),
         subscribe: (listener) => { workspaceListeners.add(listener); return () => workspaceListeners.delete(listener) },
       },
     },
@@ -241,7 +242,7 @@ function boot(existing) {
   }
   mod.apply(ctx)
   return {
-    storage, list, status, opened, registered, icons, ctx, clock, menus, archived, hooks,
+    storage, list, status, opened, registered, icons, ctx, clock, menus, archived, hooks, areaItems,
     // The sidebar archived one Session: the archive set changes and only the
     // workspace store announces it (no session event is emitted).
     archive: (id) => {
@@ -361,7 +362,8 @@ function countsOf(env) {
 
 /** One sidebar menu action by id: the urgent one sits ahead of the queue one. */
 function menuAction(env, id, name = 'queue') {
-  const action = env.menus[0].resolve({ sessionId: id }).find((item) => item.id === name)
+  const sessionMenu = env.menus.find((menu) => menu.target === 'session')
+  const action = sessionMenu.resolve({ sessionId: id }).find((item) => item.id === name)
   if (action === undefined) throw new Error(`sidebar action ${name} is missing`)
   return action
 }
@@ -389,11 +391,33 @@ function check(name, condition) {
   const headerSlot = env.registered.find((slot) => slot.config.name === 'conversation.session.header.utilities')
   check('registers the header slot', headerSlot !== undefined)
   check('also registers the inspector settings section', env.registered.some((slot) => slot.config.name === 'settings.section'))
-  check('registers one sidebar menu action', env.menus.length === 1)
+  check('registers one action per menu target', env.menus.length === 2)
+  check('menus cover sessions and workspaces', env.menus.map((menu) => menu.target).sort().join(',') === 'session,workspace')
   check('contributes two menu icons', env.icons.length === 2)
   check('the queue icon keeps its key', env.icons[0].config.key === 'workspace.queue')
   check('the urgent action has its own icon key', env.icons[1].config.key === 'workspace.urgent')
   check('slot exposes a component', typeof headerSlot.Component === 'function')
+
+  // Marking a whole workspace urgent covers every session it owns.
+  env.list.set([
+    { id: 'W1', displayTitle: 'One', subagent: null },
+    { id: 'W2', displayTitle: 'Two', subagent: null },
+    { id: 'X1', displayTitle: 'Other', subagent: null },
+  ])
+  env.areaItems.push({ workspaceId: 'ws-a', cwd: '/a', sessionIds: ['W1', 'W2'] })
+  env.areaItems.push({ workspaceId: 'ws-b', cwd: '/b', sessionIds: ['X1'] })
+  const map = new Map()
+  finishTurn(env, 'W1', map)
+  finishTurn(env, 'X1', map)
+  const workspaceMenu = env.menus.find((menu) => menu.target === 'workspace')
+  const sessionMenu = env.menus.find((menu) => menu.target === 'session')
+  const areaAction = workspaceMenu.resolve({ workspaceId: 'ws-a' })[0]
+  areaAction.run()
+  env.poke()
+  check('workspace mark covers a finished session', env.storage.read().includes('W1'))
+  check('workspace mark leaves other workspaces alone', sessionMenu.resolve({ sessionId: 'X1' }).some((item) => item.id === 'urgent'))
+  check('workspace menu flips its label once marked', workspaceMenu.resolve({ workspaceId: 'ws-a' })[0].label === 'menu.areaUrgentOff')
+  check('workspace sessions hide the per-session switch', !sessionMenu.resolve({ sessionId: 'W1' }).some((item) => item.id === 'urgent'))
 }
 
 // 2. A settled turn enters the queue, in order

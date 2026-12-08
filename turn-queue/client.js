@@ -32,6 +32,8 @@ window.__ModuleLoader__.load({
         'menu.queue': '加入队列',
         'menu.urgent': '标为紧急',
         'menu.urgentOff': '取消紧急',
+        'menu.areaUrgent': '整个工作区标为紧急',
+        'menu.areaUrgentOff': '取消整个工作区的紧急',
         'count.pending': '待处理',
         'count.working': '工作中',
         'count.recover': '待恢复',
@@ -65,6 +67,8 @@ window.__ModuleLoader__.load({
         'menu.queue': 'Add to queue',
         'menu.urgent': 'Mark urgent',
         'menu.urgentOff': 'Clear urgent',
+        'menu.areaUrgent': 'Mark the whole workspace urgent',
+        'menu.areaUrgentOff': 'Clear the workspace urgent mark',
         'count.pending': 'Pending',
         'count.working': 'Working',
         'count.recover': 'Recover',
@@ -106,6 +110,7 @@ window.__ModuleLoader__.load({
     // queue until the user handles them (sends a message in that session or
     // takes the row out) — normal queue rules do not touch them.
     const URGENT_KEY = 'turn-queue.urgent.v1'
+    const URGENT_AREAS_KEY = 'turn-queue.urgent-areas.v1'
     // A small ring of what the queue did, mirrored to a Host file so it can be
     // read after the fact (the desktop client has no console).
     const LOG_KEY = 'turn-queue.log.v1'
@@ -654,6 +659,22 @@ window.__ModuleLoader__.load({
     }
 
     /** Urgent marks: sessionId -> the moment the user marked it. */
+    function readUrgentAreas() {
+      try {
+        const raw = localStorage.getItem(URGENT_AREAS_KEY)
+        const parsed = raw === null ? null : JSON.parse(raw)
+        if (!Array.isArray(parsed)) return new Map()
+        const map = new Map()
+        for (const item of parsed) {
+          if (!Array.isArray(item)) continue
+          if (typeof item[0] === 'string' && item[0] !== '' && typeof item[1] === 'number') map.set(item[0], item[1])
+        }
+        return map
+      } catch {
+        return new Map()
+      }
+    }
+
     function readUrgent() {
       try {
         const raw = localStorage.getItem(URGENT_KEY)
@@ -683,6 +704,7 @@ window.__ModuleLoader__.load({
       let interrupted = readInterrupted()
       let runningMap = readRunning()
       let urgent = readUrgent()
+      let urgentAreas = readUrgentAreas()
       let recovered = false
       const bootAt = Date.now()
       const persistInterrupted = () => {
@@ -693,6 +715,7 @@ window.__ModuleLoader__.load({
       const persistUrgent = () => {
         try {
           localStorage.setItem(URGENT_KEY, JSON.stringify([...urgent.entries()]))
+          localStorage.setItem(URGENT_AREAS_KEY, JSON.stringify([...urgentAreas.entries()]))
         } catch { /* storage unavailable */ }
       }
       const listeners = new Set()
@@ -754,11 +777,51 @@ window.__ModuleLoader__.load({
         const interaction = row.pendingInteraction
         return interaction === undefined || interaction === null
       }
-      const isUrgent = (id) => urgent.has(id)
+      /** Workspace items, with the sessions each one owns. */
+      const workspaceItems = () => {
+        try {
+          const items = ctx.workspaces?.list?.getSnapshot?.()?.items
+          return Array.isArray(items) ? items : []
+        } catch {
+          return []
+        }
+      }
+      const workspaceOf = (id) => {
+        for (const item of workspaceItems()) {
+          if (Array.isArray(item?.sessionIds) && item.sessionIds.includes(id)) return String(item.workspaceId ?? '')
+        }
+        const row = sessionRow(id)
+        const cwd = typeof row?.cwd === 'string' ? row.cwd : ''
+        if (cwd.length > 0) {
+          for (const item of workspaceItems()) {
+            const base = typeof item?.cwd === 'string' ? item.cwd : ''
+            if (base.length > 0 && (cwd === base || cwd.startsWith(base + '/'))) return String(item.workspaceId ?? '')
+          }
+        }
+        return ''
+      }
+      const membersOfArea = (workspaceId) => {
+        for (const item of workspaceItems()) {
+          if (String(item?.workspaceId ?? '') === workspaceId && Array.isArray(item.sessionIds)) return item.sessionIds.slice()
+        }
+        return []
+      }
+      /** Urgent through its workspace: the whole folder is marked, not the row. */
+      const isAreaUrgent = (id) => {
+        const area = workspaceOf(id)
+        return area !== '' && urgentAreas.has(area)
+      }
+      const isUrgent = (id) => urgent.has(id) || isAreaUrgent(id)
+      const isAreaMarked = (workspaceId) => urgentAreas.has(String(workspaceId ?? ''))
       /** Urgent rows come first, oldest mark on top; everything else keeps its order. */
-      const urgentRank = (entry) => (urgent.has(entry.id) ? urgent.get(entry.id) : Number.MAX_SAFE_INTEGER)
+      const urgentRank = (entry) => {
+        if (urgent.has(entry.id)) return urgent.get(entry.id)
+        const area = workspaceOf(entry.id)
+        if (area !== '' && urgentAreas.has(area)) return urgentAreas.get(area)
+        return Number.MAX_SAFE_INTEGER
+      }
       const orderUrgent = () => {
-        if (urgent.size === 0) return false
+        if (urgent.size === 0 && urgentAreas.size === 0) return false
         const before = entries.map((entry) => entry.id).join('|')
         entries = entries.slice().sort((left, right) => urgentRank(left) - urgentRank(right))
         return entries.map((entry) => entry.id).join('|') !== before
@@ -1150,6 +1213,41 @@ window.__ModuleLoader__.load({
 
       const toggleUrgent = (id) => (urgent.has(id) ? unmarkUrgent(id) : markUrgent(id))
 
+      /** Mark every session of one workspace urgent, now and as they arrive. */
+      const markArea = (workspaceId) => {
+        const key = String(workspaceId ?? '')
+        if (key === '' || urgentAreas.has(key)) return false
+        urgentAreas.set(key, Date.now())
+        trace('urgent-area', key)
+        for (const id of membersOfArea(key)) {
+          if (typeof id !== 'string' || !exists(id) || isArchived(id) || isSubagent(id)) continue
+          if (isWorking(id)) continue
+          ensureUrgentEntry(id)
+        }
+        orderUrgent()
+        persistUrgent()
+        commit()
+        return true
+      }
+
+      const unmarkArea = (workspaceId) => {
+        const key = String(workspaceId ?? '')
+        if (!urgentAreas.has(key)) return false
+        urgentAreas.delete(key)
+        trace('urgent-area-off', key)
+        for (const id of membersOfArea(key)) {
+          if (urgent.has(id)) continue
+          const entry = entries.find((item) => item.id === id)
+          if (entry === undefined || entry.seed !== 'urgent') continue
+          entries = entries.filter((item) => item.id !== id)
+        }
+        persistUrgent()
+        commit()
+        return true
+      }
+
+      const toggleArea = (workspaceId) => (isAreaMarked(workspaceId) ? unmarkArea(workspaceId) : markArea(workspaceId))
+
       const start = () => {
         read = readReads()
         urgent = readUrgent()
@@ -1216,6 +1314,9 @@ window.__ModuleLoader__.load({
         unmarkUrgent,
         toggleUrgent,
         isUrgent,
+        isAreaUrgent,
+        isAreaMarked,
+        toggleArea,
         clearInterrupted,
         getInterrupted: () => snapshot.interrupted,
         isQueued: (id) => entries.some((entry) => entry.id === id && entry.kind === 'manual'),
@@ -1718,12 +1819,12 @@ window.__ModuleLoader__.load({
             id: 'turn-queue.queue-session',
             target: 'session',
             order: 50,
-            resolve: ({ sessionId }) => [{
+            resolve: ({ sessionId }) => [...(store.isAreaUrgent(sessionId) ? [] : [{
               id: 'urgent',
               label: store.isUrgent(sessionId) ? t('menu.urgentOff') : t('menu.urgent'),
               icon: { key: 'workspace.urgent' },
               run: () => { store.toggleUrgent(sessionId) },
-            }, {
+            }]), {
               id: 'queue',
               label: t('menu.queue'),
               icon: { key: 'workspace.queue' },
@@ -1731,6 +1832,24 @@ window.__ModuleLoader__.load({
             }],
           })
         }, 'turn-queue: sidebar menu action')
+
+        // Folder-level shortcut: marking a whole workspace urgent beats doing
+        // it session by session for a project the user already knows matters.
+        ctx.effect(() => {
+          const service = ctx.get?.('contextMenus') ?? ctx.contextMenus
+          if (service === undefined || service === null || typeof service.register !== 'function') return undefined
+          return service.register({
+            id: 'turn-queue.urgent-workspace',
+            target: 'workspace',
+            order: 50,
+            resolve: ({ workspaceId }) => (String(workspaceId ?? '') === '' ? [] : [{
+              id: 'urgent-area',
+              label: store.isAreaMarked(workspaceId) ? t('menu.areaUrgentOff') : t('menu.areaUrgent'),
+              icon: { key: 'workspace.urgent' },
+              run: () => { store.toggleArea(workspaceId) },
+            }]),
+          })
+        }, 'turn-queue: workspace menu action')
 
         ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
           name: 'conversation.session.header.utilities',
