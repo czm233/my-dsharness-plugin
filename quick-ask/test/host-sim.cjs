@@ -95,6 +95,7 @@ async function main() {
     sessionId: 's1',
     session: { provider: 'session-p', model: 'session-m' },
     quote: '这是被引用的文字',
+    context: '[被引用的原消息]\n门禁是项目里的审批关卡。',
     messages: [
       { role: 'user', text: '这是什么意思？' },
     ],
@@ -107,7 +108,20 @@ async function main() {
   const upstream = streamed.at(-1)
   check('session model wins over default', upstream.provider === 'session-p' && upstream.model === 'session-m')
   check('quote reaches system prompt', upstream.messages[0].content[0].text.includes('这是被引用的文字'))
+  check('conversation context reaches system prompt', upstream.messages[0].content[0].text.includes('门禁是项目里的审批关卡'))
   check('question reaches messages', upstream.messages[1].role === 'user' && upstream.messages[1].content[0].text === '这是什么意思？')
+
+  const longContext = await callRoute(routes, '/api/quick-ask/ask', 'POST', {
+    session: { provider: 'session-p', model: 'session-m' },
+    quote: 'q',
+    context: 'x'.repeat(20000),
+    messages: [{ role: 'user', text: 'q' }],
+  })
+  const longBody = await longContext.text()
+  const longUpstream = streamed.at(-1)
+  check('oversized context is clipped', longContext.status === 200
+    && longUpstream.messages[0].content[0].text.length < 12000
+    && longBody.includes('"done"'))
 
   const empty = await callRoute(routes, '/api/quick-ask/ask', 'POST', { quote: '   ', messages: [{ role: 'user', text: 'x' }] })
   check('empty quote rejected', empty.status === 400, String(empty.status))

@@ -26,13 +26,14 @@ const MAX_LOG_BYTES = 2 * 1024 * 1024
 const DEFAULTS = { provider: '', model: '', maxTokens: 900 }
 const MAX_QUOTE = 8000
 const MAX_MESSAGE = 8000
+const MAX_CONTEXT = 6000
 const MAX_MESSAGES = 20
 
 const SYSTEM_PROMPT = [
   '你是一个即问即答的助手。用户从正在进行的对话里引用了一段文字，然后向你提问。',
-  '只回答与这段引用相关的问题，回答要短、直接、可读。',
-  '用户使用什么语言就用什么语言回答。',
-  '可以用 Markdown，但不要写开场白、不要复述引用、不要附加无关建议。',
+  '系统会给出这段文字所在的上下文（原消息及前文），用来理解用户所指；只回答用户的问题。',
+  '回答要短、直接、可读。用户使用什么语言就用什么语言回答。',
+  '可以用 Markdown，但不要写开场白、不要复述引用或上下文、不要附加无关建议。',
 ].join('\n')
 
 /** Append one bounded diagnostics line; never throws into the request path. */
@@ -133,6 +134,7 @@ async function handleAsk(ctx, request) {
   const quote = typeof body?.quote === 'string' ? body.quote.trim() : ''
   if (quote.length === 0) return jsonResponse(400, { error: 'quote is empty' })
   if (quote.length > MAX_QUOTE) return jsonResponse(400, { error: 'quote is too long' })
+  const context = typeof body?.context === 'string' ? body.context.trim().slice(0, MAX_CONTEXT) : ''
   const messages = Array.isArray(body?.messages) ? body.messages.map(textOf).filter(Boolean).slice(-MAX_MESSAGES) : []
   if (messages.length === 0) return jsonResponse(400, { error: 'no question' })
 
@@ -154,6 +156,7 @@ async function handleAsk(ctx, request) {
     provider: selection.provider,
     model: selection.model,
     quoteChars: quote.length,
+    contextChars: context.length,
     messages: messages.length,
   })
 
@@ -168,7 +171,16 @@ async function handleAsk(ctx, request) {
           model: selection.model,
           maxTokens,
           messages: [
-            { id: randomUUID(), role: 'system', content: [{ type: 'text', text: `${SYSTEM_PROMPT}\n\n引用原文：\n<<<\n${quote}\n>>>` }] },
+            {
+              id: randomUUID(),
+              role: 'system',
+              content: [{
+                type: 'text',
+                text: context.length === 0
+                  ? `${SYSTEM_PROMPT}\n\n引用原文：\n<<<\n${quote}\n>>>`
+                  : `${SYSTEM_PROMPT}\n\n引用原文：\n<<<\n${quote}\n>>>\n\n引用在会话中的上下文（仅用于理解所指）：\n<<<\n${context}\n>>>`,
+              }],
+            },
             ...messages.map((message) => ({
               id: randomUUID(),
               role: message.role,

@@ -204,12 +204,13 @@ window.__ModuleLoader__.load({
       return null
     }
 
-    function openCard(ctx, sessionId, quote) {
+    function openCard(ctx, sessionId, quote, context = '') {
       if (typeof sessionId !== 'string' || sessionId.length === 0) return
       const previous = cardOf(sessionId)
       if (previous !== null) abortAsk(sessionId)
       putCard(sessionId, {
         quote,
+        context,
         model: resolveSessionModel(ctx, sessionId),
         thread: [],
         draft: '',
@@ -217,7 +218,7 @@ window.__ModuleLoader__.load({
         error: null,
         expanded: false,
       })
-      trail('card-open', { chars: quote.length })
+      trail('card-open', { chars: quote.length, contextChars: context.length })
     }
 
     function closeCard(sessionId) {
@@ -287,6 +288,7 @@ window.__ModuleLoader__.load({
             sessionId,
             session: card.model,
             quote: card.quote,
+            context: card.context,
             messages,
           }),
           signal: controller.signal,
@@ -378,14 +380,42 @@ window.__ModuleLoader__.load({
       return best
     }
 
-    function triggerContext(element) {
+    function triggerContext(anchor) {
       const selection = window.getSelection()
       const text = selection === null ? '' : selection.toString().trim()
       if (text.length === 0) return null
-      const root = element.closest(CONV)
+      let source = null
+      try {
+        const range = selection.rangeCount > 0 ? selection.getRangeAt(0) : null
+        const node = range === null ? null : range.startContainer
+        const start = node === null ? null : node.nodeType === 1 ? node : node.parentElement
+        source = start?.closest?.('[data-text-interaction-source]') ?? null
+      } catch { /* a selection without a range */ }
+      const root = source?.closest?.(CONV) ?? anchor.closest(CONV)
       const sessionId = root?.getAttribute('data-conversation-session') ?? ''
       if (sessionId.length === 0) return null
-      return { text, sessionId }
+      return { text, sessionId, context: messageContext(source, root, text) }
+    }
+
+    /** The quoted message plus a little of what came before it, so the model knows what the words refer to. */
+    function messageContext(source, root, quote) {
+      if (source === null || root === null) return ''
+      const sources = Array.from(root.querySelectorAll('[data-text-interaction-source]'))
+      const index = sources.indexOf(source)
+      if (index < 0) return ''
+      const read = (element) => (element.innerText ?? element.textContent ?? '').trim()
+      const parts = []
+      for (let cursor = Math.max(0, index - 2); cursor <= index; cursor += 1) {
+        const text = read(sources[cursor])
+        if (text.length === 0) continue
+        parts.push(cursor === index ? `[被引用的原消息]\n${clipText(text, 3000)}` : clipText(text, 700))
+      }
+      const context = parts.join('\n\n')
+      return context.replace(/\s+/g, '') === quote.replace(/\s+/g, '') ? '' : clipText(context, 4000)
+    }
+
+    function clipText(text, max) {
+      return text.length <= max ? text : `${text.slice(0, max)}…`
     }
 
     /** Place the pill beside the quote bar, or under it when the right edge is full. */
@@ -477,8 +507,8 @@ window.__ModuleLoader__.load({
           const context = triggerContext(surface)
           if (context === null) return
           pressedAt.current = Date.now()
-          trail('pill-press', { chars: context.text.length })
-          openCard(ctx, context.sessionId, context.text)
+          trail('pill-press', { chars: context.text.length, contextChars: context.context.length })
+          openCard(ctx, context.sessionId, context.text, context.context)
           try { window.getSelection()?.removeAllRanges() } catch { /* no selection */ }
         },
         onClick: () => {
@@ -487,7 +517,7 @@ window.__ModuleLoader__.load({
           if (surface === null) return
           const context = triggerContext(surface)
           if (context === null) return
-          openCard(ctx, context.sessionId, context.text)
+          openCard(ctx, context.sessionId, context.text, context.context)
           try { window.getSelection()?.removeAllRanges() } catch { /* no selection */ }
         },
       }, t('ask.trigger'))
@@ -992,7 +1022,7 @@ window.__ModuleLoader__.load({
         console.log(LOG, 'registered')
       },
     }
-    api.__test = { openCard, closeCard, send, patchCard, snapshot, renderMarkdown, resolveSessionModel, pillPlacement, triggerContext }
+    api.__test = { openCard, closeCard, send, patchCard, snapshot, renderMarkdown, resolveSessionModel, pillPlacement, triggerContext, messageContext }
     return api
   },
 })

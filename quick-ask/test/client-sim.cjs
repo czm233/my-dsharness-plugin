@@ -84,6 +84,7 @@ async function main() {
   const layer = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900 }) }
   const scroll = { getBoundingClientRect: () => ({ left: 120, top: 40, width: 820, height: 760, right: 940, bottom: 800 }) }
   let sessionVisible = true
+  let sources = []
   const root = {
     getAttribute: (name) => (name === 'data-conversation-session' ? 's1' : null),
     getBoundingClientRect: () => (sessionVisible
@@ -91,7 +92,7 @@ async function main() {
       : { left: 120, top: 40, width: 0, height: 0, right: 120, bottom: 40 }),
     closest: (selector) => (selector === '[data-conversation-scroll]' ? scroll : null),
     querySelector: () => null,
-    querySelectorAll: () => [],
+    querySelectorAll: (selector) => (selector === '[data-text-interaction-source]' ? sources : []),
     contains: () => false,
     isConnected: true,
   }
@@ -133,13 +134,18 @@ async function main() {
   }
 
   let askResponse = null
+  let lastAskBody = null
   const sandbox = {
     window,
     document,
     console,
-    fetch: (url) => (String(url).includes('/api/quick-ask/ask') && askResponse !== null
-      ? Promise.resolve(askResponse())
-      : Promise.resolve(new Response(null, { status: 204 }))),
+    fetch: (url, init) => {
+      if (String(url).includes('/api/quick-ask/ask') && askResponse !== null) {
+        try { lastAskBody = JSON.parse(init.body) } catch { /* ignore */ }
+        return Promise.resolve(askResponse())
+      }
+      return Promise.resolve(new Response(null, { status: 204 }))
+    },
     AbortController,
     TextDecoder,
     Response,
@@ -202,9 +208,10 @@ async function main() {
     }
   }
 
-  mod.__test.openCard(ctx, 's1', '引用的原文')
+  mod.__test.openCard(ctx, 's1', '引用的原文', '门禁那段话的前文')
   const state = mod.__test.snapshot()
   check('card opened for session', state.cards.has('s1') && state.cards.get('s1').quote === '引用的原文')
+  check('card keeps the conversation context', state.cards.get('s1').context === '门禁那段话的前文')
 
   let tree = cardSlot.component({ t: (key) => key })
   if (tree !== null && typeof tree.tag === 'function') tree = tree.tag(tree.props)
@@ -222,12 +229,32 @@ async function main() {
   check('markdown renders list', markdownNodes.some((node) => node.tag === 'ul'))
 
   let selectedText = '  引用的原文  '
-  window.getSelection = () => ({ toString: () => selectedText, removeAllRanges() {} })
+  window.getSelection = () => ({ toString: () => selectedText, rangeCount: 0, getRangeAt: () => null, removeAllRanges() {} })
   const surfaceLike = { closest: (selector) => (selector === '[data-conversation-session]' ? root : null) }
   const pressed = mod.__test.triggerContext(surfaceLike)
   check('press reads the selection and its session', pressed !== null && pressed.text === '引用的原文' && pressed.sessionId === 's1')
   selectedText = ''
   check('press is inert without a selection', mod.__test.triggerContext(surfaceLike) === null)
+
+  const previousMessage = { innerText: '上一段在讲权限检查。', closest: (selector) => (selector === '[data-conversation-session]' ? root : null) }
+  const sourceMessage = {
+    innerText: '门禁是项目里的审批关卡，超过预算就要走它。',
+    closest: (selector) => (selector === '[data-text-interaction-source]' ? sourceMessage : (selector === '[data-conversation-session]' ? root : null)),
+  }
+  sources = [previousMessage, sourceMessage]
+  selectedText = '门禁'
+  window.getSelection = () => ({
+    toString: () => selectedText,
+    rangeCount: 1,
+    getRangeAt: () => ({ startContainer: { nodeType: 3, parentElement: sourceMessage } }),
+    removeAllRanges() {},
+  })
+  const contextual = mod.__test.triggerContext(surfaceLike)
+  check('press carries the quoted message and what came before it', contextual !== null
+    && contextual.text === '门禁'
+    && contextual.context.includes('上一段在讲权限检查')
+    && contextual.context.includes('门禁是项目里的审批关卡'))
+  window.getSelection = () => ({ toString: () => selectedText, rangeCount: 0, getRangeAt: () => null, removeAllRanges() {} })
 
   const beside = mod.__test.pillPlacement({ left: 0, top: 0, width: 1440, height: 900 }, { left: 600, top: 200, right: 700, bottom: 230, width: 100, height: 30 }, 84, 27)
   check('pill sits beside the quote bar', beside !== null && beside.left === 706 && beside.top === 200)
@@ -240,6 +267,7 @@ async function main() {
   await mod.__test.send('s1')
   const asked = mod.__test.snapshot().cards.get('s1')
   check('streamed answer lands in the thread', asked.thread.length === 2 && asked.thread[1].text === '先答这个')
+  check('context rides with the ask', lastAskBody !== null && lastAskBody.context === '门禁那段话的前文')
   check('busy clears after done', asked.busy === false && asked.error === null)
 
   askResponse = () => ({ ok: false, status: 409, json: async () => ({ error: '没有可用的模型，请先在设置里选一个' }) })
