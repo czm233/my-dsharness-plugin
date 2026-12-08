@@ -47,6 +47,7 @@ window.__ModuleLoader__.load({
       'ask.removeQuote': '移除引用',
       'ask.retry': '重试',
       'ask.empty': '引用已移除',
+      'ask.context': '上下文',
       'settings.nav': '临时提问',
       'settings.provider': '渠道',
       'settings.model': '模型',
@@ -64,6 +65,7 @@ window.__ModuleLoader__.load({
       'ask.removeQuote': 'Remove quote',
       'ask.retry': 'Retry',
       'ask.empty': 'Quote removed',
+      'ask.context': 'Context',
       'settings.nav': 'Quick ask',
       'settings.provider': 'Provider',
       'settings.model': 'Model',
@@ -90,6 +92,11 @@ window.__ModuleLoader__.load({
 .qa_x{flex:none;width:20px;height:20px;border:0;border-radius:6px;background:transparent;padding:0;
   color:var(--dsw-alias-label-tertiary,#888);font:500 14px/20px -apple-system,BlinkMacSystemFont,sans-serif;cursor:pointer}
 .qa_x:hover{background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.06));color:var(--dsw-alias-label-primary)}
+.qa_context{flex:none;max-height:96px;overflow:auto;margin:6px 10px 0;padding:6px 8px;
+  border-left:2px solid var(--dsw-alias-border-l2,#0000001a);background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.03));
+  border-radius:6px;font:var(--dsw-font-xs-12,12px/1.5 -apple-system,sans-serif);color:var(--dsw-alias-label-tertiary,#777);
+  white-space:pre-wrap;word-break:break-word;user-select:text;-webkit-user-select:text}
+.qa_contextLabel{display:block;margin-bottom:2px;color:var(--dsw-alias-label-tertiary,#999);font-weight:600}
 .qa_quote{flex:none;display:flex;align-items:flex-start;gap:6px;margin:8px 10px 0;padding:6px 8px;
   border-radius:8px;background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.04));cursor:pointer}
 .qa_qtext{flex:1;min-width:0;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-secondary);
@@ -842,9 +849,12 @@ window.__ModuleLoader__.load({
         title: t('ask.removeQuote'),
         onClick: (event) => {
           event.stopPropagation()
-          patchCard(sessionId, { quote: '', expanded: false })
+          patchCard(sessionId, { quote: '', context: '', expanded: false })
         },
       }, '×')) : null,
+      card.context.length > 0 ? h('div', { className: 'qa_context', title: card.context },
+        h('span', { className: 'qa_contextLabel' }, t('ask.context')),
+        card.context) : null,
       h('div', { className: 'qa_thread', ref: threadRef },
         thread.map((message, index) => {
           if (message.role === 'user') return h('div', { key: `u${index}`, className: 'qa_u' }, message.text)

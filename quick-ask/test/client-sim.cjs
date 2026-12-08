@@ -220,6 +220,8 @@ async function main() {
   const card = nodes.find((node) => node.props?.className === 'qa_card')
   check('card renders for the visible session', card !== undefined)
   check('card keeps the quote', textOf(tree).includes('引用的原文'))
+  check('card shows the context it carries', nodes.some((node) => node.props?.className === 'qa_context')
+    && textOf(tree).includes('门禁那段话的前文'))
 
   const markdown = mod.__test.renderMarkdown('**粗体**\n\n```js\nlet a = 1\n```\n\n- 一\n- 二')
   const markdownNodes = []
