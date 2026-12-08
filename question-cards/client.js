@@ -39,10 +39,10 @@ window.__ModuleLoader__.load({
       .qc-ask { display: flex; gap: 8px; align-items: baseline; margin: 0 2px 12px; }
       .qc-no { flex: none; color: var(--dsw-alias-link, #4d6bfe); font-weight: 700; font-size: 13px; }
       .qc-q { font-size: 14px; font-weight: 600; line-height: 1.45; }
-      .qc-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+      .qc-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; max-width: 680px; margin-inline: auto; }
       .qc-card {
         display: flex; flex-direction: column; align-items: center; text-align: center;
-        min-height: 168px; height: 100%;
+        aspect-ratio: 63 / 88; height: auto;
         padding: 14px 12px 12px;
         border: 1px solid var(--dsw-alias-border-l3, #dcdee6);
         border-radius: 12px;
