@@ -16,7 +16,7 @@
 | business-flows | 业务流程 | 1.0.5 | ✓ 1.0.5 |
 | czm-dsh-game-studio | 游戏工坊 | 0.1.0-czm.1 | ✓ 0.1.0-czm.1 |
 | composer-effort-chips | 快捷挂档 | 1.4.3 | ✓ 1.4.3 |
-| question-cards | 提问卡片 | 0.2.0 | ✓ 0.2.0 |
+| question-cards | 提问卡片 | 0.3.0 | ✓ 0.3.0 |
 | composer-usage-plus | 输入框用量明细 | 1.5.1 | ✓ 1.5.1 |
 | dsh-bark-notifications | Bark 通知 | 0.4.6 | ✓ 0.4.6 |
 | dsh-full-access-default | 新会话默认完全权限 | 1.0.2 | ✓ 1.0.2 |
