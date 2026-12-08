@@ -2741,44 +2741,6 @@
    ]
   },
   {
-   "name": "session-inspector",
-   "title": {
-    "en": "Session Inspector",
-    "zh": "会话巡检"
-   },
-   "description": {
-    "en": "Watches every running session for stuck behaviour - one operation repeated with the same answer, one file rewritten over and over, consecutive failures, identical results, circling reasoning, reading without writing, or a turn past its step/time budget - and lists the offending sessions from a badge in the conversation header. All signals are local counts over existing events: no model calls.",
-    "zh": "盯着每个正在跑的会话：同一个操作反复做且结果一样、同一文件来回改、连续失败、结果没变化、思考原地重复、只查不写、单轮步数或时长超支，出现这些就在对话标题栏亮灯，并列出是哪几个会话、卡在哪一步。全部是本地规则统计，不调用模型。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "session-inspector"
-   },
-   "metadata": {
-    "category": "workflow",
-    "keywords": [
-     "dsh",
-     "sessions",
-     "monitor",
-     "stuck",
-     "loop",
-     "efficiency"
-    ]
-   },
-   "versions": [
-    {
-     "version": "0.1.0",
-     "publishTimestamp": 1796184306,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "7f14d7e9d1b8152de529fa6424aea9cab319a754",
-      "path": "session-inspector"
-     }
-    }
-   ]
-  },
-  {
    "name": "vision-bridge",
    "title": {
     "en": "Vision Bridge",
