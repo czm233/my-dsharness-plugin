@@ -1,0 +1,33 @@
+{
+  "name": "@local/quick-ask",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "临时提问：在划词引用旁边开一个可拖拽缩放的浮窗，引用一段文字直接问模型，不建会话、不进左栏。",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}

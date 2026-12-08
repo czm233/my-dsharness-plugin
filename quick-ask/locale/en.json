@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Quick ask",
+    "description": "Adds an \"Ask\" button beside the selection quote bar: it opens a draggable, resizable card in the right gutter with the selected text as a quote, then asks the model directly. The card belongs to the current session, hides when you switch away, stays when you come back, and is discarded when closed. No session is created, nothing lands in the sidebar or the session log. Answers render as light Markdown, follow-ups stay in the card, and the model follows the current session unless a fixed one is chosen in settings."
+  }
+}

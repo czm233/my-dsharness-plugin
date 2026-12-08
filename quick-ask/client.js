@@ -1,0 +1,947 @@
+// Browser half of Quick Ask (临时提问).
+//
+// Two surfaces live here, both inside the frame-wide click-through overlay:
+//
+// - A companion pill that follows the official selection bar
+//   (`[data-text-interaction-surface]`). The official quote bar is a keyed,
+//   single-entry slot, so a second slot contribution cannot join it; instead
+//   this pill sits beside it and reads the same DOM selection.
+// - A draggable, resizable card in the right gutter. It holds one disposable
+//   thread per session: the quote, the questions, and the streamed answer.
+//
+// No Session is created. The card calls the host route, which runs one
+// `llm.stream` with the quote as system context and the card's own messages.
+// Switching sessions hides the card; switching back restores it; closing
+// discards it.
+
+window.__ModuleLoader__.load({
+  id: '@local/quick-ask',
+  factory(require) {
+    const React = require('react')
+    const { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } = React
+    const h = React.createElement
+
+    const NS = 'quickAsk'
+    const LOG = '[quick-ask]'
+    const SURFACE = '[data-text-interaction-surface]'
+    const LAYER = '[data-shell-overlay]'
+    const CONV = '[data-conversation-session]'
+    const ASK_URL = '/api/quick-ask/ask'
+    const SETTINGS_URL = '/api/quick-ask/settings'
+    const TRAIL_URL = '/api/quick-ask/log'
+    const POS_KEY = 'quickAsk.pos.v1'
+    const SIZE_KEY = 'quickAsk.size.v1'
+
+    const DEFAULT_SIZE = { w: 320, h: 360 }
+    const MIN_W = 260
+    const MIN_H = 220
+    const MAX_W = 560
+    const MAX_H = 760
+
+    const zh = {
+      'ask.trigger': '临时提问',
+      'ask.placeholder': '问点什么',
+      'ask.send': '发送',
+      'ask.stop': '停止',
+      'ask.close': '关闭',
+      'ask.removeQuote': '移除引用',
+      'ask.retry': '重试',
+      'ask.empty': '引用已移除',
+      'settings.nav': '临时提问',
+      'settings.provider': '渠道',
+      'settings.model': '模型',
+      'settings.follow': '跟随当前会话',
+      'settings.save': '保存',
+      'settings.saved': '已保存',
+      'settings.loading': '读取中…',
+    }
+    const en = {
+      'ask.trigger': 'Ask',
+      'ask.placeholder': 'Ask something',
+      'ask.send': 'Send',
+      'ask.stop': 'Stop',
+      'ask.close': 'Close',
+      'ask.removeQuote': 'Remove quote',
+      'ask.retry': 'Retry',
+      'ask.empty': 'Quote removed',
+      'settings.nav': 'Quick ask',
+      'settings.provider': 'Provider',
+      'settings.model': 'Model',
+      'settings.follow': 'Follow current session',
+      'settings.save': 'Save',
+      'settings.saved': 'Saved',
+      'settings.loading': 'Loading…',
+    }
+
+    const CSS = `
+.qa_pill{position:absolute;z-index:2;corner-shape:round;background:var(--dsw-alias-button-floating-fill);
+  --dsw-elevation-stroke-color:var(--dsw-alias-border-l3);box-shadow:var(--dsw-elevation-panel);
+  color:var(--dsw-alias-label-primary);font:var(--dsw-font-xs-13);cursor:pointer;border:none;
+  border-radius:999px;padding:5px 10px;white-space:nowrap;pointer-events:auto}
+.qa_pill:hover{background:var(--dsw-alias-button-floating-hover)}
+.qa_card{position:absolute;z-index:3;display:flex;flex-direction:column;box-sizing:border-box;
+  min-width:${MIN_W}px;min-height:${MIN_H}px;border-radius:14px;overflow:hidden;resize:both;
+  border:1px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-2,#fff);
+  box-shadow:0 16px 40px rgba(0,0,0,.18);pointer-events:auto;color:var(--dsw-alias-label-primary)}
+.qa_head{flex:none;height:30px;display:flex;align-items:center;gap:6px;padding:0 8px 0 12px;
+  cursor:grab;user-select:none;-webkit-user-select:none;border-bottom:1px solid var(--dsw-alias-border-l1,#0000000d)}
+.qa_head[data-dragging]{cursor:grabbing}
+.qa_grip{flex:1;height:3px;max-width:44px;border-radius:2px;background:var(--dsw-alias-border-l2,#0000001a)}
+.qa_x{flex:none;width:20px;height:20px;border:0;border-radius:6px;background:transparent;padding:0;
+  color:var(--dsw-alias-label-tertiary,#888);font:500 14px/20px -apple-system,BlinkMacSystemFont,sans-serif;cursor:pointer}
+.qa_x:hover{background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.06));color:var(--dsw-alias-label-primary)}
+.qa_quote{flex:none;display:flex;align-items:flex-start;gap:6px;margin:8px 10px 0;padding:6px 8px;
+  border-radius:8px;background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.04));cursor:pointer}
+.qa_qtext{flex:1;min-width:0;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-secondary);
+  white-space:pre-wrap;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.qa_card[data-expanded] .qa_qtext{-webkit-line-clamp:8;max-height:160px;overflow:auto}
+.qa_qx{flex:none;width:18px;height:18px;border:0;border-radius:5px;background:transparent;padding:0;
+  color:var(--dsw-alias-label-tertiary,#888);font:500 13px/18px -apple-system,BlinkMacSystemFont,sans-serif;cursor:pointer}
+.qa_qx:hover{background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.06))}
+.qa_thread{flex:1;min-height:0;overflow:auto;padding:8px 12px 4px;display:flex;flex-direction:column;gap:8px}
+.qa_u{align-self:flex-end;max-width:88%;padding:5px 9px;border-radius:10px;font-size:12.5px;line-height:1.5;
+  background:var(--dsw-alias-state-business-primary,#4d6bfe);color:#fff;white-space:pre-wrap;word-break:break-word}
+.qa_a{align-self:stretch;font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-primary);word-break:break-word}
+.qa_a p{margin:0 0 6px}
+.qa_a p:last-child{margin-bottom:0}
+.qa_a ul,.qa_a ol{margin:0 0 6px;padding-left:18px}
+.qa_a li{margin:1px 0}
+.qa_a pre{margin:6px 0;padding:8px;border-radius:8px;overflow:auto;font-size:11.5px;line-height:1.5;
+  background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.05))}
+.qa_a code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
+.qa_a :not(pre)>code{padding:1px 4px;border-radius:4px;background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.06))}
+.qa_a a{color:var(--dsw-alias-state-business-primary,#4d6bfe);text-decoration:none}
+.qa_a a:hover{text-decoration:underline}
+.qa_wait{align-self:flex-start;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-business-primary,#4d6bfe);
+  animation:qa_pulse 1s ease-in-out infinite}
+@keyframes qa_pulse{0%,100%{opacity:.25}50%{opacity:1}}
+.qa_err{flex:none;margin:0 12px;padding:6px 0;font-size:11.5px;line-height:1.45;
+  color:var(--dsw-alias-state-error-primary,#d33);display:flex;gap:8px;align-items:center}
+.qa_retry{flex:none;border:0;background:transparent;color:var(--dsw-alias-state-business-primary,#4d6bfe);
+  font-size:11.5px;cursor:pointer;padding:0}
+.qa_compose{flex:none;display:flex;align-items:flex-end;gap:6px;padding:8px 10px 10px;
+  border-top:1px solid var(--dsw-alias-border-l1,#0000000d)}
+.qa_input{flex:1;min-width:0;box-sizing:border-box;resize:none;border:1px solid var(--dsw-alias-border-l2,#0000001a);
+  border-radius:9px;padding:6px 8px;font-size:12.5px;line-height:1.5;max-height:120px;overflow:auto;
+  background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary);outline:none;font-family:inherit}
+.qa_input:focus{border-color:var(--dsw-alias-state-business-primary,#4d6bfe)}
+.qa_send{flex:none;width:28px;height:28px;border:0;border-radius:8px;padding:0;cursor:pointer;
+  background:var(--dsw-alias-state-business-primary,#4d6bfe);color:#fff;font:600 13px/28px -apple-system,BlinkMacSystemFont,sans-serif}
+.qa_send:disabled{opacity:.35;cursor:default}
+.qa_send[data-stop]{background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.08));color:var(--dsw-alias-label-primary)}
+.qa_set{display:flex;flex-direction:column;gap:10px}
+.qa_setRow{display:flex;align-items:center;gap:10px;min-height:28px}
+.qa_setLabel{flex:none;width:88px;font-size:13px;color:var(--dsw-alias-label-secondary)}
+.qa_setSelect{flex:1;min-width:0;max-width:360px;height:28px;border-radius:8px;font-size:13px;
+  border:1px solid var(--dsw-alias-border-l2,#0000001a);background:var(--dsw-alias-bg-layer-1,#fff);
+  color:var(--dsw-alias-label-primary);padding:0 6px}
+.qa_setActions{display:flex;align-items:center;gap:10px}
+.qa_setSave{height:28px;padding:0 14px;border:0;border-radius:8px;cursor:pointer;font-size:13px;
+  background:var(--dsw-alias-state-business-primary,#4d6bfe);color:#fff}
+.qa_setSave:disabled{opacity:.4;cursor:default}
+.qa_setNote{font-size:12px;color:var(--dsw-alias-label-tertiary,#888)}
+`
+
+    // ---- diagnostics -------------------------------------------------------
+
+    function trail(event, extra = {}) {
+      try {
+        void fetch(TRAIL_URL, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ lines: [{ event, ...extra }] }),
+          keepalive: true,
+        }).catch(() => {})
+      } catch { /* diagnostics only */ }
+    }
+
+    // ---- disposable card threads ------------------------------------------
+
+    const listeners = new Set()
+    const controllers = new Map()
+    let state = { openSessionId: null, cards: new Map(), version: 0 }
+
+    function emit() {
+      state = { ...state, version: state.version + 1 }
+      for (const listener of listeners) listener()
+    }
+
+    function subscribe(listener) {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    }
+
+    function snapshot() {
+      return state
+    }
+
+    function cardOf(sessionId) {
+      return state.cards.get(sessionId) ?? null
+    }
+
+    function putCard(sessionId, card) {
+      state.cards.set(sessionId, card)
+      state = { ...state, openSessionId: sessionId, version: state.version + 1 }
+      for (const listener of listeners) listener()
+    }
+
+    function patchCard(sessionId, patch) {
+      const card = state.cards.get(sessionId)
+      if (card === undefined) return
+      state.cards.set(sessionId, { ...card, ...patch })
+      emit()
+    }
+
+    function resolveSessionModel(ctx, sessionId) {
+      try {
+        const binding = ctx.sessions?.binding?.(sessionId)
+        const selection = binding?.session?.projections?.faceOf?.('modelSelection')?.getSnapshot?.()
+        const chosen = selection?.next ?? selection?.lastUsed
+        if (typeof chosen?.provider === 'string' && typeof chosen?.model === 'string') {
+          return { provider: chosen.provider, model: chosen.model }
+        }
+      } catch { /* an unretained or blank session has no selection */ }
+      return null
+    }
+
+    function openCard(ctx, sessionId, quote) {
+      if (typeof sessionId !== 'string' || sessionId.length === 0) return
+      const previous = cardOf(sessionId)
+      if (previous !== null) abortAsk(sessionId)
+      putCard(sessionId, {
+        quote,
+        model: resolveSessionModel(ctx, sessionId),
+        thread: [],
+        draft: '',
+        busy: false,
+        error: null,
+        expanded: false,
+      })
+      trail('card-open', { chars: quote.length })
+    }
+
+    function closeCard(sessionId) {
+      abortAsk(sessionId)
+      state.cards.delete(sessionId)
+      if (state.openSessionId === sessionId) state.openSessionId = null
+      emit()
+      trail('card-close', {})
+    }
+
+    function abortAsk(sessionId) {
+      const controller = controllers.get(sessionId)
+      if (controller === undefined) return
+      controllers.delete(sessionId)
+      try { controller.abort() } catch { /* already settled */ }
+    }
+
+    function pushMessage(sessionId, message) {
+      const card = cardOf(sessionId)
+      if (card === null) return
+      patchCard(sessionId, { thread: [...card.thread, message] })
+    }
+
+    function appendDelta(sessionId, text) {
+      const card = cardOf(sessionId)
+      if (card === null) return
+      const thread = card.thread.slice()
+      const last = thread[thread.length - 1]
+      if (last === undefined || last.role !== 'assistant') return
+      thread[thread.length - 1] = { role: 'assistant', text: last.text + text }
+      patchCard(sessionId, { thread })
+    }
+
+    function finishAsk(sessionId, error) {
+      controllers.delete(sessionId)
+      const card = cardOf(sessionId)
+      if (card === null) return
+      patchCard(sessionId, { busy: false, error: error ?? null })
+      trail(error === null ? 'ask-done' : 'ask-error', error === null ? {} : { message: error.slice(0, 300) })
+    }
+
+    async function stream(sessionId) {
+      const card = cardOf(sessionId)
+      if (card === null || card.busy) return
+      if (card.quote.length === 0) {
+        patchCard(sessionId, { error: null })
+        return
+      }
+      const messages = card.thread
+        .filter((message) => message.text.length > 0)
+        .map((message) => ({ role: message.role, text: message.text }))
+      if (messages.length === 0 || messages[messages.length - 1].role !== 'user') return
+
+      const controller = new AbortController()
+      controllers.set(sessionId, controller)
+      patchCard(sessionId, {
+        busy: true,
+        error: null,
+        thread: [...card.thread, { role: 'assistant', text: '' }],
+      })
+      trail('ask-send', { messages: messages.length, chars: card.quote.length })
+
+      try {
+        const response = await fetch(ASK_URL, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            sessionId,
+            session: card.model,
+            quote: card.quote,
+            messages,
+          }),
+          signal: controller.signal,
+        })
+        if (!response.ok) {
+          let detail = `HTTP ${response.status}`
+          try {
+            const body = await response.json()
+            if (typeof body?.error === 'string') detail = body.error
+          } catch { /* non-JSON error body */ }
+          throw new Error(detail)
+        }
+        if (response.body === null) throw new Error('empty response')
+        const reader = response.body.getReader()
+        const decoder = new TextDecoder()
+        let buffer = ''
+        let failed = null
+        for (;;) {
+          const { value, done } = await reader.read()
+          if (done) break
+          buffer += decoder.decode(value, { stream: true })
+          for (;;) {
+            const index = buffer.indexOf('\n')
+            if (index < 0) break
+            const line = buffer.slice(0, index).trim()
+            buffer = buffer.slice(index + 1)
+            if (line.length === 0) continue
+            let event
+            try { event = JSON.parse(line) } catch { continue }
+            if (event?.type === 'delta' && typeof event.text === 'string') appendDelta(sessionId, event.text)
+            else if (event?.type === 'error' && typeof event.message === 'string') failed = event.message
+          }
+        }
+        if (failed !== null) throw new Error(failed)
+        // Drop a trailing empty assistant bubble when the model streamed nothing.
+        const after = cardOf(sessionId)
+        if (after !== null) {
+          const thread = after.thread.filter((message, index) => !(index === after.thread.length - 1 && message.role === 'assistant' && message.text.length === 0))
+          patchCard(sessionId, { thread })
+        }
+        finishAsk(sessionId, null)
+      } catch (error) {
+        if (error?.name === 'AbortError') {
+          finishAsk(sessionId, null)
+          return
+        }
+        finishAsk(sessionId, String(error?.message ?? error))
+      }
+    }
+
+    function send(sessionId) {
+      const card = cardOf(sessionId)
+      if (card === null) return
+      const text = card.draft.trim()
+      if (text.length === 0 || card.busy) return
+      pushMessage(sessionId, { role: 'user', text })
+      patchCard(sessionId, { draft: '' })
+      void stream(sessionId)
+    }
+
+    function retry(sessionId) {
+      const card = cardOf(sessionId)
+      if (card === null || card.busy) return
+      const thread = card.thread.slice()
+      while (thread.length > 0 && thread[thread.length - 1].role === 'assistant') thread.pop()
+      patchCard(sessionId, { thread, error: null })
+      void stream(sessionId)
+    }
+
+    // ---- selection pill ----------------------------------------------------
+
+    function activeSurface() {
+      let best = null
+      for (const element of document.querySelectorAll(SURFACE)) {
+        if (element.getAttribute('aria-hidden') !== 'false') continue
+        if (element.childElementCount === 0) continue
+        const style = window.getComputedStyle(element)
+        if (style.visibility === 'hidden' || style.display === 'none') continue
+        const rect = element.getBoundingClientRect()
+        if (rect.width < 1 || rect.height < 1) continue
+        if (rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) continue
+        if (best === null || rect.top > best.rect.top) best = { element, rect }
+      }
+      return best
+    }
+
+    function triggerContext(element) {
+      const selection = window.getSelection()
+      const text = selection === null ? '' : selection.toString().trim()
+      if (text.length === 0) return null
+      const root = element.closest(CONV)
+      const sessionId = root?.getAttribute('data-conversation-session') ?? ''
+      if (sessionId.length === 0) return null
+      return { text, sessionId }
+    }
+
+    function CompanionPill({ ctx, t }) {
+      const [place, setPlace] = useState(null)
+      const [width, setWidth] = useState(84)
+      const pillRef = useRef(null)
+      const pending = useRef(null)
+      const surfaceRef = useRef(null)
+
+      useEffect(() => {
+        let alive = true
+        let lastKey = ''
+        const tick = () => {
+          if (!alive) return
+          const layer = document.querySelector(LAYER)
+          const surface = activeSurface()
+          surfaceRef.current = surface === null ? null : surface.element
+          if (layer === null || surface === null) {
+            if (lastKey !== '') { lastKey = ''; setPlace(null) }
+            return
+          }
+          const frame = layer.getBoundingClientRect()
+          const rect = surface.rect
+          const pillWidth = pillRef.current?.offsetWidth || width
+          const pillHeight = pillRef.current?.offsetHeight || 27
+          const gap = 6
+          const rightRoom = frame.width - 8 - (rect.right - frame.left + gap)
+          const sideBySide = rightRoom >= pillWidth
+          const left = sideBySide
+            ? rect.right - frame.left + gap
+            : Math.max(8, rect.left - frame.left)
+          const top = sideBySide
+            ? Math.min(Math.max(8, rect.top - frame.top), frame.height - pillHeight - 8)
+            : Math.min(rect.bottom - frame.top + gap, frame.height - pillHeight - 8)
+          const key = `${Math.round(left)}:${Math.round(top)}`
+          if (key === lastKey) return
+          lastKey = key
+          setPlace({ left, top })
+        }
+        tick()
+        const timer = window.setInterval(tick, 120)
+        window.addEventListener('resize', tick)
+        window.addEventListener('scroll', tick, true)
+        return () => {
+          alive = false
+          window.clearInterval(timer)
+          window.removeEventListener('resize', tick)
+          window.removeEventListener('scroll', tick, true)
+        }
+      }, [width])
+
+      useEffect(() => {
+        if (pillRef.current !== null) {
+          const measured = pillRef.current.offsetWidth
+          if (measured > 0 && Math.abs(measured - width) > 1) setWidth(measured)
+        }
+      }, [place, width])
+
+      if (place === null) return null
+      return h('button', {
+        ref: pillRef,
+        type: 'button',
+        className: 'qa_pill',
+        style: { left: `${Math.round(place.left)}px`, top: `${Math.round(place.top)}px` },
+        title: t('ask.trigger'),
+        onPointerDown: (event) => {
+          if (event.button !== 0) return
+          event.preventDefault()
+          pending.current = null
+          const surface = surfaceRef.current
+          if (surface === null) return
+          pending.current = triggerContext(surface)
+        },
+        onClick: () => {
+          const context = pending.current
+          pending.current = null
+          if (context !== null) {
+            openCard(ctx, context.sessionId, context.text)
+            try { window.getSelection()?.removeAllRanges() } catch { /* no selection */ }
+          }
+        },
+      }, t('ask.trigger'))
+    }
+
+    // ---- markdown-lite -----------------------------------------------------
+
+    function renderInline(text, keyPrefix) {
+      const nodes = []
+      const pattern = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(\[[^\]\n]+\]\([^)\n]+\))/g
+      let cursor = 0
+      let index = 0
+      let match
+      while ((match = pattern.exec(text)) !== null) {
+        if (match.index > cursor) nodes.push(text.slice(cursor, match.index))
+        const token = match[0]
+        if (token.startsWith('`')) {
+          nodes.push(h('code', { key: `${keyPrefix}i${index}` }, token.slice(1, -1)))
+        } else if (token.startsWith('**')) {
+          nodes.push(h('strong', { key: `${keyPrefix}i${index}` }, token.slice(2, -2)))
+        } else if (token.startsWith('*')) {
+          nodes.push(h('em', { key: `${keyPrefix}i${index}` }, token.slice(1, -1)))
+        } else {
+          const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token)
+          if (link === null) nodes.push(token)
+          else nodes.push(h('a', {
+            key: `${keyPrefix}i${index}`,
+            href: link[2],
+            title: link[2],
+            onClick: (event) => {
+              event.preventDefault()
+              try { window.open(link[2], '_blank', 'noopener') } catch { /* blocked */ }
+            },
+          }, link[1]))
+        }
+        cursor = match.index + token.length
+        index += 1
+      }
+      if (cursor < text.length) nodes.push(text.slice(cursor))
+      return nodes
+    }
+
+    function renderProse(text, keyPrefix) {
+      const lines = text.split('\n')
+      const nodes = []
+      let index = 0
+      let paragraph = []
+      let list = null
+      const flushParagraph = () => {
+        if (paragraph.length === 0) return
+        nodes.push(h('p', { key: `${keyPrefix}p${index}` }, renderInline(paragraph.join(' '), `${keyPrefix}p${index}-`)))
+        index += 1
+        paragraph = []
+      }
+      const flushList = () => {
+        if (list === null) return
+        nodes.push(h(list.ordered ? 'ol' : 'ul', { key: `${keyPrefix}l${index}` },
+          list.items.map((item, itemIndex) => h('li', { key: `${keyPrefix}l${index}-${itemIndex}` }, renderInline(item, `${keyPrefix}l${index}-${itemIndex}-`)))))
+        index += 1
+        list = null
+      }
+      for (const line of lines) {
+        const heading = /^(#{1,4})\s+(.+)$/.exec(line)
+        const bullet = /^\s*([-*]|\d+\.)\s+(.+)$/.exec(line)
+        if (heading !== null) {
+          flushParagraph(); flushList()
+          nodes.push(h('p', { key: `${keyPrefix}h${index}`, style: { fontWeight: 600 } }, renderInline(heading[2], `${keyPrefix}h${index}-`)))
+          index += 1
+        } else if (bullet !== null) {
+          flushParagraph()
+          const ordered = /\d/.test(bullet[1])
+          if (list === null || list.ordered !== ordered) { flushList(); list = { ordered, items: [] } }
+          list.items.push(bullet[2])
+        } else if (line.trim().length === 0) {
+          flushParagraph(); flushList()
+        } else {
+          flushList()
+          paragraph.push(line.trim())
+        }
+      }
+      flushParagraph(); flushList()
+      return nodes
+    }
+
+    function renderMarkdown(text) {
+      const nodes = []
+      const parts = text.split('```')
+      for (let index = 0; index < parts.length; index += 1) {
+        const part = parts[index]
+        if (index % 2 === 1) {
+          const body = part.replace(/^[^\n]*\n?/, '')
+          nodes.push(h('pre', { key: `c${index}` }, h('code', null, body.replace(/\n$/, ''))))
+        } else if (part.trim().length > 0) {
+          nodes.push(...renderProse(part, `t${index}-`))
+        }
+      }
+      return nodes
+    }
+
+    // ---- card --------------------------------------------------------------
+
+    function readJson(key, fallback) {
+      try {
+        const raw = window.localStorage.getItem(key)
+        if (raw === null) return fallback
+        const parsed = JSON.parse(raw)
+        return parsed !== null && typeof parsed === 'object' ? parsed : fallback
+      } catch {
+        return fallback
+      }
+    }
+
+    function writeJson(key, value) {
+      try { window.localStorage.setItem(key, JSON.stringify(value)) } catch { /* storage off */ }
+    }
+
+    function readSize() {
+      const size = readJson(SIZE_KEY, null)
+      if (size === null || typeof size.w !== 'number' || typeof size.h !== 'number') return { ...DEFAULT_SIZE }
+      return {
+        w: Math.min(MAX_W, Math.max(MIN_W, Math.round(size.w))),
+        h: Math.min(MAX_H, Math.max(MIN_H, Math.round(size.h))),
+      }
+    }
+
+    function readPosition() {
+      const position = readJson(POS_KEY, null)
+      if (position === null || typeof position.dx !== 'number' || typeof position.dy !== 'number') return { dx: 0, dy: 0 }
+      return { dx: position.dx, dy: position.dy }
+    }
+
+    function sessionElement(sessionId) {
+      let fallback = null
+      for (const element of document.querySelectorAll(CONV)) {
+        if (element.getAttribute('data-conversation-session') !== sessionId) continue
+        const rect = element.getBoundingClientRect()
+        if (rect.width > 0 && rect.height > 0) return element
+        fallback ??= element
+      }
+      return fallback
+    }
+
+    function bandOf(sessionId) {
+      const root = sessionElement(sessionId)
+      if (root === null) return null
+      const scroll = root.closest('[data-conversation-scroll]') ?? root.querySelector('[data-conversation-scroll]')
+      if (scroll === null) return null
+      const rect = scroll.getBoundingClientRect()
+      if (rect.width < 200 || rect.height < 160) return null
+      const layer = document.querySelector(LAYER)
+      if (layer === null) return null
+      const frame = layer.getBoundingClientRect()
+      return {
+        left: rect.left - frame.left,
+        top: rect.top - frame.top,
+        right: rect.right - frame.left,
+        bottom: rect.bottom - frame.top,
+        width: rect.width,
+        height: rect.height,
+        frameW: frame.width,
+        frameH: frame.height,
+      }
+    }
+
+    function clamp(value, low, high) {
+      if (high < low) return low
+      return Math.min(Math.max(value, low), high)
+    }
+
+    function QuickAskCard({ ctx, t }) {
+      const snap = useSyncExternalStore(subscribe, snapshot, snapshot)
+      const sessionId = snap.openSessionId
+      const card = sessionId === null ? null : snap.cards.get(sessionId) ?? null
+      const lastThreadText = card !== null && card.thread.length > 0 ? card.thread[card.thread.length - 1].text : ''
+      const [tick, setTick] = useState(0)
+      const [size, setSize] = useState(readSize)
+      const [position, setPosition] = useState(readPosition)
+      const [dragging, setDragging] = useState(false)
+      const cardRef = useRef(null)
+      const threadRef = useRef(null)
+      const inputRef = useRef(null)
+      const dragRef = useRef(null)
+      const sizeRef = useRef(size)
+      const positionRef = useRef(position)
+      sizeRef.current = size
+      positionRef.current = position
+
+      useEffect(() => {
+        const timer = window.setInterval(() => setTick((value) => value + 1), 300)
+        window.addEventListener('resize', () => setTick((value) => value + 1))
+        return () => window.clearInterval(timer)
+      }, [])
+
+      useEffect(() => {
+        if (card === null || card.busy) return
+        const timer = window.setTimeout(() => { inputRef.current?.focus() }, 30)
+        return () => window.clearTimeout(timer)
+      }, [sessionId, card === null])
+
+      useEffect(() => {
+        const node = threadRef.current
+        if (node === null) return
+        node.scrollTop = node.scrollHeight
+      }, [card?.thread.length, lastThreadText, card?.busy])
+
+      useEffect(() => {
+        const node = cardRef.current
+        if (node === null) return
+        const observer = new ResizeObserver(() => {
+          const width = Math.round(node.offsetWidth)
+          const height = Math.round(node.offsetHeight)
+          if (width < MIN_W || height < MIN_H) return
+          const next = { w: clamp(width, MIN_W, MAX_W), h: clamp(height, MIN_H, MAX_H) }
+          if (next.w !== sizeRef.current.w || next.h !== sizeRef.current.h) {
+            setSize(next)
+            writeJson(SIZE_KEY, next)
+          }
+        })
+        observer.observe(node)
+        return () => observer.disconnect()
+      }, [sessionId, card === null])
+
+      if (sessionId === null || card === null) return null
+      const band = bandOf(sessionId)
+      if (band === null) return null
+
+      const width = Math.min(size.w, Math.max(MIN_W, band.frameW - 24))
+      const height = Math.min(size.h, Math.max(MIN_H, band.frameH - 24))
+      const baseLeft = band.right - width - 12
+      const baseTop = band.top + 92
+      const left = clamp(baseLeft + position.dx, 8, band.frameW - width - 8)
+      const top = clamp(baseTop + position.dy, 8, band.frameH - height - 8)
+
+      const onHeaderPointerDown = (event) => {
+        if (event.button !== 0) return
+        if (event.target.closest?.('button, a, textarea, input')) return
+        event.preventDefault()
+        event.currentTarget.setPointerCapture(event.pointerId)
+        dragRef.current = {
+          id: event.pointerId,
+          x: event.clientX,
+          y: event.clientY,
+          dx: positionRef.current.dx,
+          dy: positionRef.current.dy,
+        }
+        setDragging(true)
+      }
+      const onHeaderPointerMove = (event) => {
+        const drag = dragRef.current
+        if (drag === null || drag.id !== event.pointerId) return
+        const dx = clamp(drag.dx + (event.clientX - drag.x), 8 - baseLeft, band.frameW - width - 8 - baseLeft)
+        const dy = clamp(drag.dy + (event.clientY - drag.y), 8 - baseTop, band.frameH - height - 8 - baseTop)
+        setPosition({ dx, dy })
+      }
+      const onHeaderPointerUp = (event) => {
+        const drag = dragRef.current
+        if (drag === null || drag.id !== event.pointerId) return
+        dragRef.current = null
+        setDragging(false)
+        if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+        setPosition((value) => { writeJson(POS_KEY, value); return value })
+      }
+
+      const thread = card.thread
+      const lastMessage = thread[thread.length - 1]
+      const showWaiting = card.busy && (lastMessage === undefined || lastMessage.role !== 'assistant' || lastMessage.text.length === 0)
+
+      return h('div', {
+        ref: cardRef,
+        className: 'qa_card',
+        style: { left: `${Math.round(left)}px`, top: `${Math.round(top)}px`, width: `${width}px`, height: `${height}px` },
+        role: 'dialog',
+        'aria-label': t('ask.trigger'),
+        'data-quick-ask': '',
+        'data-expanded': card.expanded ? '' : undefined,
+      },
+      h('div', {
+        className: 'qa_head',
+        'data-dragging': dragging ? '' : undefined,
+        onPointerDown: onHeaderPointerDown,
+        onPointerMove: onHeaderPointerMove,
+        onPointerUp: onHeaderPointerUp,
+        onPointerCancel: onHeaderPointerUp,
+      },
+      h('span', { className: 'qa_grip', 'aria-hidden': 'true' }),
+      h('button', {
+        type: 'button',
+        className: 'qa_x',
+        'aria-label': t('ask.close'),
+        title: t('ask.close'),
+        onClick: () => closeCard(sessionId),
+      }, '×')),
+      card.quote.length > 0 ? h('div', {
+        className: 'qa_quote',
+        onClick: () => patchCard(sessionId, { expanded: !card.expanded }),
+      },
+      h('span', { className: 'qa_qtext', title: card.quote }, card.quote),
+      h('button', {
+        type: 'button',
+        className: 'qa_qx',
+        'aria-label': t('ask.removeQuote'),
+        title: t('ask.removeQuote'),
+        onClick: (event) => {
+          event.stopPropagation()
+          patchCard(sessionId, { quote: '', expanded: false })
+        },
+      }, '×')) : null,
+      h('div', { className: 'qa_thread', ref: threadRef },
+        thread.map((message, index) => {
+          if (message.role === 'user') return h('div', { key: `u${index}`, className: 'qa_u' }, message.text)
+          if (message.text.length === 0) return null
+          return h('div', { key: `a${index}`, className: 'qa_a' }, renderMarkdown(message.text))
+        }),
+        showWaiting ? h('div', { className: 'qa_wait', 'aria-hidden': 'true' }) : null),
+      card.error !== null ? h('div', { className: 'qa_err' },
+        h('span', null, card.error),
+        h('button', { type: 'button', className: 'qa_retry', onClick: () => retry(sessionId) }, t('ask.retry'))) : null,
+      h('div', { className: 'qa_compose' },
+        h('textarea', {
+          ref: inputRef,
+          className: 'qa_input',
+          rows: 1,
+          placeholder: t('ask.placeholder'),
+          value: card.draft,
+          onChange: (event) => {
+            const value = event.target.value
+            patchCard(sessionId, { draft: value })
+            const node = event.target
+            node.style.height = 'auto'
+            node.style.height = `${Math.min(120, node.scrollHeight)}px`
+          },
+          onKeyDown: (event) => {
+            if (event.key !== 'Enter' || event.shiftKey) return
+            if (event.nativeEvent?.isComposing === true || event.nativeEvent?.keyCode === 229) return
+            event.preventDefault()
+            send(sessionId)
+          },
+        }),
+        card.busy
+          ? h('button', {
+            type: 'button',
+            className: 'qa_send',
+            'data-stop': '',
+            'aria-label': t('ask.stop'),
+            title: t('ask.stop'),
+            onClick: () => abortAsk(sessionId),
+          }, '■')
+          : h('button', {
+            type: 'button',
+            className: 'qa_send',
+            'aria-label': t('ask.send'),
+            title: t('ask.send'),
+            disabled: card.draft.trim().length === 0,
+            onClick: () => send(sessionId),
+          }, '↑')))
+    }
+
+    // ---- settings ----------------------------------------------------------
+
+    function QuickAskSettings({ ctx, t, catalog }) {
+      const [form, setForm] = useState(null)
+      const [note, setNote] = useState('')
+      const [busy, setBusy] = useState(false)
+
+      const store = catalog?.store ?? null
+      const subscribeCatalog = useCallback((listener) => (store === null ? () => {} : store.subscribe(listener)), [store])
+      const readCatalog = useCallback(() => (store === null ? { status: 'idle', value: null } : store.getSnapshot()), [store])
+      const catalogState = useSyncExternalStore(subscribeCatalog, readCatalog, readCatalog)
+
+      useEffect(() => {
+        let alive = true
+        fetch(SETTINGS_URL, { headers: { accept: 'application/json' } })
+          .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
+          .then((data) => {
+            if (!alive) return
+            setForm({ provider: data.provider ?? '', model: data.model ?? '' })
+          })
+          .catch(() => { if (alive) setNote('') })
+        try { void catalog?.load?.() } catch { /* catalog offline */ }
+        return () => { alive = false }
+      }, [catalog])
+
+      const groups = Array.isArray(catalogState?.value?.groups) ? catalogState.value.groups : []
+      const provider = form?.provider ?? ''
+      const models = groups.find((group) => group.id === provider)?.models ?? []
+
+      const save = async () => {
+        if (form === null || busy) return
+        setBusy(true)
+        setNote('')
+        try {
+          const response = await fetch(SETTINGS_URL, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ provider: form.provider, model: form.model }),
+          })
+          if (!response.ok) throw new Error(`HTTP ${response.status}`)
+          setNote(t('settings.saved'))
+          trail('settings-save', { provider: form.provider })
+        } catch (error) {
+          setNote(String(error?.message ?? error))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      if (form === null) return h('div', { className: 'qa_set' }, h('span', { className: 'qa_setNote' }, t('settings.loading')))
+      const option = (value, label) => h('option', { key: value, value }, label)
+      return h('div', { className: 'qa_set' },
+        h('div', { className: 'qa_setRow' },
+          h('span', { className: 'qa_setLabel' }, t('settings.provider')),
+          h('select', {
+            className: 'qa_setSelect',
+            value: form.provider,
+            onChange: (event) => setForm({ provider: event.target.value, model: '' }),
+          },
+          option('', t('settings.follow')),
+          groups.map((group) => option(group.id, group.name ?? group.id)))),
+        h('div', { className: 'qa_setRow' },
+          h('span', { className: 'qa_setLabel' }, t('settings.model')),
+          h('select', {
+            className: 'qa_setSelect',
+            value: form.model,
+            disabled: form.provider.length === 0,
+            onChange: (event) => setForm({ ...form, model: event.target.value }),
+          },
+          option('', ''),
+          models.map((model) => option(model.id, model.name ?? model.id)))),
+        h('div', { className: 'qa_setActions' },
+          h('button', { type: 'button', className: 'qa_setSave', disabled: busy, onClick: () => { void save() } }, t('settings.save')),
+          note.length > 0 ? h('span', { className: 'qa_setNote' }, note) : null))
+    }
+
+    return {
+      inject: ['slots', 'locale', 'sessions'],
+      apply(ctx) {
+        const t = typeof ctx.locale?.bind === 'function'
+          ? ctx.locale.bind(NS)
+          : (key) => zh[key] ?? key
+        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'quick-ask: dictionaries')
+
+        ctx.effect(() => {
+          const style = document.createElement('style')
+          style.dataset.plugin = '@local/quick-ask'
+          style.textContent = CSS
+          document.head.appendChild(style)
+          return () => { style.remove() }
+        }, 'quick-ask: stylesheet')
+
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay',
+          id: '@local/quick-ask/pill',
+          order: 890,
+          locale: NS,
+        }, (props) => h(CompanionPill, { ctx, t: props.t })))
+
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay',
+          id: '@local/quick-ask/card',
+          order: 891,
+          locale: NS,
+        }, (props) => h(QuickAskCard, { ctx, t: props.t })))
+
+        try {
+          ctx.inject(['modelDirectories'], (scope) => {
+            const catalog = scope.modelDirectories?.catalog ?? null
+            scope.slots.inject('settings.section', () => scope.slots.register({
+              name: 'settings.section',
+              id: 'quick-ask',
+              order: 63,
+              label: () => t('settings.nav'),
+              locale: NS,
+            }, (props) => h(QuickAskSettings, { ctx: scope, t: props.t, catalog })))
+          })
+        } catch (error) {
+          console.error(LOG, 'settings section failed', error)
+        }
+
+        trail('client-loaded', {})
+        console.log(LOG, 'registered')
+      },
+    }
+  },
+})

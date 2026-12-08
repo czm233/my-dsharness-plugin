@@ -1,0 +1,261 @@
+/**
+ * Host half of Quick Ask (临时提问).
+ *
+ * The floating card is a browser-only surface; this half owns the one thing it
+ * cannot do safely itself: call a model without creating a Session. Every ask
+ * is a single `llm.stream` round trip with the quote as system context and the
+ * card's own thread as messages, so nothing lands in the session log, the
+ * sidebar, or the workspace.
+ *
+ * Routes:
+ * - POST /api/quick-ask/ask       NDJSON stream: {type:"delta"|"done"|"error"}
+ * - GET/POST /api/quick-ask/settings
+ * - POST /api/quick-ask/log       bounded client diagnostics (no DevTools here)
+ */
+
+import { randomUUID } from 'node:crypto'
+import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const HOME = process.env.HOME ?? '.'
+const DIR = join(HOME, 'Library', 'Application Support', 'dsh-quick-ask')
+const LOG_FILE = join(DIR, 'client-events.jsonl')
+const SETTINGS_FILE = join(DIR, 'settings.json')
+const MAX_LOG_BYTES = 2 * 1024 * 1024
+
+const DEFAULTS = { provider: '', model: '', maxTokens: 900 }
+const MAX_QUOTE = 8000
+const MAX_MESSAGE = 8000
+const MAX_MESSAGES = 20
+
+const SYSTEM_PROMPT = [
+  '你是一个即问即答的助手。用户从正在进行的对话里引用了一段文字，然后向你提问。',
+  '只回答与这段引用相关的问题，回答要短、直接、可读。',
+  '用户使用什么语言就用什么语言回答。',
+  '可以用 Markdown，但不要写开场白、不要复述引用、不要附加无关建议。',
+].join('\n')
+
+/** Append one bounded diagnostics line; never throws into the request path. */
+function trace(event, extra = {}) {
+  try {
+    mkdirSync(DIR, { recursive: true })
+    try {
+      if (statSync(LOG_FILE).size > MAX_LOG_BYTES) renameSync(LOG_FILE, join(DIR, 'client-events.1.jsonl'))
+    } catch { /* missing file is the normal case */ }
+    const line = JSON.stringify({ t: new Date().toISOString(), event, ...extra })
+    appendFileSync(LOG_FILE, `${line.slice(0, 2000)}\n`)
+  } catch { /* diagnostics only */ }
+}
+
+function readSettings() {
+  try {
+    const parsed = JSON.parse(readFileSync(SETTINGS_FILE, 'utf8'))
+    return parsed !== null && typeof parsed === 'object' ? { ...DEFAULTS, ...parsed } : { ...DEFAULTS }
+  } catch {
+    return { ...DEFAULTS }
+  }
+}
+
+function writeSettings(next) {
+  try {
+    mkdirSync(DIR, { recursive: true })
+    writeFileSync(SETTINGS_FILE, JSON.stringify(next, null, 2), 'utf8')
+    return true
+  } catch {
+    return false
+  }
+}
+
+function sanitizeSettings(input) {
+  const out = {}
+  if (input === null || typeof input !== 'object') return out
+  if (typeof input.provider === 'string') out.provider = input.provider.trim().slice(0, 200)
+  if (typeof input.model === 'string') out.model = input.model.trim().slice(0, 200)
+  if (input.maxTokens !== undefined) {
+    const value = Math.round(Number(input.maxTokens))
+    if (Number.isFinite(value)) out.maxTokens = Math.min(4000, Math.max(64, value))
+  }
+  return out
+}
+
+function textOf(message) {
+  if (message === null || typeof message !== 'object') return null
+  if (message.role !== 'user' && message.role !== 'assistant') return null
+  if (typeof message.text !== 'string') return null
+  const text = message.text.trim()
+  if (text.length === 0 || text.length > MAX_MESSAGE) return null
+  return { role: message.role, text }
+}
+
+/** Resolve the model: plugin settings first, then the calling session, then the default. */
+function resolveModel(ctx, body) {
+  const settings = readSettings()
+  if (settings.provider.length > 0 && settings.model.length > 0) {
+    return { provider: settings.provider, model: settings.model, source: 'settings' }
+  }
+  const session = body?.session
+  if (session !== null && typeof session === 'object'
+    && typeof session.provider === 'string' && session.provider.length > 0
+    && typeof session.model === 'string' && session.model.length > 0) {
+    return { provider: session.provider, model: session.model, source: 'session' }
+  }
+  try {
+    const fallback = ctx.get('agentDefaultModel')?.currentSelection?.()
+    if (typeof fallback?.provider === 'string' && fallback.provider.length > 0
+      && typeof fallback?.model === 'string' && fallback.model.length > 0) {
+      return { provider: fallback.provider, model: fallback.model, source: 'default' }
+    }
+  } catch { /* service unavailable — reported as an error below */ }
+  return null
+}
+
+function jsonResponse(status, value) {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+  })
+}
+
+/**
+ * Stream one answer as NDJSON lines so the card can paint before the model finishes.
+ * @param ctx - Host context.
+ * @param request - buffered POST request.
+ * @returns streaming response.
+ */
+async function handleAsk(ctx, request) {
+  let body
+  try {
+    body = await request.json()
+  } catch {
+    return jsonResponse(400, { error: 'invalid json' })
+  }
+
+  const quote = typeof body?.quote === 'string' ? body.quote.trim() : ''
+  if (quote.length === 0) return jsonResponse(400, { error: 'quote is empty' })
+  if (quote.length > MAX_QUOTE) return jsonResponse(400, { error: 'quote is too long' })
+  const messages = Array.isArray(body?.messages) ? body.messages.map(textOf).filter(Boolean).slice(-MAX_MESSAGES) : []
+  if (messages.length === 0) return jsonResponse(400, { error: 'no question' })
+
+  const llm = typeof ctx.get === 'function' ? ctx.get('llm') : undefined
+  if (llm === undefined || typeof llm.stream !== 'function') return jsonResponse(503, { error: '模型服务不可用' })
+
+  const selection = resolveModel(ctx, body)
+  if (selection === null) return jsonResponse(409, { error: '没有可用的模型，请先在设置里选一个' })
+
+  const settings = readSettings()
+  const maxTokens = Math.min(4000, Math.max(64, Number(settings.maxTokens) || DEFAULTS.maxTokens))
+  const abort = new AbortController()
+  const onAbort = () => abort.abort()
+  if (request.signal.aborted) abort.abort()
+  else request.signal.addEventListener('abort', onAbort, { once: true })
+
+  trace('ask-start', {
+    source: selection.source,
+    provider: selection.provider,
+    model: selection.model,
+    quoteChars: quote.length,
+    messages: messages.length,
+  })
+
+  const encoder = new TextEncoder()
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (value) => controller.enqueue(encoder.encode(`${JSON.stringify(value)}\n`))
+      let text = ''
+      try {
+        const upstream = llm.stream({
+          provider: selection.provider,
+          model: selection.model,
+          maxTokens,
+          messages: [
+            { id: randomUUID(), role: 'system', content: [{ type: 'text', text: `${SYSTEM_PROMPT}\n\n引用原文：\n<<<\n${quote}\n>>>` }] },
+            ...messages.map((message) => ({
+              id: randomUUID(),
+              role: message.role,
+              content: [{ type: 'text', text: message.text }],
+            })),
+          ],
+          signal: abort.signal,
+        })
+        for await (const chunk of upstream) {
+          if (chunk?.type === 'text-delta') {
+            text += chunk.text
+            send({ type: 'delta', text: chunk.text })
+          } else if (chunk?.type === 'finish' && chunk.reason?.kind === 'error') {
+            throw new Error(chunk.reason?.failure?.message ?? 'model error')
+          }
+        }
+        send({ type: 'done' })
+        trace('ask-done', { chars: text.length })
+      } catch (error) {
+        const message = String(error?.message ?? error)
+        try { send({ type: 'error', message }) } catch { /* the peer is gone */ }
+        trace('ask-error', { message })
+      } finally {
+        try { controller.close() } catch { /* already closed */ }
+        request.signal.removeEventListener('abort', onAbort)
+      }
+    },
+    cancel() {
+      abort.abort()
+      trace('ask-cancel', {})
+    },
+  })
+
+  return new Response(stream, {
+    headers: {
+      'content-type': 'application/x-ndjson; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-accel-buffering': 'no',
+    },
+  })
+}
+
+function handleSettings(request) {
+  if (request.method === 'GET') {
+    const settings = readSettings()
+    return jsonResponse(200, {
+      provider: settings.provider,
+      model: settings.model,
+      maxTokens: settings.maxTokens,
+    })
+  }
+  return request.json().then((body) => {
+    const next = { ...readSettings(), ...sanitizeSettings(body?.settings ?? body) }
+    if (next.provider.length === 0) next.model = ''
+    writeSettings(next)
+    trace('settings-saved', { provider: next.provider, model: next.model })
+    return jsonResponse(200, next)
+  }).catch(() => jsonResponse(400, { error: 'invalid json' }))
+}
+
+function handleLog(request) {
+  return request.json().then((body) => {
+    const lines = Array.isArray(body?.lines) ? body.lines.slice(0, 200) : []
+    for (const line of lines) trace('client', line !== null && typeof line === 'object' ? line : { value: String(line) })
+    return new Response(null, { status: 204 })
+  }).catch(() => new Response(null, { status: 204 }))
+}
+
+export function apply(ctx) {
+  if (typeof ctx.inject !== 'function') return
+  ctx.inject(['connection'], (child) => {
+    const routes = [
+      { path: '/api/quick-ask/ask', methods: ['POST'], fetch: (request) => handleAsk(ctx, request), name: 'quick-ask: ask route' },
+      { path: '/api/quick-ask/settings', methods: ['GET', 'POST'], fetch: (request) => handleSettings(request), name: 'quick-ask: settings route' },
+      { path: '/api/quick-ask/log', methods: ['POST'], fetch: (request) => handleLog(request), name: 'quick-ask: log route' },
+    ]
+    for (const route of routes) {
+      child.effect(() => {
+        const dispose = child.connection.fetch.register({
+          path: route.path,
+          methods: route.methods,
+          requestBody: 'buffered',
+          fetch: route.fetch,
+        })
+        return () => { if (typeof dispose === 'function') dispose() }
+      }, route.name)
+    }
+  })
+  trace('boot', {})
+}
