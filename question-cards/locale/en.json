@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Question cards",
+    "description": "Replaces the question panel's option rows with large vertical cards standing side by side, like three playing cards; pick one and send, with free-text input kept below. Multi-select, multi-question paging and plan review stay on the official panel; uninstalling restores the stock look."
+  }
+}

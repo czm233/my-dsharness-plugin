@@ -1,0 +1,32 @@
+{
+  "name": "@local/question-cards",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "提问面板换成竖向大卡片：选项从横条改成并排的竖卡片，点卡再发送；多题、多选、计划确认仍交给官方面板。",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}
