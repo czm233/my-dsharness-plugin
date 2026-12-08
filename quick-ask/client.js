@@ -92,11 +92,15 @@ window.__ModuleLoader__.load({
 .qa_x{flex:none;width:20px;height:20px;border:0;border-radius:6px;background:transparent;padding:0;
   color:var(--dsw-alias-label-tertiary,#888);font:500 14px/20px -apple-system,BlinkMacSystemFont,sans-serif;cursor:pointer}
 .qa_x:hover{background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.06));color:var(--dsw-alias-label-primary)}
-.qa_context{flex:none;max-height:96px;overflow:auto;margin:6px 10px 0;padding:6px 8px;
-  border-left:2px solid var(--dsw-alias-border-l2,#0000001a);background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.03));
-  border-radius:6px;font:var(--dsw-font-xs-12,12px/1.5 -apple-system,sans-serif);color:var(--dsw-alias-label-tertiary,#777);
-  white-space:pre-wrap;word-break:break-word;user-select:text;-webkit-user-select:text}
-.qa_contextLabel{display:block;margin-bottom:2px;color:var(--dsw-alias-label-tertiary,#999);font-weight:600}
+.qa_context{flex:none;margin:6px 10px 0;border-left:2px solid var(--dsw-alias-border-l2,#0000001a);
+  background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.03));border-radius:6px;overflow:hidden}
+.qa_contextToggle{display:flex;align-items:center;gap:6px;width:100%;padding:4px 8px;border:0;background:transparent;
+  color:var(--dsw-alias-label-tertiary,#888);font:var(--dsw-font-xs-12,12px/1.5 -apple-system,sans-serif);cursor:pointer;text-align:left}
+.qa_contextToggle:hover{color:var(--dsw-alias-label-secondary,#555)}
+.qa_contextChevron{font-size:9px;opacity:.8}
+.qa_contextText{max-height:120px;overflow:auto;padding:0 8px 6px;color:var(--dsw-alias-label-tertiary,#777);
+  font:var(--dsw-font-xs-12,12px/1.5 -apple-system,sans-serif);white-space:pre-wrap;word-break:break-word;
+  user-select:text;-webkit-user-select:text}
 .qa_quote{flex:none;display:flex;align-items:flex-start;gap:6px;margin:8px 10px 0;padding:6px 8px;
   border-radius:8px;background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.04));cursor:pointer}
 .qa_qtext{flex:1;min-width:0;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-secondary);
@@ -220,6 +224,7 @@ window.__ModuleLoader__.load({
         context,
         model: resolveSessionModel(ctx, sessionId),
         thread: [],
+        contextOpen: false,
         draft: '',
         busy: false,
         error: null,
@@ -852,9 +857,16 @@ window.__ModuleLoader__.load({
           patchCard(sessionId, { quote: '', context: '', expanded: false })
         },
       }, '×')) : null,
-      card.context.length > 0 ? h('div', { className: 'qa_context', title: card.context },
-        h('span', { className: 'qa_contextLabel' }, t('ask.context')),
-        card.context) : null,
+      card.context.length > 0 ? h('div', { className: 'qa_context' },
+        h('button', {
+          type: 'button',
+          className: 'qa_contextToggle',
+          'aria-expanded': card.contextOpen ? 'true' : 'false',
+          onClick: () => patchCard(sessionId, { contextOpen: !card.contextOpen }),
+        },
+        h('span', { className: 'qa_contextChevron' }, card.contextOpen ? '▾' : '▸'),
+        t('ask.context')),
+        card.contextOpen ? h('div', { className: 'qa_contextText' }, card.context) : null) : null,
       h('div', { className: 'qa_thread', ref: threadRef },
         thread.map((message, index) => {
           if (message.role === 'user') return h('div', { key: `u${index}`, className: 'qa_u' }, message.text)
