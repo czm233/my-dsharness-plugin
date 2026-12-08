@@ -49,6 +49,8 @@
 
 ## 另一台电脑补装步骤
 
+**最快路径**：把 [SYNC-PROMPT.md](SYNC-PROMPT.md) 里的提示词整段粘给那台电脑的 DSH，它用 `node scripts/check-installed.mjs` 判定（退出码 0 = 装齐）并自己补齐。下面是手工做法。
+
 1. 本仓库 `git pull`，确认 `cordis.patch.yml` 的 `plugin-market.indexes` 已登记本仓库 raw 地址（详见 [WINDOWS-SETUP.md](WINDOWS-SETUP.md)）；
 2. 商店里逐个安装上表全部自研插件（target = 目录名）；
 3. 按 npm 包名安装 3 个第三方插件；
