@@ -14,6 +14,30 @@ const path = require('node:path')
 const vm = require('node:vm')
 
 const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'client.js'), 'utf8')
+const APP_ASAR = '/Applications/DeepSeek Harness.app/Contents/Resources/app.asar'
+
+/** Read one file out of app.asar without depending on the asar package. */
+function asarReader(file) {
+  const fd = fs.openSync(file, 'r')
+  const head = Buffer.alloc(16)
+  fs.readSync(fd, head, 0, 16, 0)
+  const headerSize = head.readUInt32LE(4)
+  const raw = Buffer.alloc(headerSize)
+  fs.readSync(fd, raw, 0, headerSize, 8)
+  const header = JSON.parse(raw.slice(raw.indexOf(0x7b), raw.lastIndexOf(0x7d) + 1).toString())
+  const base = 8 + headerSize
+  return (entryPath) => {
+    let node = header
+    for (const segment of entryPath.split('/')) {
+      node = node.files?.[segment]
+      if (node === undefined) return null
+    }
+    if (node.offset === undefined) return null
+    const body = Buffer.alloc(node.size)
+    fs.readSync(fd, body, 0, node.size, base + Number(node.offset))
+    return body.toString('utf8')
+  }
+}
 
 let failures = 0
 function check(name, condition, detail) {
@@ -59,9 +83,12 @@ function main() {
   const head = { children: [], appendChild(node) { this.children.push(node); styles.push(node) }, removeChild() {} }
   const layer = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900 }) }
   const scroll = { getBoundingClientRect: () => ({ left: 120, top: 40, width: 820, height: 760, right: 940, bottom: 800 }) }
+  let sessionVisible = true
   const root = {
     getAttribute: (name) => (name === 'data-conversation-session' ? 's1' : null),
-    getBoundingClientRect: () => ({ left: 120, top: 40, width: 820, height: 760, right: 940, bottom: 800 }),
+    getBoundingClientRect: () => (sessionVisible
+      ? { left: 120, top: 40, width: 820, height: 760, right: 940, bottom: 800 }
+      : { left: 120, top: 40, width: 0, height: 0, right: 120, bottom: 40 }),
     closest: (selector) => (selector === '[data-conversation-scroll]' ? scroll : null),
     querySelector: () => null,
     querySelectorAll: () => [],
@@ -155,7 +182,7 @@ function main() {
 
   mod.__test.openCard(ctx, 's1', '引用的原文')
   const state = mod.__test.snapshot()
-  check('card opened for session', state.openSessionId === 's1' && state.cards.get('s1').quote === '引用的原文')
+  check('card opened for session', state.cards.has('s1') && state.cards.get('s1').quote === '引用的原文')
 
   let tree = cardSlot.component({ t: (key) => key })
   if (tree !== null && typeof tree.tag === 'function') tree = tree.tag(tree.props)
@@ -179,8 +206,34 @@ function main() {
   const offscreen = mod.__test.pillPlacement({ left: 0, top: 0, width: 800, height: 260 }, { left: 700, top: 200, right: 795, bottom: 230, width: 95, height: 30 }, 84, 27)
   check('pill hides when there is no room', offscreen === null)
 
+  sessionVisible = false
+  const hiddenTree = cardSlot.component({ t: (key) => key })
+  const hidden = hiddenTree !== null && typeof hiddenTree.tag === 'function' ? hiddenTree.tag(hiddenTree.props) : hiddenTree
+  check('card hides when its session is not on screen', hidden === null)
+
+  sessionVisible = true
+  const restored = cardSlot.component({ t: (key) => key })
+  check('card returns when the session comes back', restored !== null)
+
   mod.__test.closeCard('s1')
   check('closing drops the thread', mod.__test.snapshot().cards.get('s1') === undefined)
+
+  if (fs.existsSync(APP_ASAR)) {
+    try {
+      const read = asarReader(APP_ASAR)
+      const chat = read('dsh/node_modules/@deepseek-ai/dsh-client-ui-chat/lib/client.js')
+      const conversation = read('dsh/node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js')
+      const quotes = read('dsh/node_modules/@deepseek-ai/dsh-message-quotes/lib/client.js')
+      check('quote surface still published', chat !== null && chat.includes('data-text-interaction-surface'))
+      check('surface still keyed by the active interaction', chat !== null && chat.includes('entryKey: textInteraction.active.id'))
+      check('conversation still marks its session', conversation !== null && conversation.includes('data-conversation-session'))
+      check('quote bar still keyed "quote"', quotes !== null && quotes.includes('key: "quote"'))
+    } catch (error) {
+      check('asar contract readable', false, String(error))
+    }
+  } else {
+    console.log('skip asar contract check (app not at the default path)')
+  }
 
   console.log(failures === 0 ? '\nall client checks passed' : `\n${failures} client check(s) failed`)
   process.exit(failures === 0 ? 0 : 1)

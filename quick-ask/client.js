@@ -159,7 +159,7 @@ window.__ModuleLoader__.load({
 
     const listeners = new Set()
     const controllers = new Map()
-    let state = { openSessionId: null, cards: new Map(), version: 0 }
+    let state = { cards: new Map(), version: 0 }
 
     function emit() {
       state = { ...state, version: state.version + 1 }
@@ -181,7 +181,7 @@ window.__ModuleLoader__.load({
 
     function putCard(sessionId, card) {
       state.cards.set(sessionId, card)
-      state = { ...state, openSessionId: sessionId, version: state.version + 1 }
+      state = { ...state, version: state.version + 1 }
       for (const listener of listeners) listener()
     }
 
@@ -223,7 +223,6 @@ window.__ModuleLoader__.load({
     function closeCard(sessionId) {
       abortAsk(sessionId)
       state.cards.delete(sessionId)
-      if (state.openSessionId === sessionId) state.openSessionId = null
       emit()
       trail('card-close', {})
     }
@@ -331,6 +330,11 @@ window.__ModuleLoader__.load({
         finishAsk(sessionId, null)
       } catch (error) {
         if (error?.name === 'AbortError') {
+          const after = cardOf(sessionId)
+          if (after !== null) {
+            const thread = after.thread.filter((message, index) => !(index === after.thread.length - 1 && message.role === 'assistant' && message.text.length === 0))
+            patchCard(sessionId, { thread })
+          }
           finishAsk(sessionId, null)
           return
         }
@@ -638,9 +642,20 @@ window.__ModuleLoader__.load({
       return Math.min(Math.max(value, low), high)
     }
 
+    /** The one card whose conversation is actually on screen right now. */
+    function visibleCardSession(cards) {
+      for (const element of document.querySelectorAll(CONV)) {
+        const id = element.getAttribute('data-conversation-session')
+        if (id === null || !cards.has(id)) continue
+        const rect = element.getBoundingClientRect()
+        if (rect.width > 0 && rect.height > 0) return id
+      }
+      return null
+    }
+
     function QuickAskCard({ ctx, t }) {
       const snap = useSyncExternalStore(subscribe, snapshot, snapshot)
-      const sessionId = snap.openSessionId
+      const sessionId = visibleCardSession(snap.cards)
       const card = sessionId === null ? null : snap.cards.get(sessionId) ?? null
       const lastThreadText = card !== null && card.thread.length > 0 ? card.thread[card.thread.length - 1].text : ''
       const [tick, setTick] = useState(0)
@@ -744,6 +759,11 @@ window.__ModuleLoader__.load({
         'aria-label': t('ask.trigger'),
         'data-quick-ask': '',
         'data-expanded': card.expanded ? '' : undefined,
+        onKeyDown: (event) => {
+          if (event.key !== 'Escape') return
+          event.stopPropagation()
+          closeCard(sessionId)
+        },
       },
       h('div', {
         className: 'qa_head',
@@ -798,7 +818,7 @@ window.__ModuleLoader__.load({
             patchCard(sessionId, { draft: value })
             const node = event.target
             node.style.height = 'auto'
-            node.style.height = `${Math.min(120, node.scrollHeight)}px`
+            node.style.height = value.length === 0 ? 'auto' : `${Math.min(120, node.scrollHeight)}px`
           },
           onKeyDown: (event) => {
             if (event.key !== 'Enter' || event.shiftKey) return
