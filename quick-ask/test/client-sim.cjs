@@ -219,7 +219,10 @@ async function main() {
   walk(tree, (node) => nodes.push(node))
   const card = nodes.find((node) => node.props?.className === 'qa_card')
   check('card renders for the visible session', card !== undefined)
-  check('card keeps the quote', textOf(tree).includes('引用的原文'))
+  check('card keeps the quote', textOf(tree).includes('“引用的原文”'))
+  check('card is titled 临时会话', nodes.some((node) => node.props?.className === 'qa_title' && node.children?.includes('ask.title')))
+  check('quote no longer carries its own remove button', nodes.every((node) => node.props?.className !== 'qa_qx'))
+  check('close lives in the title bar', nodes.some((node) => node.props?.className === 'qa_x'))
   const quoteRow = nodes.find((node) => node.props?.className === 'qa_quote')
   check('context starts folded under the quote row', quoteRow !== undefined
     && !nodes.some((node) => node.props?.className === 'qa_contextText')

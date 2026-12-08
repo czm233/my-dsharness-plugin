@@ -44,7 +44,7 @@ window.__ModuleLoader__.load({
       'ask.send': '发送',
       'ask.stop': '停止',
       'ask.close': '关闭',
-      'ask.removeQuote': '移除引用',
+      'ask.title': '临时会话',
       'ask.retry': '重试',
       'ask.empty': '引用已移除',
       'ask.context': '上下文',
@@ -62,7 +62,7 @@ window.__ModuleLoader__.load({
       'ask.send': 'Send',
       'ask.stop': 'Stop',
       'ask.close': 'Close',
-      'ask.removeQuote': 'Remove quote',
+      'ask.title': 'Quick session',
       'ask.retry': 'Retry',
       'ask.empty': 'Quote removed',
       'ask.context': 'Context',
@@ -88,7 +88,8 @@ window.__ModuleLoader__.load({
 .qa_head{flex:none;height:30px;display:flex;align-items:center;gap:6px;padding:0 8px 0 12px;
   cursor:grab;user-select:none;-webkit-user-select:none;border-bottom:1px solid var(--dsw-alias-border-l1,#0000000d)}
 .qa_head[data-dragging]{cursor:grabbing}
-.qa_grip{flex:1;height:3px;max-width:44px;border-radius:2px;background:var(--dsw-alias-border-l2,#0000001a)}
+.qa_title{flex:1;min-width:0;font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .qa_x{flex:none;width:20px;height:20px;border:0;border-radius:6px;background:transparent;padding:0;
   color:var(--dsw-alias-label-tertiary,#888);font:500 14px/20px -apple-system,BlinkMacSystemFont,sans-serif;cursor:pointer}
 .qa_x:hover{background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.06));color:var(--dsw-alias-label-primary)}
@@ -102,9 +103,6 @@ window.__ModuleLoader__.load({
 .qa_qtext{flex:1;min-width:0;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-secondary);
   white-space:pre-wrap;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .qa_card[data-expanded] .qa_qtext{-webkit-line-clamp:8;max-height:160px;overflow:auto}
-.qa_qx{flex:none;width:18px;height:18px;border:0;border-radius:5px;background:transparent;padding:0;
-  color:var(--dsw-alias-label-tertiary,#888);font:500 13px/18px -apple-system,BlinkMacSystemFont,sans-serif;cursor:pointer}
-.qa_qx:hover{background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.06))}
 .qa_thread{flex:1;min-height:0;overflow:auto;padding:8px 12px 4px;display:flex;flex-direction:column;gap:8px}
 .qa_u{align-self:flex-end;max-width:88%;padding:5px 9px;border-radius:10px;font-size:12.5px;line-height:1.5;
   background:var(--dsw-alias-state-business-primary,#4d6bfe);color:#fff;white-space:pre-wrap;word-break:break-word}
@@ -841,7 +839,7 @@ window.__ModuleLoader__.load({
         onPointerUp: onHeaderPointerUp,
         onPointerCancel: onHeaderPointerUp,
       },
-      h('span', { className: 'qa_grip', 'aria-hidden': 'true' }),
+      h('span', { className: 'qa_title' }, t('ask.title')),
       h('button', {
         type: 'button',
         className: 'qa_x',
@@ -855,17 +853,7 @@ window.__ModuleLoader__.load({
         title: card.context.length > 0 ? t('ask.context') : undefined,
         onClick: () => toggleContext(sessionId),
       },
-      h('span', { className: 'qa_qtext', title: card.quote }, card.quote),
-      h('button', {
-        type: 'button',
-        className: 'qa_qx',
-        'aria-label': t('ask.removeQuote'),
-        title: t('ask.removeQuote'),
-        onClick: (event) => {
-          event.stopPropagation()
-          patchCard(sessionId, { quote: '', context: '', expanded: false })
-        },
-      }, '×')) : null,
+      h('span', { className: 'qa_qtext', title: card.quote }, `“${card.quote}”`)) : null,
       card.contextOpen && card.context.length > 0 ? h('div', { className: 'qa_contextText' }, card.context) : null,
       h('div', { className: 'qa_thread', ref: threadRef },
         thread.map((message, index) => {
