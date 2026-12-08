@@ -111,6 +111,22 @@ async function main() {
   check('conversation context reaches system prompt', upstream.messages[0].content[0].text.includes('门禁是项目里的审批关卡'))
   check('question reaches messages', upstream.messages[1].role === 'user' && upstream.messages[1].content[0].text === '这是什么意思？')
 
+  const multi = await callRoute(routes, '/api/quick-ask/ask', 'POST', {
+    session: { provider: 'session-p', model: 'session-m' },
+    quote: '会话',
+    messages: [
+      { role: 'user', text: '这是什么' },
+      { role: 'assistant', text: '这是会话。' },
+      { role: 'user', text: '那 × 呢' },
+    ],
+  })
+  check('multi-turn ask succeeds', multi.status === 200, String(multi.status))
+  const multiUpstream = streamed.at(-1)
+  check('assistant history carries a source', multiUpstream.messages[2].role === 'assistant'
+    && multiUpstream.messages[2].source?.kind === 'model'
+    && multiUpstream.messages[2].source?.provider === 'session-p')
+  check('user history stays bare', multiUpstream.messages[1].source === undefined)
+
   const longContext = await callRoute(routes, '/api/quick-ask/ask', 'POST', {
     session: { provider: 'session-p', model: 'session-m' },
     quote: 'q',

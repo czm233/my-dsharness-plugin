@@ -185,6 +185,11 @@ async function handleAsk(ctx, request) {
               id: randomUUID(),
               role: message.role,
               content: [{ type: 'text', text: message.text }],
+              // Adapters read `source` on assistant history (pi-ai: source.replayState,
+              // deepseek: source.kind); a bare assistant message breaks turn two.
+              ...(message.role === 'assistant'
+                ? { source: { kind: 'model', provider: selection.provider, model: selection.model } }
+                : {}),
             })),
           ],
           signal: abort.signal,

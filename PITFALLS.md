@@ -646,3 +646,11 @@ strings "/Applications/DeepSeek Harness.app/Contents/Resources/app.asar" | grep 
   - 伴生按钮的坐标要用官方浮层的 rect（用户看到的那个），不要用选区 range 的 rect（浮层会被 clamp 移位，两者不一致）。
   - 诊断落盘（`~/Library/Application Support/dsh-quick-ask/client-events.jsonl` 的 `pill-shown`/`pill-press`/`card-open`/`ask-*`）比让用户开控制台可靠，能直接看出是「按钮没出现」还是「点了没开卡」。
 - **要删什么**：如果官方以后开放划词浮层的多入口/自定义 action，卸载本插件的伴生按钮实现，改回官方槽位注册；本条随之更新。
+
+## 40. `llm.stream` 多轮时 assistant 历史必须带 `source`：否则第二轮报 `reading 'replayState'`（2026-12-08，quick-ask 0.1.0）
+
+- **现象**：浮窗第一问正常，第二问（把上一轮回答也发给模型）立刻报 `Cannot read properties of undefined (reading 'replayState')`，卡片里显示这行红字。
+- **根因**：`llm.stream` 的 messages 不是裸 `{role, content}`。pi-ai 适配器的 `toPiAssistant` 第一行就是 `const source = message.source; source.replayState ...`，deepseek 适配器的 `validateReplay` 也直接读 `message.source.kind`。只给 `role/content` 的 assistant 历史在第一轮不参与转换，所以第一问永远正常，第二轮才炸。
+- **当前兜底**：quick-ask 组 assistant 历史时补 `source: { kind: 'model', provider, model }`（走适配器的 foreign/degrade 路径，不伪造 replayState）；user 消息保持裸形状。
+- **踩到的坑**：这类错误只出现在「同一请求里带 assistant 历史」的路径上，host-sim 若只测单轮就永远发现不了；门禁必须至少有一条 user → assistant → user 的用例，并断言 assistant 消息带 `source.kind`。
+- **要删什么**：无需删除；若 DSH 以后允许裸 assistant 历史，可去掉 source 兜底并保留回归用例。
