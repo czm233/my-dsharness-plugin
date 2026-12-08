@@ -3023,7 +3023,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "commit": "b9e0217aa4f0edbac19ad3693f114248408cc749",
+            "commit": "92c28be046d17943b7f588bfad7260bafb085e4f",
             "path": "quick-ask"
           }
         }
