@@ -48,44 +48,30 @@ window.__ModuleLoader__.load({
 
       .qc-card {
         position: relative;
-        aspect-ratio: 63 / 88;
-        padding: 3px;
+        aspect-ratio: 3 / 5;
+        padding: 0;
         border: none;
+        background: none;
         cursor: pointer;
-        filter: drop-shadow(0 0 8px rgba(150, 120, 255, .18));
-        background: linear-gradient(150deg, #b9a7ff 0%, #f2c6ff 22%, #e9f0ff 40%, #8fe6ff 58%, #c9b8ff 78%, #f0d9a6 100%);
-        clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
+        filter: drop-shadow(0 0 10px rgba(150, 120, 255, .22));
         transition: filter .16s, transform .16s;
       }
+      .qc-frame { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
       .qc-face {
-        width: 100%; height: 100%;
+        position: absolute; inset: 0;
         display: flex; flex-direction: column; align-items: center; justify-content: center;
         text-align: center;
-        padding: 18px 14px;
-        background:
-          radial-gradient(70% 42% at 50% 8%, rgba(190, 170, 255, .18) 0%, rgba(190, 170, 255, 0) 70%),
-          radial-gradient(80% 50% at 50% 108%, rgba(110, 200, 255, .10) 0%, rgba(110, 200, 255, 0) 70%),
-          #050408;
-        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .10);
-        clip-path: polygon(11.5px 0, calc(100% - 11.5px) 0, 100% 11.5px, 100% calc(100% - 11.5px), calc(100% - 11.5px) 100%, 11.5px 100%, 0 calc(100% - 11.5px), 0 11.5px);
+        padding: 26px 16px;
       }
-      .qc-emblem { display: block; width: 52px; height: 52px; margin-bottom: 18px; filter: drop-shadow(0 0 10px rgba(180, 160, 255, .35)); }
-      .qc-label { font-size: 16px; font-weight: 700; line-height: 1.4; color: #fbf9ff; letter-spacing: .5px; }
-      .qc-desc { margin-top: 10px; font-size: 12px; line-height: 1.65; color: #b9b3c6; }
+      .qc-emblem { display: block; width: 84px; height: 84px; margin-bottom: 26px; }
+      .qc-label { font-size: 17px; font-weight: 700; line-height: 1.4; color: #fff; letter-spacing: 2px; text-shadow: 0 0 12px rgba(200, 190, 255, .35); }
+      .qc-desc { margin-top: 12px; font-size: 12.5px; line-height: 1.7; color: #e2ddec; }
       @media (hover: hover) {
-        .qc-card:hover { filter: brightness(1.12) drop-shadow(0 0 12px rgba(150, 120, 255, .28)); transform: translateY(-2px); }
+        .qc-card:hover { filter: brightness(1.12) drop-shadow(0 0 14px rgba(150, 120, 255, .32)); transform: translateY(-2px); }
       }
-      .qc-card[aria-pressed="true"] {
-        filter: drop-shadow(0 0 14px rgba(200, 170, 110, .45));
-        background: linear-gradient(150deg, #f7e3b0 0%, #d8b56d 30%, #a9853f 55%, #f2dfa8 78%, #c9a45c 100%);
-      }
-      .qc-card[aria-pressed="true"] .qc-face {
-        background:
-          radial-gradient(70% 42% at 50% 8%, rgba(240, 220, 160, .16) 0%, rgba(240, 220, 160, 0) 70%),
-          radial-gradient(80% 50% at 50% 108%, rgba(200, 170, 110, .14) 0%, rgba(200, 170, 110, 0) 70%),
-          #070604;
-      }
-      .qc-card[aria-pressed="true"] .qc-label { color: #f7e9c8; }
+      .qc-card[aria-pressed="true"] { filter: drop-shadow(0 0 16px rgba(220, 190, 120, .5)); }
+      .qc-card[aria-pressed="true"] .qc-band { fill: url(#qc-band-gold); }
+      .qc-card[aria-pressed="true"] .qc-label { color: #fff6dd; }
 
       .qc-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
       .qc-input {
@@ -108,24 +94,67 @@ window.__ModuleLoader__.load({
       .qc-err { margin: 8px 2px 0; font-size: 12px; color: #e0916a; }
     `
 
-    /** 牌面装饰：线刻六角水晶，不用游戏原图。 */
-    const EMBLEM = h(
+    /** 牌框的渐变定义只放一份，三张卡共用。 */
+    const FRAME_DEFS = h(
       'svg',
-      { className: 'qc-emblem', viewBox: '0 0 48 48', 'aria-hidden': 'true' },
+      { className: 'qc-defs', width: '0', height: '0', 'aria-hidden': 'true', style: { position: 'absolute' } },
       h(
         'defs',
         null,
         h(
           'linearGradient',
-          { id: 'qc-iris', x1: '0', y1: '0', x2: '1', y2: '1' },
-          h('stop', { offset: '0', stopColor: '#c9b8ff' }),
-          h('stop', { offset: '.45', stopColor: '#ffd8f2' }),
-          h('stop', { offset: '1', stopColor: '#8fe6ff' }),
+          { id: 'qc-band', x1: '0', y1: '0', x2: '1', y2: '1' },
+          h('stop', { offset: '0', stopColor: '#f7f3ff' }),
+          h('stop', { offset: '.18', stopColor: '#c4b4f5' }),
+          h('stop', { offset: '.36', stopColor: '#8d78c8' }),
+          h('stop', { offset: '.55', stopColor: '#7f8fc4' }),
+          h('stop', { offset: '.72', stopColor: '#9fe6c3' }),
+          h('stop', { offset: '.88', stopColor: '#d6c9ff' }),
+          h('stop', { offset: '1', stopColor: '#fbf6ff' }),
+        ),
+        h(
+          'linearGradient',
+          { id: 'qc-band-gold', x1: '0', y1: '0', x2: '1', y2: '1' },
+          h('stop', { offset: '0', stopColor: '#fff6d8' }),
+          h('stop', { offset: '.25', stopColor: '#e2c383' }),
+          h('stop', { offset: '.5', stopColor: '#b28d43' }),
+          h('stop', { offset: '.75', stopColor: '#f3e0ac' }),
+          h('stop', { offset: '1', stopColor: '#fff9e6' }),
+        ),
+        h(
+          'linearGradient',
+          { id: 'qc-holo', x1: '0', y1: '0', x2: '1', y2: '1' },
+          h('stop', { offset: '0', stopColor: '#ffe9a8' }),
+          h('stop', { offset: '.28', stopColor: '#ff9ae0' }),
+          h('stop', { offset: '.55', stopColor: '#b9a7ff' }),
+          h('stop', { offset: '.78', stopColor: '#8fe6ff' }),
+          h('stop', { offset: '1', stopColor: '#9affd0' }),
         ),
       ),
-      h('path', { d: 'M24 3.5 40.5 13v22L24 44.5 7.5 35V13Z', fill: 'none', stroke: 'url(#qc-iris)', strokeWidth: '1.6' }),
-      h('path', { d: 'M24 10 34 16.5v15L24 38 14 31.5v-15Z', fill: 'url(#qc-iris)', opacity: '.16' }),
-      h('path', { d: 'M24 10v28M14 16.5l20 15M34 16.5l-20 15', stroke: 'url(#qc-iris)', strokeWidth: '1', opacity: '.5' }),
+    )
+
+    /** 一块带顶/底凸台的牌框：厚紫色镶边 + 内侧浅色刻线 + 纯黑面。 */
+    const FRAME = h(
+      'svg',
+      { className: 'qc-frame', viewBox: '0 0 220 366', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
+      h('rect', { className: 'qc-band', x: '1', y: '1', width: '218', height: '364', rx: '15', fill: 'url(#qc-band)', stroke: 'rgba(255,255,255,.55)', strokeWidth: '1.4' }),
+      h('rect', { x: '10', y: '10', width: '200', height: '346', rx: '9', fill: '#030304' }),
+      h('path', {
+        d: 'M14 60 V20 Q14 14 20 14 H88 L96 22 H126 L134 14 H200 Q206 14 206 20 V60 M206 306 V346 Q206 352 200 352 H134 L126 344 H96 L88 352 H20 Q14 352 14 346 V306',
+        fill: 'none',
+        stroke: 'rgba(214, 201, 255, .85)',
+        strokeWidth: '2',
+        strokeLinejoin: 'round',
+      }),
+    )
+
+    /** 牌面装饰：一颗棱面水晶，不用游戏原图。 */
+    const EMBLEM = h(
+      'svg',
+      { className: 'qc-emblem', viewBox: '0 0 64 64', 'aria-hidden': 'true' },
+      h('path', { d: 'M32 3 40 21 58 29 40 37 32 55 24 37 6 29 24 21Z', fill: 'url(#qc-holo)' }),
+      h('path', { d: 'M32 18 38 29 32 40 26 29Z', fill: '#07070c' }),
+      h('path', { d: 'M32 6 36 20 32 24 28 20Z', fill: '#fff', opacity: '.75' }),
     )
 
     /** 官方待答对象：有 questions 数组和 answer()，其余一律不认领。 */
@@ -204,6 +233,7 @@ window.__ModuleLoader__.load({
       return h(
         'div',
         { className: 'qc-panel', 'data-question-cards': pending.key },
+        FRAME_DEFS,
         h(
           'div',
           { className: 'qc-ask' },
@@ -228,6 +258,7 @@ window.__ModuleLoader__.load({
                   setError('')
                 },
               },
+              FRAME,
               h(
                 'span',
                 { className: 'qc-face' },
