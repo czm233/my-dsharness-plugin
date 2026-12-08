@@ -2988,6 +2988,46 @@
           }
         }
       ]
+    },
+    {
+      "name": "quick-ask",
+      "title": {
+        "en": "Quick ask",
+        "zh": "临时提问"
+      },
+      "description": {
+        "en": "Adds an \"Ask\" button beside the selection quote bar and opens a draggable, resizable card in the right gutter with the selected text as a quote. The answer comes straight from a model call: no session is created, nothing enters the sidebar or the session log, and closing the card discards the thread. Supports follow-ups, light Markdown, and either the current session's model or a fixed small one from settings.",
+        "zh": "在划词引用旁边加一个「临时提问」按钮，点开右侧可拖拽、可缩放的小浮窗，选中的文字直接当引用问模型；不建会话、不进左栏、不写会话日志，关掉即清空。支持在浮窗里连续追问、轻量 Markdown，默认跟随当前会话模型，也可在设置里固定成一个小模型。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "quick-ask"
+      },
+      "metadata": {
+        "category": "chat",
+        "keywords": [
+          "dsh",
+          "quote",
+          "selection",
+          "ask",
+          "floating",
+          "card",
+          "chat",
+          "temporary"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1796739583,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "b9e0217aa4f0edbac19ad3693f114248408cc749",
+            "path": "quick-ask"
+          }
+        }
+      ]
     }
   ]
 }
