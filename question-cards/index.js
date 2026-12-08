@@ -1,9 +1,10 @@
 /**
  * Host half of the question-cards plugin.
  *
- * 客户端没有控制台可看，所以这里只做一件事：给客户端一个落盘探针
- * （`/api/question-cards/rpc`，action=log），把「加载了没有、有没有抢到
- * 输入区、提交成没成」写进本机 JSONL。功能本身全在 client.js。
+ * 只有一件事：`/api/question-cards/rpc` 落盘探针。客户端没有控制台可看，所以把
+ * 「加载了没有、抢到输入区没有、素材贴上没有、提交成没成」写成本机 JSONL，
+ * 便于事后核对。牌框与图标素材不走路由——`<img>` 带不上鉴权，会被 401 拒掉，
+ * 素材由 scripts/inline-assets.py 压成 WebP 内联进 client.js。
  */
 import { appendFileSync, mkdirSync } from 'node:fs'
 import os from 'node:os'
@@ -34,26 +35,29 @@ export function apply(ctx) {
   ctx.inject(['connection'], (connectionCtx) => {
     const connection = connectionCtx.connection
     if (!connection || !connection.fetch) return
-    connectionCtx.effect(() =>
-      connection.fetch.register({
-        path: RPC_PATH,
-        methods: ['POST'],
-        requestBody: 'buffered',
-        fetch: async (request) => {
-          let body = null
-          try {
-            body = await request.json()
-          } catch {
-            return json({ error: 'bad-body' }, 400)
-          }
-          if (!body || typeof body !== 'object' || body.action !== 'log') return json({ error: 'bad-body' }, 400)
-          logEvent({
-            event: String(body.event || 'event').slice(0, 64),
-            ...(body.data && typeof body.data === 'object' ? { data: body.data } : {}),
-          })
-          return json({ ok: true })
-        },
-      }),
+
+    connectionCtx.effect(
+      () =>
+        connection.fetch.register({
+          path: RPC_PATH,
+          methods: ['POST'],
+          requestBody: 'buffered',
+          fetch: async (request) => {
+            let body = null
+            try {
+              body = await request.json()
+            } catch {
+              return json({ error: 'bad-body' }, 400)
+            }
+            if (!body || typeof body !== 'object' || body.action !== 'log') return json({ error: 'bad-body' }, 400)
+            logEvent({
+              event: String(body.event || 'event').slice(0, 64),
+              ...(body.data && typeof body.data === 'object' ? { data: body.data } : {}),
+            })
+            return json({ ok: true })
+          },
+        }),
+      'question-cards: probe',
     )
   })
 }
