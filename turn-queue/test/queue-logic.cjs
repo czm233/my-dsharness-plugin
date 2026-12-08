@@ -418,6 +418,19 @@ function check(name, condition) {
   check('workspace mark leaves other workspaces alone', sessionMenu.resolve({ sessionId: 'X1' }).some((item) => item.id === 'urgent'))
   check('workspace menu flips its label once marked', workspaceMenu.resolve({ workspaceId: 'ws-a' })[0].label === 'menu.areaUrgentOff')
   check('workspace sessions hide the per-session switch', !sessionMenu.resolve({ sessionId: 'W1' }).some((item) => item.id === 'urgent'))
+  // A marked folder keeps every finished session in the strip, including ones
+  // that were never touched by hand.
+  env.list.set([
+    { id: 'W1', displayTitle: 'One', subagent: null },
+    { id: 'W3', displayTitle: 'Three', subagent: null },
+  ])
+  env.areaItems[0].sessionIds = ['W1', 'W3']
+  finishTurn(env, 'W3', map)
+  env.poke()
+  check('a newly finished session joins the marked folder', env.storage.read().includes('W3'))
+  workspaceMenu.resolve({ workspaceId: 'ws-a' })[0].run()
+  env.poke()
+  check('clearing the workspace restores the menu label', workspaceMenu.resolve({ workspaceId: 'ws-a' })[0].label === 'menu.areaUrgent')
 }
 
 // 2. A settled turn enters the queue, in order

@@ -999,8 +999,18 @@ window.__ModuleLoader__.load({
         // Urgent rows ignore every normal rule: they come back whenever the
         // session is not working (a turn in flight shows nothing), always sit
         // at the head, and are never parked or dropped by the filters above.
-        for (const id of [...urgent.keys()]) {
+        const urgentIds = new Set(urgent.keys())
+        // Rows of a marked workspace follow the same rule, so a folder marked
+        // urgent behaves exactly like marking each of its sessions by hand.
+        for (const entry of entries) if (isAreaUrgent(entry.id)) urgentIds.add(entry.id)
+        for (const item of workspaceItems()) {
+          const key = String(item?.workspaceId ?? '')
+          if (!urgentAreas.has(key) || !Array.isArray(item.sessionIds)) continue
+          for (const id of item.sessionIds) urgentIds.add(id)
+        }
+        for (const id of [...urgentIds]) {
           if (!exists(id) || isArchived(id) || isSubagent(id)) {
+            if (!urgent.has(id)) continue
             urgent.delete(id)
             entries = entries.filter((entry) => entry.id !== id)
             persistUrgent()
