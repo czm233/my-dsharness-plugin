@@ -633,3 +633,16 @@ strings "/Applications/DeepSeek Harness.app/Contents/Resources/app.asar" | grep 
   - 这台机器的 git 对「分支被别的工作树占用」的原话是 `'x' is already used by worktree at '...'`，不是文档里常见的 `already checked out`，断言别写死一种。
 - **内核修好后要删什么**：卸载 `branch-switcher`（profile 里的 link 条目与 bundles 登记）、AGENTS.md 表中该行、INSTALLED-PLUGINS.md 该行与补丁说明里的对应半句、index.json 该条目、本条。
 
+## 39. 官方划词引用浮层是「keyed 单入口」：加不了第二个按钮，点一下就会卸载（2026-12-08，quick-ask 0.1.0）
+
+- **现象**：想在官方「引用文本」浮层里再放一个「临时提问」按钮；slot 注册成功但界面上永远只有一个入口；照常写 `onClick` 打开浮窗，用户点了却毫无反应。
+- **根因**：
+  - `@deepseek-ai/dsh-message-quotes` 注册 `conversation.chat.text-interaction` 时用了 `key: "quote"`，chat 侧按 `renderSlot(..., { entryKey: textInteraction.active.id })` 只渲染**一个** entry；`ConversationInteractionRegistry.dispatch` 也只看第一个调 `open()` 的 handler。所以第二个按钮不可能和官方按钮并排（除非替换官方实现）。
+  - 官方浮层 `[data-text-interaction-surface]` 的关闭走 document 捕获阶段的 `pointerdown`：用户一按下我们贴在旁边的按钮，同一个 pointerdown 先 `dismiss()`，浮层隐藏 → 我们的 tick 把伴生按钮卸载；等 `pointerup` 时目标已不在 DOM 里，`click` 根本不会派发到 React。
+- **当前兜底**：quick-ask 不碰官方 slot，改为在 `shell.overlay` 里贴 DOM 锚定的伴生按钮（`[data-text-interaction-surface]` 的 rect 右侧 6px，放不下落下方），**在 `onPointerDown` 里同步读选区并直接开卡**，不再等 `click`；`onClick` 只作键盘/无障碍兜底（600ms 内忽略，避免重复开卡）。浮窗是 `shell.overlay` 里按每会话一份的卡片，宿主只做 `llm.stream`，不建会话。
+- **踩到的坑**：
+  - `aria-hidden` 在官方浮层上只会是字符串 `"false"`/`"true"`；不要用真假值判断可见性，用 `getComputedStyle(...).visibility === "visible"` 加 `childElementCount > 0`。
+  - 判断「哪个会话在屏上」用 `[data-conversation-session]` 的 `getBoundingClientRect()`，不要用 openSessionId 这类单值状态——切走再切回同一会话时卡片要能自己回来。
+  - 伴生按钮的坐标要用官方浮层的 rect（用户看到的那个），不要用选区 range 的 rect（浮层会被 clamp 移位，两者不一致）。
+  - 诊断落盘（`~/Library/Application Support/dsh-quick-ask/client-events.jsonl` 的 `pill-shown`/`pill-press`/`card-open`/`ask-*`）比让用户开控制台可靠，能直接看出是「按钮没出现」还是「点了没开卡」。
+- **要删什么**：如果官方以后开放划词浮层的多入口/自定义 action，卸载本插件的伴生按钮实现，改回官方槽位注册；本条随之更新。

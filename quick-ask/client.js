@@ -407,7 +407,7 @@ window.__ModuleLoader__.load({
       const [place, setPlace] = useState(null)
       const [width, setWidth] = useState(84)
       const pillRef = useRef(null)
-      const pending = useRef(null)
+      const pressedAt = useRef(null)
       const surfaceRef = useRef(null)
       const shownRef = useRef(false)
 
@@ -468,20 +468,27 @@ window.__ModuleLoader__.load({
         title: t('ask.trigger'),
         onPointerDown: (event) => {
           if (event.button !== 0) return
+          // The official bar dismisses on this very pointerdown and the pill
+          // unmounts with it, so waiting for `click` would swallow the press.
           event.preventDefault()
-          pending.current = null
+          event.stopPropagation()
           const surface = surfaceRef.current
           if (surface === null) return
-          pending.current = triggerContext(surface)
+          const context = triggerContext(surface)
+          if (context === null) return
+          pressedAt.current = Date.now()
+          trail('pill-press', { chars: context.text.length })
+          openCard(ctx, context.sessionId, context.text)
+          try { window.getSelection()?.removeAllRanges() } catch { /* no selection */ }
         },
         onClick: () => {
-          const context = pending.current
-          pending.current = null
-          if (context !== null) {
-            trail('pill-click', { chars: context.text.length })
-            openCard(ctx, context.sessionId, context.text)
-            try { window.getSelection()?.removeAllRanges() } catch { /* no selection */ }
-          }
+          if (pressedAt.current !== null && Date.now() - pressedAt.current < 600) return
+          const surface = surfaceRef.current
+          if (surface === null) return
+          const context = triggerContext(surface)
+          if (context === null) return
+          openCard(ctx, context.sessionId, context.text)
+          try { window.getSelection()?.removeAllRanges() } catch { /* no selection */ }
         },
       }, t('ask.trigger'))
     }
