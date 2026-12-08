@@ -92,9 +92,6 @@ window.__ModuleLoader__.load({
 .qa_x{flex:none;width:20px;height:20px;border:0;border-radius:6px;background:transparent;padding:0;
   color:var(--dsw-alias-label-tertiary,#888);font:500 14px/20px -apple-system,BlinkMacSystemFont,sans-serif;cursor:pointer}
 .qa_x:hover{background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.06));color:var(--dsw-alias-label-primary)}
-.qa_qctx{flex:none;width:16px;height:18px;border:0;border-radius:4px;background:transparent;padding:0;
-  color:var(--dsw-alias-label-tertiary,#999);font-size:10px;line-height:18px;cursor:pointer}
-.qa_qctx:hover{background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.06));color:var(--dsw-alias-label-secondary,#555)}
 .qa_quote[data-context-open]{border-bottom-left-radius:0;border-bottom-right-radius:0}
 .qa_contextText{flex:none;max-height:120px;overflow:auto;margin:0 10px;padding:0 8px 6px;
   background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.04));border-radius:0 0 8px 8px;
@@ -353,6 +350,17 @@ window.__ModuleLoader__.load({
         }
         finishAsk(sessionId, String(error?.message ?? error))
       }
+    }
+
+    /** The quote row itself is the control: click anywhere but × to fold the context out. */
+    function toggleContext(sessionId) {
+      const card = cardOf(sessionId)
+      if (card === null) return
+      if (card.context.length === 0) {
+        patchCard(sessionId, { expanded: !card.expanded })
+        return
+      }
+      patchCard(sessionId, { contextOpen: !card.contextOpen, expanded: !card.contextOpen })
     }
 
     function send(sessionId) {
@@ -844,20 +852,10 @@ window.__ModuleLoader__.load({
       card.quote.length > 0 ? h('div', {
         className: 'qa_quote',
         'data-context-open': card.contextOpen ? '' : undefined,
-        onClick: () => patchCard(sessionId, { expanded: !card.expanded }),
+        title: card.context.length > 0 ? t('ask.context') : undefined,
+        onClick: () => toggleContext(sessionId),
       },
       h('span', { className: 'qa_qtext', title: card.quote }, card.quote),
-      card.context.length > 0 ? h('button', {
-        type: 'button',
-        className: 'qa_qctx',
-        'aria-label': t('ask.context'),
-        'aria-expanded': card.contextOpen ? 'true' : 'false',
-        title: t('ask.context'),
-        onClick: (event) => {
-          event.stopPropagation()
-          patchCard(sessionId, { contextOpen: !card.contextOpen })
-        },
-      }, card.contextOpen ? '▾' : '▸') : null,
       h('button', {
         type: 'button',
         className: 'qa_qx',

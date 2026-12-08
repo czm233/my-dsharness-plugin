@@ -220,18 +220,24 @@ async function main() {
   const card = nodes.find((node) => node.props?.className === 'qa_card')
   check('card renders for the visible session', card !== undefined)
   check('card keeps the quote', textOf(tree).includes('引用的原文'))
-  check('context toggle rides in the quote row', nodes.some((node) => node.props?.className === 'qa_qctx')
+  const quoteRow = nodes.find((node) => node.props?.className === 'qa_quote')
+  check('context starts folded under the quote row', quoteRow !== undefined
     && !nodes.some((node) => node.props?.className === 'qa_contextText')
     && !textOf(tree).includes('门禁那段话的前文'))
-  mod.__test.patchCard('s1', { contextOpen: true })
+  check('quote row is the control, no separate button', nodes.every((node) => node.props?.className !== 'qa_qctx'))
+
+  quoteRow.props.onClick()
   let openedTree = cardSlot.component({ t: (key) => key })
   if (openedTree !== null && typeof openedTree.tag === 'function') openedTree = openedTree.tag(openedTree.props)
-  check('expanding the context reveals it', textOf(openedTree).includes('门禁那段话的前文'))
   const openedNodes = []
   walk(openedTree, (node) => openedNodes.push(node))
-  check('expanded context hangs under the quote, not in a new row', openedNodes.some((node) => node.props?.className === 'qa_contextText')
-    && !openedNodes.some((node) => node.props?.className === 'qa_context'))
-  mod.__test.patchCard('s1', { contextOpen: false })
+  check('clicking the quote row reveals the context', textOf(openedTree).includes('门禁那段话的前文')
+    && openedNodes.some((node) => node.props?.className === 'qa_contextText'))
+
+  openedNodes.find((node) => node.props?.className === 'qa_quote').props.onClick()
+  let foldedTree = cardSlot.component({ t: (key) => key })
+  if (foldedTree !== null && typeof foldedTree.tag === 'function') foldedTree = foldedTree.tag(foldedTree.props)
+  check('clicking again folds it back', !textOf(foldedTree).includes('门禁那段话的前文'))
 
   const markdown = mod.__test.renderMarkdown('**粗体**\n\n```js\nlet a = 1\n```\n\n- 一\n- 二')
   const markdownNodes = []
