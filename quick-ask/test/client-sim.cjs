@@ -220,12 +220,17 @@ async function main() {
   const card = nodes.find((node) => node.props?.className === 'qa_card')
   check('card renders for the visible session', card !== undefined)
   check('card keeps the quote', textOf(tree).includes('引用的原文'))
-  check('card keeps its context collapsed by default', nodes.some((node) => node.props?.className === 'qa_context')
+  check('context toggle rides in the quote row', nodes.some((node) => node.props?.className === 'qa_qctx')
+    && !nodes.some((node) => node.props?.className === 'qa_contextText')
     && !textOf(tree).includes('门禁那段话的前文'))
   mod.__test.patchCard('s1', { contextOpen: true })
   let openedTree = cardSlot.component({ t: (key) => key })
   if (openedTree !== null && typeof openedTree.tag === 'function') openedTree = openedTree.tag(openedTree.props)
   check('expanding the context reveals it', textOf(openedTree).includes('门禁那段话的前文'))
+  const openedNodes = []
+  walk(openedTree, (node) => openedNodes.push(node))
+  check('expanded context hangs under the quote, not in a new row', openedNodes.some((node) => node.props?.className === 'qa_contextText')
+    && !openedNodes.some((node) => node.props?.className === 'qa_context'))
   mod.__test.patchCard('s1', { contextOpen: false })
 
   const markdown = mod.__test.renderMarkdown('**粗体**\n\n```js\nlet a = 1\n```\n\n- 一\n- 二')
