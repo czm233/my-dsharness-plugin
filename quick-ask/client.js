@@ -988,7 +988,7 @@ window.__ModuleLoader__.load({
         console.log(LOG, 'registered')
       },
     }
-    api.__test = { openCard, closeCard, send, patchCard, snapshot, renderMarkdown, resolveSessionModel, pillPlacement }
+    api.__test = { openCard, closeCard, send, patchCard, snapshot, renderMarkdown, resolveSessionModel, pillPlacement, triggerContext }
     return api
   },
 })

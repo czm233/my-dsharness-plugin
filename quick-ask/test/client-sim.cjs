@@ -221,6 +221,14 @@ async function main() {
   check('markdown renders code block', markdownNodes.some((node) => node.tag === 'pre'))
   check('markdown renders list', markdownNodes.some((node) => node.tag === 'ul'))
 
+  let selectedText = '  引用的原文  '
+  window.getSelection = () => ({ toString: () => selectedText, removeAllRanges() {} })
+  const surfaceLike = { closest: (selector) => (selector === '[data-conversation-session]' ? root : null) }
+  const pressed = mod.__test.triggerContext(surfaceLike)
+  check('press reads the selection and its session', pressed !== null && pressed.text === '引用的原文' && pressed.sessionId === 's1')
+  selectedText = ''
+  check('press is inert without a selection', mod.__test.triggerContext(surfaceLike) === null)
+
   const beside = mod.__test.pillPlacement({ left: 0, top: 0, width: 1440, height: 900 }, { left: 600, top: 200, right: 700, bottom: 230, width: 100, height: 30 }, 84, 27)
   check('pill sits beside the quote bar', beside !== null && beside.left === 706 && beside.top === 200)
   const below = mod.__test.pillPlacement({ left: 0, top: 0, width: 800, height: 900 }, { left: 700, top: 200, right: 795, bottom: 230, width: 95, height: 30 }, 84, 27)
