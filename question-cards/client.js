@@ -30,6 +30,9 @@ window.__ModuleLoader__.load({
 
     const CSS = `
       .qc-panel {
+        width: 100%;
+        max-width: var(--dsh-composer-card-max-width, 760px);
+        margin-inline: auto;
         border: 1px solid var(--dsw-alias-border-l3, #e2e2e8);
         background: var(--dsw-alias-bg-base, #fcfcfe);
         border-radius: 16px;
@@ -39,9 +42,9 @@ window.__ModuleLoader__.load({
       .qc-ask { display: flex; gap: 8px; align-items: baseline; margin: 0 2px 12px; }
       .qc-no { flex: none; color: var(--dsw-alias-link, #4d6bfe); font-weight: 700; font-size: 13px; }
       .qc-q { font-size: 14px; font-weight: 600; line-height: 1.45; }
-      .qc-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; max-width: 680px; margin-inline: auto; }
+      .qc-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
       .qc-card {
-        display: flex; flex-direction: column; align-items: center; text-align: center;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
         aspect-ratio: 63 / 88; height: auto;
         padding: 14px 12px 12px;
         border: 1px solid var(--dsw-alias-border-l3, #dcdee6);
@@ -58,15 +61,7 @@ window.__ModuleLoader__.load({
         box-shadow: inset 0 0 0 1px var(--dsw-alias-link, #4d6bfe);
         background: color-mix(in srgb, var(--dsw-alias-link, #4d6bfe) 7%, transparent);
       }
-      .qc-num {
-        width: 24px; height: 24px; border-radius: 8px; flex: none;
-        display: flex; align-items: center; justify-content: center;
-        font-size: 12px; font-weight: 700;
-        background: var(--dsw-alias-interactive-bg-hover, #f0f0f4);
-        color: var(--dsw-alias-label-secondary, #6f6f7a);
-      }
-      .qc-card[aria-pressed="true"] .qc-num { background: var(--dsw-alias-link, #4d6bfe); color: #fff; }
-      .qc-label { margin: auto 0 6px; font-size: 14px; font-weight: 600; line-height: 1.4; }
+      .qc-label { margin: 0 0 6px; font-size: 14px; font-weight: 600; line-height: 1.4; }
       .qc-desc { margin: 0; font-size: 12px; line-height: 1.55; color: var(--dsw-alias-label-secondary, #6f6f7a); }
       .qc-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
       .qc-input {
@@ -171,11 +166,11 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'qc-cards' },
-          options.map((option, index) =>
+          options.map((option) =>
             h(
               'button',
               {
-                key: `${index}:${option.label}`,
+                key: option.label,
                 type: 'button',
                 className: 'qc-card',
                 'aria-pressed': choice === option.label,
@@ -186,7 +181,6 @@ window.__ModuleLoader__.load({
                   setError('')
                 },
               },
-              h('span', { className: 'qc-num' }, String(index + 1)),
               h('span', { className: 'qc-label' }, option.label),
               option.description ? h('span', { className: 'qc-desc' }, option.description) : null,
             ),
