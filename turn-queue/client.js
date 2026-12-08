@@ -705,6 +705,9 @@ window.__ModuleLoader__.load({
       let runningMap = readRunning()
       let urgent = readUrgent()
       let urgentAreas = readUrgentAreas()
+      // Sessions the user took off the strip while the mark stayed on. A mark
+      // is cleared by hand only, so "remove this row" must not mean "unmark".
+      let muted = new Set()
       let recovered = false
       const bootAt = Date.now()
       const persistInterrupted = () => {
@@ -828,6 +831,7 @@ window.__ModuleLoader__.load({
       }
       /** A row that exists only because the session is marked urgent. */
       const ensureUrgentEntry = (id) => {
+        if (muted.has(id)) return false
         if (entries.some((entry) => entry.id === id)) return false
         tokenSeq += 1
         entries.push({ id, kind: 'manual', token: `u:${Date.now()}:${tokenSeq}`, at: Date.now(), seed: 'urgent' })
@@ -972,6 +976,7 @@ window.__ModuleLoader__.load({
           // timer. The first pass only records the baseline so sessions that
           // finished before the plugin loaded stay quiet.
           if (unread && unreadState.get(id) !== true && !baseline && id !== onScreen) {
+            muted.delete(id)
             tokenSeq += 1
             const token = `c:${now}:${tokenSeq}`
             if (hasUnfinishedGoal(id)) deferred.set(id, token)
@@ -1008,6 +1013,7 @@ window.__ModuleLoader__.load({
           if (!urgentAreas.has(key) || !Array.isArray(item.sessionIds)) continue
           for (const id of item.sessionIds) urgentIds.add(id)
         }
+        for (const id of [...muted]) if (!exists(id) || isArchived(id)) muted.delete(id)
         for (const id of [...urgentIds]) {
           if (!exists(id) || isArchived(id) || isSubagent(id)) {
             if (!urgent.has(id)) continue
@@ -1089,13 +1095,10 @@ window.__ModuleLoader__.load({
         trace('dismiss', entry.id, entry.kind)
         read.set(entryKey(entry.id, entry.token), Date.now())
         entries = entries.filter((item) => !(item.id === entry.id && item.token === entry.token))
-        // Taking the row out is also the way out of an urgent mark: the user
-        // says this piece of work is done with.
-        if (urgent.has(entry.id)) {
-          urgent.delete(entry.id)
-          persistUrgent()
-          trace('urgent-off', entry.id, 'dismiss')
-        }
+        // The mark outlives the row: taking a row out says "I have seen this
+        // one", not "this project stopped mattering". It comes back on the
+        // session's next completion, still urgent.
+        if (isUrgent(entry.id)) muted.add(entry.id)
         commit()
       }
 
@@ -1208,6 +1211,7 @@ window.__ModuleLoader__.load({
       const unmarkUrgent = (id) => {
         if (!urgent.has(id)) return false
         urgent.delete(id)
+        muted.delete(id)
         trace('urgent-off', id, 'unmark')
         const entry = entries.find((item) => item.id === id)
         if (entry !== undefined) {
@@ -1245,6 +1249,8 @@ window.__ModuleLoader__.load({
         if (!urgentAreas.has(key)) return false
         urgentAreas.delete(key)
         trace('urgent-area-off', key)
+        // Clearing the mark brings hidden rows back; nothing is left to hide.
+        for (const id of membersOfArea(key)) if (!urgent.has(id)) muted.delete(id)
         for (const id of membersOfArea(key)) {
           if (urgent.has(id)) continue
           const entry = entries.find((item) => item.id === id)

@@ -1401,7 +1401,14 @@ function check(name, condition) {
   check('the mark alone puts a row in the queue', env.storage.read().join(',') === 'A')
   cellsOf(env)[0].props.onContextMenu({ preventDefault() {} })
   check('right-clicking empties the row', env.storage.read().length === 0)
-  check('and takes the mark off', menuAction(env, 'A', 'urgent').label === 'menu.urgent')
+  check('and keeps the mark on', menuAction(env, 'A', 'urgent').label === 'menu.urgentOff')
+  env.poke()
+  check('the hidden row does not come straight back', env.storage.read().length === 0)
+  finishTurn(env, 'A')
+  // Right-click also opens that session, so step away before the next turn.
+  env.setCurrent('Z')
+  finishTurn(env, 'A')
+  check('the next completion brings it back', env.storage.read().join(',') === 'A')
 }
 
 // 41. Replying keeps the mark: the row leaves while working and returns pinned
