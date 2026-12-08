@@ -202,4 +202,27 @@ assert.equal(codeNote.evidence, '', 'code in the evidence line is dropped')
 const plainNote = parseReply('{"score": 80, "summary": "看起来正常。", "evidence": "同一文件改了四次"}')
 assert.equal(plainNote.evidence, '同一文件改了四次', 'plain evidence survives')
 
+// Whole-turn totals stay visible even when only a window of calls is kept.
+const tallyRun = createInspector({
+  complete: async () => '{"score": 80}',
+  settings: { startAfterMs: 0, intervalMs: 600_000 },
+})
+const t1 = session('s11')
+tallyRun.onEvent(t1, { type: 'turn/start', data: { turn: 1 } }, 1_000)
+for (let index = 0; index < 3; index += 1) {
+  tallyRun.onEvent(t1, {
+    type: 'tool/call',
+    data: { callId: 'c' + index, name: 'bash', arguments: { path: 'a.js' } },
+  }, 1_001 + index)
+}
+tallyRun.onEvent(t1, { type: 'tool/result', data: { callId: 'c0', message: { isError: true, content: [] } } }, 1_010)
+tallyRun.onEvent(t1, { type: 'tool/result', data: { callId: 'c1', message: { isError: true, content: [] } } }, 1_011)
+const tally = tallyRun.sessions.get('s11').tally
+assert.equal(tally.calls, 3, 'every call is counted')
+assert.equal(tally.byTool.bash, 3, 'per-tool totals')
+assert.equal(tally.byFile['a.js'], 3, 'per-file totals')
+assert.equal(tally.streakMax, 2, 'longest failure streak')
+const withTally = buildPrompt({ goal: 'x', minutes: 1, steps: 3, calls: [], reasonings: [], tally })
+assert.ok(withTally.user.includes('共 3 次工具调用'), 'totals reach the prompt')
+
 console.log('turn-queue inspector: all assertions passed')

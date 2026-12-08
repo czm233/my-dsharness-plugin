@@ -54,6 +54,15 @@ export function describeCall(name, rawArgs) {
   return clip(oneLine(JSON.stringify(args)), 100)
 }
 
+/** The file a call touched, when it names one. */
+export function fileOfCall(rawArgs) {
+  let args
+  try { args = typeof rawArgs === 'string' ? JSON.parse(rawArgs) : rawArgs } catch { return '' }
+  if (args === undefined || args === null || typeof args !== 'object') return ''
+  const file = args.file_path ?? args.path ?? args.filePath
+  return typeof file === 'string' ? clip(file, 100) : ''
+}
+
 /** Text of a tool result, bounded. */
 export function describeResult(message) {
   const content = Array.isArray(message?.content) ? message.content : []
@@ -67,6 +76,10 @@ function reasoningOf(message) {
   const parts = []
   for (const block of content) if (block?.type === 'reasoning' && typeof block.text === 'string') parts.push(block.text)
   return oneLine(parts.join('\n'))
+}
+
+function freshTally() {
+  return { calls: 0, byTool: Object.create(null), byFile: Object.create(null), streak: 0, streakMax: 0, failures: 0 }
 }
 
 function pushCapped(list, value, cap) {
@@ -107,6 +120,7 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
         judgeStartedAt: 0,
         lastEventAt: 0,
         judgements: 0,
+        tally: freshTally(),
         failures: 0,
       }
       sessions.set(id, record)
@@ -129,6 +143,7 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
     record.reasonings = []
     record.calls = []
     record.seenCalls.clear()
+    record.tally = freshTally()
     record.lastJudgeAt = 0
     record.judgedAt = 0
     record.score = null
@@ -211,6 +226,14 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
         }
         pushCapped(record.calls, call, config.maxCalls)
         if (call.callId) record.seenCalls.set(call.callId, call)
+        // Running totals live outside the window, so a task that keeps doing
+        // the same thing for fifty steps is visible even when only the last
+        // thirty are shown.
+        const tally = record.tally
+        tally.calls += 1
+        tally.byTool[call.name] = (tally.byTool[call.name] ?? 0) + 1
+        const file = fileOfCall(data.arguments)
+        if (file.length > 0) tally.byFile[file] = (tally.byFile[file] ?? 0) + 1
         return
       }
       if (type === 'tool/result') {
@@ -223,6 +246,14 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
         if (call !== undefined) {
           call.result = describeResult(message)
           call.isError = message.isError === true
+        }
+        const tally = record.tally
+        if (message.isError === true) {
+          tally.failures += 1
+          tally.streak += 1
+          if (tally.streak > tally.streakMax) tally.streakMax = tally.streak
+        } else {
+          tally.streak = 0
         }
         return
       }
@@ -237,6 +268,7 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
       steps: record.calls.length,
       calls: record.calls,
       reasonings: record.reasonings,
+      tally: record.tally,
     }
   }
 

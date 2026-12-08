@@ -58,6 +58,26 @@ export function buildPrompt(input) {
       lines.push(`${index + 1}. ${clip(oneLine(text), 320)}`)
     })
   }
+  const tally = input.tally
+  if (tally !== undefined && tally !== null && tally.calls > 0) {
+    const top = (map) => {
+      let best = null
+      for (const key of Object.keys(map ?? {})) {
+        const count = Number(map[key])
+        if (!Number.isFinite(count) || count <= 0) continue
+        if (best === null || count > best.count) best = { key, count }
+      }
+      return best
+    }
+    const parts = [`共 ${tally.calls} 次工具调用`]
+    const tool = top(tally.byTool)
+    if (tool !== null && tool.count >= 3) parts.push(`同一工具最多 ${tool.count} 次（${clip(tool.key, 24)}）`)
+    const file = top(tally.byFile)
+    if (file !== null && file.count >= 3) parts.push(`同一文件最多 ${file.count} 次（${clip(file.key, 40)}）`)
+    if (tally.streakMax >= 3) parts.push(`最长连续失败 ${tally.streakMax} 次`)
+    lines.push(`【本回合累计】${parts.join('；')}。这是整轮的总数，比上面只显示最近几条更能看出是否在原地打转。`)
+  }
+
   lines.push([
     '【怎么打分】',
     'score 是 0 到 100 的整数：100 表示明确在有效推进，0 表示明显在空转或跑偏。',
