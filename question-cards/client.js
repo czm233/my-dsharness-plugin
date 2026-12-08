@@ -75,17 +75,17 @@ window.__ModuleLoader__.load({
       .qc-frame { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: fill; }
       .qc-face { position: absolute; inset: 0; text-align: center; }
       .qc-emblem {
-        position: absolute; left: 50%; top: 12.5%;
-        width: 48%; height: auto; transform: translateX(-50%);
+        position: absolute; left: 50%; top: 9.5%;
+        width: 56%; height: auto; transform: translateX(-50%);
       }
       .qc-label {
-        position: absolute; left: 6%; right: 6%; top: 42.5%;
-        font-size: 17px; font-weight: 700; line-height: 1.3;
+        position: absolute; left: 6%; right: 6%; top: 43%;
+        font-size: 20px; font-weight: 700; line-height: 1.25;
         color: #fff; letter-spacing: 2px; text-shadow: 0 0 12px rgba(200, 190, 255, .35);
       }
       .qc-desc {
-        position: absolute; left: 13%; right: 13%; top: 54.5%;
-        margin: 0; font-size: 11.5px; line-height: 1.55; color: #ded9ea;
+        position: absolute; left: 13%; right: 13%; top: 56%;
+        margin: 0; font-size: 13px; line-height: 1.55; color: #ded9ea;
       }
       @media (hover: hover) {
         .qc-card:hover { filter: brightness(1.1) drop-shadow(0 0 14px rgba(150, 120, 255, .34)); transform: translateY(-2px); }
