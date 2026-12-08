@@ -1409,6 +1409,17 @@ function check(name, condition) {
   env.setCurrent('Z')
   finishTurn(env, 'A')
   check('the next completion brings it back', env.storage.read().join(',') === 'A')
+
+  // A hidden row stays hidden across a restart instead of flooding back in.
+  env.setCurrent('Z')
+  cellsOf(env)[0].props.onContextMenu({ preventDefault() {} })
+  check('the row is put away again', env.storage.read().length === 0)
+  const rebooted = boot({ storage: env.storage, clock: env.clock })
+  rebooted.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
+  rebooted.setCurrent('Z')
+  rebooted.poke()
+  check('a restart keeps the row hidden', rebooted.storage.read().length === 0)
+  check('while the mark itself survives', menuAction(rebooted, 'A', 'urgent').label === 'menu.urgentOff')
 }
 
 // 41. Replying keeps the mark: the row leaves while working and returns pinned

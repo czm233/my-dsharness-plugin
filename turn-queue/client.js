@@ -111,6 +111,7 @@ window.__ModuleLoader__.load({
     // takes the row out) — normal queue rules do not touch them.
     const URGENT_KEY = 'turn-queue.urgent.v1'
     const URGENT_AREAS_KEY = 'turn-queue.urgent-areas.v1'
+    const MUTED_KEY = 'turn-queue.muted.v1'
     // A small ring of what the queue did, mirrored to a Host file so it can be
     // read after the fact (the desktop client has no console).
     const LOG_KEY = 'turn-queue.log.v1'
@@ -659,6 +660,22 @@ window.__ModuleLoader__.load({
     }
 
     /** Urgent marks: sessionId -> the moment the user marked it. */
+    function readMuted() {
+      try {
+        const raw = localStorage.getItem(MUTED_KEY)
+        const parsed = raw === null ? null : JSON.parse(raw)
+        if (!Array.isArray(parsed)) return new Map()
+        const map = new Map()
+        for (const item of parsed) {
+          if (!Array.isArray(item)) continue
+          if (typeof item[0] === 'string' && item[0] !== '') map.set(item[0], typeof item[1] === 'number' ? item[1] : 0)
+        }
+        return map
+      } catch {
+        return new Map()
+      }
+    }
+
     function readUrgentAreas() {
       try {
         const raw = localStorage.getItem(URGENT_AREAS_KEY)
@@ -707,7 +724,7 @@ window.__ModuleLoader__.load({
       let urgentAreas = readUrgentAreas()
       // Sessions the user took off the strip while the mark stayed on. A mark
       // is cleared by hand only, so "remove this row" must not mean "unmark".
-      let muted = new Set()
+      let muted = readMuted()
       let recovered = false
       const bootAt = Date.now()
       const persistInterrupted = () => {
@@ -867,8 +884,15 @@ window.__ModuleLoader__.load({
           /* storage unavailable: keep the in-memory queue */
         }
       }
+      const persistMuted = () => {
+        try {
+          localStorage.setItem(MUTED_KEY, JSON.stringify([...muted.entries()]))
+        } catch { /* storage unavailable */ }
+      }
+
       const commit = () => {
         persist()
+        persistMuted()
         publish()
       }
 
@@ -1013,7 +1037,7 @@ window.__ModuleLoader__.load({
           if (!urgentAreas.has(key) || !Array.isArray(item.sessionIds)) continue
           for (const id of item.sessionIds) urgentIds.add(id)
         }
-        for (const id of [...muted]) if (!exists(id) || isArchived(id)) muted.delete(id)
+        for (const id of [...muted.keys()]) if (!exists(id) || isArchived(id)) muted.delete(id)
         for (const id of [...urgentIds]) {
           if (!exists(id) || isArchived(id) || isSubagent(id)) {
             if (!urgent.has(id)) continue
@@ -1098,7 +1122,7 @@ window.__ModuleLoader__.load({
         // The mark outlives the row: taking a row out says "I have seen this
         // one", not "this project stopped mattering". It comes back on the
         // session's next completion, still urgent.
-        if (isUrgent(entry.id)) muted.add(entry.id)
+        if (isUrgent(entry.id)) muted.set(entry.id, Date.now())
         commit()
       }
 
