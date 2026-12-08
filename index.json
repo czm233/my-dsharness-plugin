@@ -1,2955 +1,2993 @@
 {
- "format": 1,
- "title": {
-  "en": "czm DSH plugins",
-  "zh": "czm 的 DSH 插件"
- },
- "description": {
-  "en": "Personal DeepSeek Harness plugins maintained by czm233.",
-  "zh": "czm233 维护的 DeepSeek Harness 个人插件。"
- },
- "metadata": {
-  "categories": {
-   "usage": {
-    "title": {
-     "en": "Usage & costs",
-     "zh": "用量与费用"
-    }
-   },
-   "workflow": {
-    "title": {
-     "en": "Workflow",
-     "zh": "工作流"
-    }
-   },
-   "interface": {
-    "title": {
-     "en": "Interface",
-     "zh": "界面"
-    }
-   },
-   "security": {
-    "title": {
-     "en": "Security",
-     "zh": "安全"
-    }
-   },
-   "notes": {
-    "title": {
-     "en": "Notes",
-     "zh": "笔记"
-    }
-   },
-   "chat": {
-    "title": {
-     "en": "Chat",
-     "zh": "对话"
-    }
-   },
-   "notifications": {
-    "title": {
-     "en": "Notifications",
-     "zh": "通知"
-    }
-   },
-   "provider": {
-    "title": {
-     "en": "Model providers",
-     "zh": "模型渠道"
-    }
-   },
-   "search": {
-    "title": {
-     "en": "Search",
-     "zh": "搜索"
-    }
-   },
-   "reliability": {
-    "title": {
-     "en": "Reliability",
-     "zh": "稳定性"
-    }
-   },
-   "appearance": {
-    "title": {
-     "en": "Appearance",
-     "zh": "外观"
-    }
-   },
-   "tools": {
-    "title": {
-     "en": "Tools",
-     "zh": "工具"
-    }
-   }
-  }
- },
- "plugins": [
-  {
-   "name": "agy-provider",
-   "title": {
-    "en": "agy Provider",
-    "zh": "agy 供应商"
-   },
-   "description": {
-    "en": "Register the local Antigravity CLI (agy) as a DeepSeek Harness channel. One long-lived agy process per session keeps its own conversation memory; idle for 30 minutes is reaped, a model switch restarts it, and the header shows a pill to inspect or end that process.",
-    "zh": "把本机 Antigravity CLI（agy）注册成 DSH 的渠道：一个会话对应一个常驻 agy 进程，上文由 agy 自己记住；空闲 30 分钟回收、换模型会重启进程，对话标题栏的胶囊能看进程状态并手动结束。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "agy-provider"
-   },
-   "metadata": {
-    "category": "provider",
-    "keywords": [
-     "dsh",
-     "agy",
-     "antigravity",
-     "cli",
-     "provider",
-     "channel"
-    ]
-   },
-   "versions": [
-    {
-     "version": "0.2.0",
-     "publishTimestamp": 1795751684,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "fae4194c81da40e28d6a02f6fab5d01683e95982",
-      "path": "agy-provider"
-     }
-    },
-    {
-     "version": "0.3.0",
-     "publishTimestamp": 1795758155,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "6b256d38906f0b9c29f1f8870911b9d60433d720",
-      "path": "agy-provider"
-     }
-    },
-    {
-     "version": "0.4.0",
-     "publishTimestamp": 1795758422,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "f4cfac76fa6b1cb3da3b7857346e1ad526a9b8b1",
-      "path": "agy-provider"
-     }
-    },
-    {
-     "version": "0.5.0",
-     "publishTimestamp": 1795759568,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "0cbabd48c8271c4e4aa668e1ccb1d9d7932ac207",
-      "path": "agy-provider"
-     }
-    },
-    {
-     "version": "0.6.0",
-     "publishTimestamp": 1795759908,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "a021944bae9f5eea19034adad471b3025ac0f624",
-      "path": "agy-provider"
-     }
-    },
-    {
-     "version": "0.6.1",
-     "publishTimestamp": 1795763039,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "fe8a6a1d7411c9c68cee72f9aec9c640ace3b999",
-      "path": "agy-provider"
-     }
-    }
-   ]
+  "format": 1,
+  "title": {
+    "en": "czm DSH plugins",
+    "zh": "czm 的 DSH 插件"
   },
-  {
-   "name": "composer-usage-plus",
-   "title": {
-    "en": "Composer Usage Plus",
-    "zh": "用量明细+"
-   },
-   "description": {
-    "en": "Composer usage pill with session cost in ¥ or $ (your pick), today's token total, and the active channel's plan quota — GLM Coding Plan (5h/7d) or Bailian Token Plan (monthly, with in-place re-authorization).",
-    "zh": "输入框用量胶囊:会话成本可按 ￥/$ 自由切换显示,今日 token 合计与当前渠道的套餐额度——GLM 套餐(5 小时/7 天)或百炼 Token Plan(月度,过期可就地重新授权)。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "composer-usage-plus"
-   },
-   "metadata": {
-    "category": "usage",
-    "keywords": [
-     "dsh",
-     "usage",
-     "glm",
-     "quota",
-     "cost",
-     "token-plan",
-     "qwen",
-     "bailian"
-    ]
-   },
-   "versions": [
-    {
-     "version": "1.0.1",
-     "publishTimestamp": 1793018467,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "3f5262be54388614d7d46561d32eb9c97fa09230",
-      "path": "composer-usage-plus"
-     }
-    },
-    {
-     "version": "1.1.0",
-     "publishTimestamp": 1761728000,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "3e3dbf497a55d5b319c877d71a891331d8e85855",
-      "path": "composer-usage-plus"
-     }
-    },
-    {
-     "version": "1.2.0",
-     "publishTimestamp": 1761729000,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "95171cc162ab2895497deedb0b4d48ff01c27b80",
-      "path": "composer-usage-plus"
-     }
-    },
-    {
-     "version": "1.3.0",
-     "publishTimestamp": 1761798000,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "f6178da97e8eea6ca8ba369f7dd895ec593d02ff",
-      "path": "composer-usage-plus"
-     }
-    },
-    {
-     "version": "1.3.3",
-     "publishTimestamp": 1794412117,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "8f1a28a4cfc061c8768c5b9fa1ff5c1922d08604",
-      "path": "composer-usage-plus"
-     }
-    },
-    {
-     "version": "1.4.0",
-     "publishTimestamp": 1763259300,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "63af0dbc38508a7a63859737a81697abf16bc630",
-      "path": "composer-usage-plus"
-     }
-    },
-    {
-     "version": "1.5.0",
-     "publishTimestamp": 1763260500,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "588e5850e2113db852561058bfecf45f6ffa1601",
-      "path": "composer-usage-plus"
-     }
-    },
-    {
-     "version": "1.5.1",
-     "publishTimestamp": 1763261400,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "3e88e50bcc75e55e33cd26fb3025f0df2c065f7b",
-      "path": "composer-usage-plus"
-     }
-    }
-   ]
+  "description": {
+    "en": "Personal DeepSeek Harness plugins maintained by czm233.",
+    "zh": "czm233 维护的 DeepSeek Harness 个人插件。"
   },
-  {
-   "name": "agent-workflow-board",
-   "title": {
-    "en": "Agent Workflow Board",
-    "zh": "流程画布"
-   },
-   "description": {
-    "en": "Canvas view of agent-team workflow graphs inside a session.",
-    "zh": "在会话内以画布方式查看 Agent 团队工作流图。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "agent-workflow-board"
-   },
-   "metadata": {
-    "category": "workflow",
-    "keywords": [
-     "dsh",
-     "canvas",
-     "workflow",
-     "agent-teams"
-    ]
-   },
-   "versions": [
-    {
-     "version": "2.0.0",
-     "publishTimestamp": 1793018467,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "3f5262be54388614d7d46561d32eb9c97fa09230",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.1.0",
-     "publishTimestamp": 1793097471,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "1119ed473d6c10f213ac46965206e89aba5fb4e7",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.2.0",
-     "publishTimestamp": 1793099495,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "8361ecfa38a671cf3e2821d017f97aad12ed18e3",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.3.0",
-     "publishTimestamp": 1793152997,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "ab315c737b9180a01bdaf61cc09fe89ae69adfd7",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.3.1",
-     "publishTimestamp": 1793153438,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "0954a89b7206e58ab6f39b08bb10eb79ca60987b",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.4.0",
-     "publishTimestamp": 1793153757,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "31b26939f5f4a94f6b71b2c6e1b9c873da482d3a",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.4.1",
-     "publishTimestamp": 1793154568,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "791986387499220c58215e6b53a992f1e8a6617c",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.5.0",
-     "publishTimestamp": 1793155525,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "01ba626bc62172af5fbb671b8c8155b8d44d44e4",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.5.1",
-     "publishTimestamp": 1793156056,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "2d71a8be28610c393a73a25af6f828c056ecbc8c",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.6.0",
-     "publishTimestamp": 1793181943,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "df922d23a30622d547de7a1642ed77b7143b1823",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.7.0",
-     "publishTimestamp": 1793209362,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "50253cc1b68e0a184b88baaa700ee4c1e96078af",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.8.0",
-     "publishTimestamp": 1793243956,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "2bbefc87d2c25c94fda7da8b749df02939723795",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.8.1",
-     "publishTimestamp": 1793245914,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "bab092a3d3b81772c1edd848e8e756735e3fa475",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.8.2",
-     "publishTimestamp": 1793246061,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "0260e8a72616607d89317fbbc689fdde53d2b4fc",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.8.3",
-     "publishTimestamp": 1793246318,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "036e45f9ddfe7725b63455c9d5eabe326d6562e4",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.9.0",
-     "publishTimestamp": 1793262819,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "478165a284f3f93b36691db85f6d72511d260fc5",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.9.1",
-     "publishTimestamp": 1793263224,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "dcbaf23c020776ba76c2c32dd656c100f3448673",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.9.2",
-     "publishTimestamp": 1793263801,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "8061b0de68e430328ed579d30ef54fb734ebb88f",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.9.3",
-     "publishTimestamp": 1793264407,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "137950f4cf65237662c063c20cf66750926c91f3",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.10.0",
-     "publishTimestamp": 1793264964,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "3b28f17b5430a2051a2fe4bb790ad6f751bd0f94",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.10.1",
-     "publishTimestamp": 1793265323,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "7b3d8d9c88c1bb0fb8122f6783c96125013740bd",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.10.2",
-     "publishTimestamp": 1793265717,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "a6e3a763c29ed5d029a11d558db5ae9d29094d91",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.10.3",
-     "publishTimestamp": 1793265854,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "ea4a617d4b351c4028bea80dbbe2195fc354bbdd",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.11.0",
-     "publishTimestamp": 1793269969,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "223aa8dc1e8c0387c75a70866166a8b03ee61923",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.11.1",
-     "publishTimestamp": 1793270055,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "c984065280f917c0ade7beb1f3560e2eec5e1dbb",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.11.2",
-     "publishTimestamp": 1793270171,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "899c40ac66d28e257d024b63a00577620337e481",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.11.3",
-     "publishTimestamp": 1793270670,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "65a7d2a2dcfddaad9c023aba3fb2028a15c9af99",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.11.4",
-     "publishTimestamp": 1793270917,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "05333def98b1e519bcb7d7b52f1c712ad33a7b7d",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.11.5",
-     "publishTimestamp": 1793271145,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "943c25d1d60495c58ae06633aeebfd8498f3b732",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.12.0",
-     "publishTimestamp": 1793271345,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "b58b0aa83a2dfe9e95a623d433336483fb32892b",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.12.1",
-     "publishTimestamp": 1793271414,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "2770caafc39653d74e8f5e089b9765047bef2333",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.12.2",
-     "publishTimestamp": 1793271581,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "876bb04066260ea127b2df1d7857f371a2fea639",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.12.3",
-     "publishTimestamp": 1793271772,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "89f70a47272d71629db446ebd22f378172df77d5",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.12.4",
-     "publishTimestamp": 1793271861,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "67d3b19782301411f69e47c5958ba93521280593",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.12.5",
-     "publishTimestamp": 1793272860,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "c4c3f9f37adbe89d572942730b86f9bfa576eab8",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.13.0",
-     "publishTimestamp": 1793324260,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "150c67e2d540687818f65b000ebb1947341c5936",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.13.1",
-     "publishTimestamp": 1793324730,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "bccf58a86c93ef4455152f6a689a4fc4e74b52f7",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.13.2",
-     "publishTimestamp": 1793324983,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "dbbe911f3d4f700fe9b15a1bf509f82f40587309",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.13.3",
-     "publishTimestamp": 1793325630,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "d53815d91230560d8873f18be178fc3400f5f48d",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.14.0",
-     "publishTimestamp": 1793325862,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "47d4787bb53ae9d4d2fe723c4637eda4751e9b5d",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.14.1",
-     "publishTimestamp": 1793326165,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "6282d9bbb070816b34b4b8e3b8099cc1db6c2633",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.14.2",
-     "publishTimestamp": 1793326414,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "27bce67723642d10cc8d516deddef6b6b7615578",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.14.3",
-     "publishTimestamp": 1793326617,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "f0130464a5d129c9868b62f730b4547b5f8288b7",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.14.4",
-     "publishTimestamp": 1793326833,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "a89066725f92d4ecf4ba68e7294371ec0c579ca3",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.14.5",
-     "publishTimestamp": 1793327038,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "204a1f751a58d10e5ab4aafa68a6f0bc797a8776",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.14.6",
-     "publishTimestamp": 1793327258,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "aa97e77ec6083b73878a85cf13528f6834e4c333",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.14.7",
-     "publishTimestamp": 1793327781,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "1594da33fc7bbcfcece4ffbfb5d166004693925a",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.14.8",
-     "publishTimestamp": 1793328107,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "afa3413e78f0bcad149e21c773ea559b86624995",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.15.0",
-     "publishTimestamp": 1793328956,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "d8fbcb763e411db4de99004a1a93f983848d6fea",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.15.1",
-     "publishTimestamp": 1793330079,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "92a174d0422c38e10065b8330ed9858efb10f968",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.15.2",
-     "publishTimestamp": 1793335739,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "35d45e68e8d1a2637734ad9c88e456e90fd6cb71",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.15.3",
-     "publishTimestamp": 1793340408,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "24eaf73c8bff4c19b7c48665867fea607226cff6",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.15.4",
-     "publishTimestamp": 1793341212,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "d03735bfea864f6b7d153802e6cd441b5d26dd37",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.16.0",
-     "publishTimestamp": 1793341824,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "e50d04890c0fcd6f5e8ed886d94a1b22cc0cd3f5",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.16.1",
-     "publishTimestamp": 1793343869,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "02739ca6d20b54b1d01f6597d4708fb1a672a71e",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.16.2",
-     "publishTimestamp": 1793345553,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "5fae0d3fcae40972c6f381b7569d1479587ec6d3",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.17.0",
-     "publishTimestamp": 1793346572,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "dc0b0486e2aa50d1205f9b1e98e2f0559432e003",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.17.1",
-     "publishTimestamp": 1793346929,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "7a2d2997fd2b501353b38c286bb50e7e575dc7c8",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.17.2",
-     "publishTimestamp": 1793348206,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "3682b02f072626cbf056df10be2716266cbdc186",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.17.3",
-     "publishTimestamp": 1793350091,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "87ab4d65f724f275e6c520fe7302fc9acbe2a443",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.17.4",
-     "publishTimestamp": 1793350896,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "8e9b415c239d49b17d7b1de033960faf4a2ca23d",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.17.5",
-     "publishTimestamp": 1794055098,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "bcc240c4eb800b9c6f9c938b8d823be2eb100ffb",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.18.0",
-     "publishTimestamp": 1794056129,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "5559a447841cc1693b16e5f9f7dd0ece6c6fd2db",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.18.1",
-     "publishTimestamp": 1794056990,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "cb949f36c1335bd69964b38c430b3cef77463ae4",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.18.2",
-     "publishTimestamp": 1794057280,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "cca7b2609c049920f3a971d0901701d15d228906",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.18.3",
-     "publishTimestamp": 1794057414,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "67dfa78502d04da39382c51cb9505501e725017d",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.18.4",
-     "publishTimestamp": 1794057530,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "e5e68310c6ac59e283e158a73791291f5ed87754",
-      "path": "agent-workflow-board"
-     }
-    },
-    {
-     "version": "2.19.0",
-     "publishTimestamp": 1794203365,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "0f5d339eef6cdcb312abcd5df846a2d1c550e5f1",
-      "path": "agent-workflow-board"
-     }
+  "metadata": {
+    "categories": {
+      "usage": {
+        "title": {
+          "en": "Usage & costs",
+          "zh": "用量与费用"
+        }
+      },
+      "workflow": {
+        "title": {
+          "en": "Workflow",
+          "zh": "工作流"
+        }
+      },
+      "interface": {
+        "title": {
+          "en": "Interface",
+          "zh": "界面"
+        }
+      },
+      "security": {
+        "title": {
+          "en": "Security",
+          "zh": "安全"
+        }
+      },
+      "notes": {
+        "title": {
+          "en": "Notes",
+          "zh": "笔记"
+        }
+      },
+      "chat": {
+        "title": {
+          "en": "Chat",
+          "zh": "对话"
+        }
+      },
+      "notifications": {
+        "title": {
+          "en": "Notifications",
+          "zh": "通知"
+        }
+      },
+      "provider": {
+        "title": {
+          "en": "Model providers",
+          "zh": "模型渠道"
+        }
+      },
+      "search": {
+        "title": {
+          "en": "Search",
+          "zh": "搜索"
+        }
+      },
+      "reliability": {
+        "title": {
+          "en": "Reliability",
+          "zh": "稳定性"
+        }
+      },
+      "appearance": {
+        "title": {
+          "en": "Appearance",
+          "zh": "外观"
+        }
+      },
+      "tools": {
+        "title": {
+          "en": "Tools",
+          "zh": "工具"
+        }
+      }
     }
-   ]
   },
-  {
-   "name": "composer-effort-chips",
-   "title": {
-    "en": "Composer Effort Chips",
-    "zh": "推理力度切换"
-   },
-   "description": {
-    "en": "Reasoning effort as a row of clickable gears; also owns the channel and model pickers, each capped to a max width.",
-    "zh": "推理强度铺成一排可直接点的档位胶囊；同时接管渠道与模型选择器，各设最大宽度。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "composer-effort-chips"
-   },
-   "metadata": {
-    "category": "interface",
-    "keywords": [
-     "dsh",
-     "reasoning-effort",
-     "composer"
-    ]
-   },
-   "versions": [
+  "plugins": [
     {
-     "version": "1.4.4",
-     "publishTimestamp": 1796628161,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "0b2ce875c6a1c4c9d0dc5a8c87fa9d7ae2810126",
-      "path": "composer-effort-chips"
-     }
+      "name": "agy-provider",
+      "title": {
+        "en": "agy Provider",
+        "zh": "agy 供应商"
+      },
+      "description": {
+        "en": "Register the local Antigravity CLI (agy) as a DeepSeek Harness channel. One long-lived agy process per session keeps its own conversation memory; idle for 30 minutes is reaped, a model switch restarts it, and the header shows a pill to inspect or end that process.",
+        "zh": "把本机 Antigravity CLI（agy）注册成 DSH 的渠道：一个会话对应一个常驻 agy 进程，上文由 agy 自己记住；空闲 30 分钟回收、换模型会重启进程，对话标题栏的胶囊能看进程状态并手动结束。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "agy-provider"
+      },
+      "metadata": {
+        "category": "provider",
+        "keywords": [
+          "dsh",
+          "agy",
+          "antigravity",
+          "cli",
+          "provider",
+          "channel"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1795751684,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "fae4194c81da40e28d6a02f6fab5d01683e95982",
+            "path": "agy-provider"
+          }
+        },
+        {
+          "version": "0.3.0",
+          "publishTimestamp": 1795758155,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "6b256d38906f0b9c29f1f8870911b9d60433d720",
+            "path": "agy-provider"
+          }
+        },
+        {
+          "version": "0.4.0",
+          "publishTimestamp": 1795758422,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "f4cfac76fa6b1cb3da3b7857346e1ad526a9b8b1",
+            "path": "agy-provider"
+          }
+        },
+        {
+          "version": "0.5.0",
+          "publishTimestamp": 1795759568,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "0cbabd48c8271c4e4aa668e1ccb1d9d7932ac207",
+            "path": "agy-provider"
+          }
+        },
+        {
+          "version": "0.6.0",
+          "publishTimestamp": 1795759908,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "a021944bae9f5eea19034adad471b3025ac0f624",
+            "path": "agy-provider"
+          }
+        },
+        {
+          "version": "0.6.1",
+          "publishTimestamp": 1795763039,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "fe8a6a1d7411c9c68cee72f9aec9c640ace3b999",
+            "path": "agy-provider"
+          }
+        }
+      ]
     },
     {
-     "version": "1.4.3",
-     "publishTimestamp": 1795489877,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "daa3b12b38a75a3ec444f367f2ec1d9982f06d56",
-      "path": "composer-effort-chips"
-     }
+      "name": "composer-usage-plus",
+      "title": {
+        "en": "Composer Usage Plus",
+        "zh": "用量明细+"
+      },
+      "description": {
+        "en": "Composer usage pill with session cost in ¥ or $ (your pick), today's token total, and the active channel's plan quota — GLM Coding Plan (5h/7d) or Bailian Token Plan (monthly, with in-place re-authorization).",
+        "zh": "输入框用量胶囊:会话成本可按 ￥/$ 自由切换显示,今日 token 合计与当前渠道的套餐额度——GLM 套餐(5 小时/7 天)或百炼 Token Plan(月度,过期可就地重新授权)。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "composer-usage-plus"
+      },
+      "metadata": {
+        "category": "usage",
+        "keywords": [
+          "dsh",
+          "usage",
+          "glm",
+          "quota",
+          "cost",
+          "token-plan",
+          "qwen",
+          "bailian"
+        ]
+      },
+      "versions": [
+        {
+          "version": "1.0.1",
+          "publishTimestamp": 1793018467,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "3f5262be54388614d7d46561d32eb9c97fa09230",
+            "path": "composer-usage-plus"
+          }
+        },
+        {
+          "version": "1.1.0",
+          "publishTimestamp": 1761728000,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "3e3dbf497a55d5b319c877d71a891331d8e85855",
+            "path": "composer-usage-plus"
+          }
+        },
+        {
+          "version": "1.2.0",
+          "publishTimestamp": 1761729000,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "95171cc162ab2895497deedb0b4d48ff01c27b80",
+            "path": "composer-usage-plus"
+          }
+        },
+        {
+          "version": "1.3.0",
+          "publishTimestamp": 1761798000,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "f6178da97e8eea6ca8ba369f7dd895ec593d02ff",
+            "path": "composer-usage-plus"
+          }
+        },
+        {
+          "version": "1.3.3",
+          "publishTimestamp": 1794412117,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "8f1a28a4cfc061c8768c5b9fa1ff5c1922d08604",
+            "path": "composer-usage-plus"
+          }
+        },
+        {
+          "version": "1.4.0",
+          "publishTimestamp": 1763259300,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "63af0dbc38508a7a63859737a81697abf16bc630",
+            "path": "composer-usage-plus"
+          }
+        },
+        {
+          "version": "1.5.0",
+          "publishTimestamp": 1763260500,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "588e5850e2113db852561058bfecf45f6ffa1601",
+            "path": "composer-usage-plus"
+          }
+        },
+        {
+          "version": "1.5.1",
+          "publishTimestamp": 1763261400,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "3e88e50bcc75e55e33cd26fb3025f0df2c065f7b",
+            "path": "composer-usage-plus"
+          }
+        }
+      ]
     },
     {
-     "version": "1.4.1",
-     "publishTimestamp": 1794636118,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "36f47daa2c2b16563e5c3e5af5138ca2e79924bd",
-      "path": "composer-effort-chips"
-     }
+      "name": "agent-workflow-board",
+      "title": {
+        "en": "Agent Workflow Board",
+        "zh": "流程画布"
+      },
+      "description": {
+        "en": "Canvas view of agent-team workflow graphs inside a session.",
+        "zh": "在会话内以画布方式查看 Agent 团队工作流图。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "agent-workflow-board"
+      },
+      "metadata": {
+        "category": "workflow",
+        "keywords": [
+          "dsh",
+          "canvas",
+          "workflow",
+          "agent-teams"
+        ]
+      },
+      "versions": [
+        {
+          "version": "2.0.0",
+          "publishTimestamp": 1793018467,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "3f5262be54388614d7d46561d32eb9c97fa09230",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.1.0",
+          "publishTimestamp": 1793097471,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "1119ed473d6c10f213ac46965206e89aba5fb4e7",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.2.0",
+          "publishTimestamp": 1793099495,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "8361ecfa38a671cf3e2821d017f97aad12ed18e3",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.3.0",
+          "publishTimestamp": 1793152997,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "ab315c737b9180a01bdaf61cc09fe89ae69adfd7",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.3.1",
+          "publishTimestamp": 1793153438,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "0954a89b7206e58ab6f39b08bb10eb79ca60987b",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.4.0",
+          "publishTimestamp": 1793153757,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "31b26939f5f4a94f6b71b2c6e1b9c873da482d3a",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.4.1",
+          "publishTimestamp": 1793154568,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "791986387499220c58215e6b53a992f1e8a6617c",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.5.0",
+          "publishTimestamp": 1793155525,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "01ba626bc62172af5fbb671b8c8155b8d44d44e4",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.5.1",
+          "publishTimestamp": 1793156056,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "2d71a8be28610c393a73a25af6f828c056ecbc8c",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.6.0",
+          "publishTimestamp": 1793181943,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "df922d23a30622d547de7a1642ed77b7143b1823",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.7.0",
+          "publishTimestamp": 1793209362,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "50253cc1b68e0a184b88baaa700ee4c1e96078af",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.8.0",
+          "publishTimestamp": 1793243956,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "2bbefc87d2c25c94fda7da8b749df02939723795",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.8.1",
+          "publishTimestamp": 1793245914,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "bab092a3d3b81772c1edd848e8e756735e3fa475",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.8.2",
+          "publishTimestamp": 1793246061,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "0260e8a72616607d89317fbbc689fdde53d2b4fc",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.8.3",
+          "publishTimestamp": 1793246318,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "036e45f9ddfe7725b63455c9d5eabe326d6562e4",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.9.0",
+          "publishTimestamp": 1793262819,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "478165a284f3f93b36691db85f6d72511d260fc5",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.9.1",
+          "publishTimestamp": 1793263224,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "dcbaf23c020776ba76c2c32dd656c100f3448673",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.9.2",
+          "publishTimestamp": 1793263801,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "8061b0de68e430328ed579d30ef54fb734ebb88f",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.9.3",
+          "publishTimestamp": 1793264407,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "137950f4cf65237662c063c20cf66750926c91f3",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.10.0",
+          "publishTimestamp": 1793264964,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "3b28f17b5430a2051a2fe4bb790ad6f751bd0f94",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.10.1",
+          "publishTimestamp": 1793265323,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "7b3d8d9c88c1bb0fb8122f6783c96125013740bd",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.10.2",
+          "publishTimestamp": 1793265717,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "a6e3a763c29ed5d029a11d558db5ae9d29094d91",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.10.3",
+          "publishTimestamp": 1793265854,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "ea4a617d4b351c4028bea80dbbe2195fc354bbdd",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.11.0",
+          "publishTimestamp": 1793269969,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "223aa8dc1e8c0387c75a70866166a8b03ee61923",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.11.1",
+          "publishTimestamp": 1793270055,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "c984065280f917c0ade7beb1f3560e2eec5e1dbb",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.11.2",
+          "publishTimestamp": 1793270171,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "899c40ac66d28e257d024b63a00577620337e481",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.11.3",
+          "publishTimestamp": 1793270670,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "65a7d2a2dcfddaad9c023aba3fb2028a15c9af99",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.11.4",
+          "publishTimestamp": 1793270917,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "05333def98b1e519bcb7d7b52f1c712ad33a7b7d",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.11.5",
+          "publishTimestamp": 1793271145,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "943c25d1d60495c58ae06633aeebfd8498f3b732",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.12.0",
+          "publishTimestamp": 1793271345,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "b58b0aa83a2dfe9e95a623d433336483fb32892b",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.12.1",
+          "publishTimestamp": 1793271414,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "2770caafc39653d74e8f5e089b9765047bef2333",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.12.2",
+          "publishTimestamp": 1793271581,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "876bb04066260ea127b2df1d7857f371a2fea639",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.12.3",
+          "publishTimestamp": 1793271772,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "89f70a47272d71629db446ebd22f378172df77d5",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.12.4",
+          "publishTimestamp": 1793271861,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "67d3b19782301411f69e47c5958ba93521280593",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.12.5",
+          "publishTimestamp": 1793272860,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "c4c3f9f37adbe89d572942730b86f9bfa576eab8",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.13.0",
+          "publishTimestamp": 1793324260,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "150c67e2d540687818f65b000ebb1947341c5936",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.13.1",
+          "publishTimestamp": 1793324730,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "bccf58a86c93ef4455152f6a689a4fc4e74b52f7",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.13.2",
+          "publishTimestamp": 1793324983,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "dbbe911f3d4f700fe9b15a1bf509f82f40587309",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.13.3",
+          "publishTimestamp": 1793325630,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "d53815d91230560d8873f18be178fc3400f5f48d",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.14.0",
+          "publishTimestamp": 1793325862,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "47d4787bb53ae9d4d2fe723c4637eda4751e9b5d",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.14.1",
+          "publishTimestamp": 1793326165,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "6282d9bbb070816b34b4b8e3b8099cc1db6c2633",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.14.2",
+          "publishTimestamp": 1793326414,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "27bce67723642d10cc8d516deddef6b6b7615578",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.14.3",
+          "publishTimestamp": 1793326617,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "f0130464a5d129c9868b62f730b4547b5f8288b7",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.14.4",
+          "publishTimestamp": 1793326833,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "a89066725f92d4ecf4ba68e7294371ec0c579ca3",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.14.5",
+          "publishTimestamp": 1793327038,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "204a1f751a58d10e5ab4aafa68a6f0bc797a8776",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.14.6",
+          "publishTimestamp": 1793327258,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "aa97e77ec6083b73878a85cf13528f6834e4c333",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.14.7",
+          "publishTimestamp": 1793327781,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "1594da33fc7bbcfcece4ffbfb5d166004693925a",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.14.8",
+          "publishTimestamp": 1793328107,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "afa3413e78f0bcad149e21c773ea559b86624995",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.15.0",
+          "publishTimestamp": 1793328956,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "d8fbcb763e411db4de99004a1a93f983848d6fea",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.15.1",
+          "publishTimestamp": 1793330079,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "92a174d0422c38e10065b8330ed9858efb10f968",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.15.2",
+          "publishTimestamp": 1793335739,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "35d45e68e8d1a2637734ad9c88e456e90fd6cb71",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.15.3",
+          "publishTimestamp": 1793340408,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "24eaf73c8bff4c19b7c48665867fea607226cff6",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.15.4",
+          "publishTimestamp": 1793341212,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "d03735bfea864f6b7d153802e6cd441b5d26dd37",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.16.0",
+          "publishTimestamp": 1793341824,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "e50d04890c0fcd6f5e8ed886d94a1b22cc0cd3f5",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.16.1",
+          "publishTimestamp": 1793343869,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "02739ca6d20b54b1d01f6597d4708fb1a672a71e",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.16.2",
+          "publishTimestamp": 1793345553,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "5fae0d3fcae40972c6f381b7569d1479587ec6d3",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.17.0",
+          "publishTimestamp": 1793346572,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "dc0b0486e2aa50d1205f9b1e98e2f0559432e003",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.17.1",
+          "publishTimestamp": 1793346929,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "7a2d2997fd2b501353b38c286bb50e7e575dc7c8",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.17.2",
+          "publishTimestamp": 1793348206,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "3682b02f072626cbf056df10be2716266cbdc186",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.17.3",
+          "publishTimestamp": 1793350091,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "87ab4d65f724f275e6c520fe7302fc9acbe2a443",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.17.4",
+          "publishTimestamp": 1793350896,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "8e9b415c239d49b17d7b1de033960faf4a2ca23d",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.17.5",
+          "publishTimestamp": 1794055098,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "bcc240c4eb800b9c6f9c938b8d823be2eb100ffb",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.18.0",
+          "publishTimestamp": 1794056129,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "5559a447841cc1693b16e5f9f7dd0ece6c6fd2db",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.18.1",
+          "publishTimestamp": 1794056990,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "cb949f36c1335bd69964b38c430b3cef77463ae4",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.18.2",
+          "publishTimestamp": 1794057280,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "cca7b2609c049920f3a971d0901701d15d228906",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.18.3",
+          "publishTimestamp": 1794057414,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "67dfa78502d04da39382c51cb9505501e725017d",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.18.4",
+          "publishTimestamp": 1794057530,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "e5e68310c6ac59e283e158a73791291f5ed87754",
+            "path": "agent-workflow-board"
+          }
+        },
+        {
+          "version": "2.19.0",
+          "publishTimestamp": 1794203365,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "0f5d339eef6cdcb312abcd5df846a2d1c550e5f1",
+            "path": "agent-workflow-board"
+          }
+        }
+      ]
     },
     {
-     "version": "1.4.0",
-     "publishTimestamp": 1794541129,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "a59625cab97c7723efebe1fa84a3ccaa2b92a739",
-      "path": "composer-effort-chips"
-     }
+      "name": "composer-effort-chips",
+      "title": {
+        "en": "Composer Effort Chips",
+        "zh": "推理力度切换"
+      },
+      "description": {
+        "en": "Reasoning effort as a row of clickable gears; also owns the channel and model pickers, each capped to a max width.",
+        "zh": "推理强度铺成一排可直接点的档位胶囊；同时接管渠道与模型选择器，各设最大宽度。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "composer-effort-chips"
+      },
+      "metadata": {
+        "category": "interface",
+        "keywords": [
+          "dsh",
+          "reasoning-effort",
+          "composer"
+        ]
+      },
+      "versions": [
+        {
+          "version": "1.4.4",
+          "publishTimestamp": 1796628161,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "0b2ce875c6a1c4c9d0dc5a8c87fa9d7ae2810126",
+            "path": "composer-effort-chips"
+          }
+        },
+        {
+          "version": "1.4.3",
+          "publishTimestamp": 1795489877,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "daa3b12b38a75a3ec444f367f2ec1d9982f06d56",
+            "path": "composer-effort-chips"
+          }
+        },
+        {
+          "version": "1.4.1",
+          "publishTimestamp": 1794636118,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "36f47daa2c2b16563e5c3e5af5138ca2e79924bd",
+            "path": "composer-effort-chips"
+          }
+        },
+        {
+          "version": "1.4.0",
+          "publishTimestamp": 1794541129,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "a59625cab97c7723efebe1fa84a3ccaa2b92a739",
+            "path": "composer-effort-chips"
+          }
+        },
+        {
+          "version": "1.3.27",
+          "publishTimestamp": 1794389902,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "cdb8b17d31e12c92d4612a26685dee240692c4ef",
+            "path": "composer-effort-chips"
+          }
+        },
+        {
+          "version": "1.3.26",
+          "publishTimestamp": 1794208625,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "8535f2ad20bf62c1de31f518c120f8939a209391",
+            "path": "composer-effort-chips"
+          }
+        },
+        {
+          "version": "1.3.25",
+          "publishTimestamp": 1794056173,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "7edb493a87cbb6d9a3ec6b35e5f8b882ee99b58e",
+            "path": "composer-effort-chips"
+          }
+        },
+        {
+          "version": "1.3.24",
+          "publishTimestamp": 1793451665,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "4dfc39088a90ac56b299944f21fdf5608ae20f68",
+            "path": "composer-effort-chips"
+          }
+        },
+        {
+          "version": "1.3.13",
+          "publishTimestamp": 1793441867,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "52444bb3829925c3eabee64a19031df00be0c4db",
+            "path": "composer-effort-chips"
+          }
+        }
+      ]
     },
     {
-     "version": "1.3.27",
-     "publishTimestamp": 1794389902,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "cdb8b17d31e12c92d4612a26685dee240692c4ef",
-      "path": "composer-effort-chips"
-     }
+      "name": "turn-cost",
+      "title": {
+        "en": "Turn Cost",
+        "zh": "单轮成本"
+      },
+      "description": {
+        "en": "Per-turn token cost priced by the exact model route, in the model's native currency (CNY domestic, USD foreign), with full model name, switch cache notes, and no mixed-currency totals.",
+        "zh": "按本轮实际使用的模型分别定价，国内模型显示人民币、国外模型显示美元，不混算；显示完整模型名，并提示换模型后的缓存继承情况。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "turn-cost"
+      },
+      "metadata": {
+        "category": "usage",
+        "keywords": [
+          "dsh",
+          "cost",
+          "token",
+          "pricing"
+        ]
+      },
+      "versions": [
+        {
+          "version": "1.18.0",
+          "publishTimestamp": 1795162140,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "56790211a57613c60f2ad7374a766cf4007b5189",
+            "path": "turn-cost"
+          }
+        },
+        {
+          "version": "1.17.0",
+          "publishTimestamp": 1794971547,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "8a7081317ee76fa6174cc0386ee1c2cea7800f2d",
+            "path": "turn-cost"
+          }
+        },
+        {
+          "version": "1.16.1",
+          "publishTimestamp": 1794640846,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "315df8fea3a7c6aa61703699d8c531889c2cfbd0",
+            "path": "turn-cost"
+          }
+        },
+        {
+          "version": "1.16.0",
+          "publishTimestamp": 1794640042,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "b7cc733ddb24634d671b9eb1e68209fe622ab34a",
+            "path": "turn-cost"
+          }
+        },
+        {
+          "version": "1.15.5",
+          "publishTimestamp": 1793326426,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "314b58410839b770f38540c6cedbb65769f76c6d",
+            "path": "turn-cost"
+          }
+        },
+        {
+          "version": "1.15.4",
+          "publishTimestamp": 1793184343,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "66625aa7431bc0cb7e72f019544de23757ed17dc",
+            "path": "turn-cost"
+          }
+        },
+        {
+          "version": "1.15.3",
+          "publishTimestamp": 1793184040,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "5f52bd242451a0dfab4af5378a53e3ef0fa397d1",
+            "path": "turn-cost"
+          }
+        },
+        {
+          "version": "1.15.2",
+          "publishTimestamp": 1793183296,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "9cf5997ec5bcbb27701746eb086a3d8599276342",
+            "path": "turn-cost"
+          }
+        },
+        {
+          "version": "1.15.1",
+          "publishTimestamp": 1793043064,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "cd6ce41df69045d7670bfb03aff7ff37591b8065",
+            "path": "turn-cost"
+          }
+        },
+        {
+          "version": "1.1.0",
+          "publishTimestamp": 1793061000,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "04cf19d21b05aae2e0c182cf1311ffc4787ac5b2",
+            "path": "turn-cost"
+          }
+        },
+        {
+          "version": "1.0.0",
+          "publishTimestamp": 1793018467,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "3f5262be54388614d7d46561d32eb9c97fa09230",
+            "path": "turn-cost"
+          }
+        }
+      ]
     },
     {
-     "version": "1.3.26",
-     "publishTimestamp": 1794208625,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "8535f2ad20bf62c1de31f518c120f8939a209391",
-      "path": "composer-effort-chips"
-     }
+      "name": "side-chat",
+      "title": {
+        "en": "Side Chat",
+        "zh": "侧边对话"
+      },
+      "description": {
+        "en": "Opening the tab natively forks the current session into a real one: the full official composer, status bar, and inherited history are there from the first paint; branch sessions appear in the session list.",
+        "zh": "打开 tab 即把当前会话原生分叉成真会话：官方完整输入区、状态栏与继承的历史从第一帧起全部呈现，在右栏继续聊；分支会话会出现在左侧列表。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "side-chat"
+      },
+      "metadata": {
+        "category": "workflow",
+        "keywords": [
+          "dsh",
+          "fork",
+          "branch",
+          "sidebar",
+          "chat"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.5.0",
+          "publishTimestamp": 1794882094,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "d9c9f481f28a08f5ad25ec7173b5d3c04e416418",
+            "path": "side-chat"
+          }
+        },
+        {
+          "version": "0.4.5",
+          "publishTimestamp": 1794881082,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "f0b585078b4806f5bd54215f1942aee5bfa80f3c",
+            "path": "side-chat"
+          }
+        },
+        {
+          "version": "0.4.4",
+          "publishTimestamp": 1794880293,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "0df8f14b0eaa2c5d7ae15782486708eef934cc36",
+            "path": "side-chat"
+          }
+        },
+        {
+          "version": "0.4.3",
+          "publishTimestamp": 1794797741,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "b4b3993ff41e779298f75b9f1aadc52ffdd05d72",
+            "path": "side-chat"
+          }
+        },
+        {
+          "version": "0.4.0",
+          "publishTimestamp": 1794540902,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "de16b5469e32d76f76aa52f99d06ac91efa6cc3e",
+            "path": "side-chat"
+          }
+        },
+        {
+          "version": "0.3.4",
+          "publishTimestamp": 1794373200,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "a2e504742c672546671308e7e93e8bab5a7bb95d",
+            "path": "side-chat"
+          }
+        },
+        {
+          "version": "0.2.5",
+          "publishTimestamp": 1794366600,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "77192a86c0430e2928c2a8467b7158ef220d53b0",
+            "path": "side-chat"
+          }
+        },
+        {
+          "version": "0.2.3",
+          "publishTimestamp": 1794363600,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "1c630662a1d16ae7fe600fdd27b6a225ef5313bd",
+            "path": "side-chat"
+          }
+        },
+        {
+          "version": "0.2.2",
+          "publishTimestamp": 1793456733,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "217fb24f4211519efe3f27b1a309e5ca2da5ea2b",
+            "path": "side-chat"
+          }
+        },
+        {
+          "version": "0.2.1",
+          "publishTimestamp": 1793428191,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "44a53a42f88a0e15a9af757c9f1dba20e845c06c",
+            "path": "side-chat"
+          }
+        },
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1793427799,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "d52cb97ebb0db0ce7ff505d9f2e7e8dd1e93d482",
+            "path": "side-chat"
+          }
+        },
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1793373490,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "19a1092a73b3022f67a706a1341fb65918874425",
+            "path": "side-chat"
+          }
+        }
+      ]
     },
     {
-     "version": "1.3.25",
-     "publishTimestamp": 1794056173,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "7edb493a87cbb6d9a3ec6b35e5f8b882ee99b58e",
-      "path": "composer-effort-chips"
-     }
+      "name": "edit-restart",
+      "title": {
+        "en": "Edit and Resend",
+        "zh": "修改重发"
+      },
+      "description": {
+        "en": "Edit any user message in place, then send: the message and everything after it is masked in the same session (the same surface-replace pipeline as /compact), then the edited text is sent — no fork, no archive, the sidebar keeps exactly one session.",
+        "zh": "在任意一条用户消息旁点「修改」，改完发送：同一会话内遮蔽这条消息及其后的内容（与官方 /compact 同一条管线），再发出修改后的新消息——不新建分支、不归档，侧栏里始终只有一个会话。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "edit-restart"
+      },
+      "metadata": {
+        "category": "interface",
+        "keywords": [
+          "dsh",
+          "edit",
+          "resend",
+          "rewind",
+          "mask",
+          "message"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.22.7",
+          "publishTimestamp": 1796261530,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "cb11fae75fa8bdad13e49f133811b9bd775d4d70",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1793375493,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "c754de651a57f854a8e2f7979a75f75f4b02271d",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1793453153,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "55cc39a1868b9408f827b2b32fe5860593982b0b",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.3.0",
+          "publishTimestamp": 1793453372,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "80e78a50643426265388c1e64e960d929fd02fcd",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.4.0",
+          "publishTimestamp": 1793453372,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "80e78a50643426265388c1e64e960d929fd02fcd",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.5.0",
+          "publishTimestamp": 1793453446,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "3ff52866460e944ca93056f4ac87c518ce209238",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.6.0",
+          "publishTimestamp": 1793454113,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "5db95e85eb0c98536165a7e0820c981da003131a",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.7.0",
+          "publishTimestamp": 1793455306,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "be7be51d2f1e4212f56ab75c8003628bf96505f8",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.8.0",
+          "publishTimestamp": 1793455333,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "1df2f14398aaa3e93a8ea29965d25919a4450a0e",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.9.0",
+          "publishTimestamp": 1793455377,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "0d8a90cc8d127a3798a3fbf50e78894bd9617e55",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.10.0",
+          "publishTimestamp": 1793455652,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "ed9e6f10ae7941b3982e7067a2478b74f47e5777",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.11.0",
+          "publishTimestamp": 1793455762,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "2be33b4ee9b60019c7638a2b7328e7449ec27cee",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.12.0",
+          "publishTimestamp": 1793455873,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "ab7d6a473fe30dd6dd6979f13ca02a2369598fcd",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.13.0",
+          "publishTimestamp": 1793456149,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "cb64b9f10a0e446f6fb3afcf58cb0b3cd8714662",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.14.0",
+          "publishTimestamp": 1793456453,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "5b2d599b4c2e69aee6683fe4b497f99270ed2f9a",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.15.0",
+          "publishTimestamp": 1793456642,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "ef02fd0d8666fb6f1cd7c149e925379f4658797d",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.16.0",
+          "publishTimestamp": 1793456743,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "2563c9fdf42bb4764049f67d9ef4ed9e9b8e6d64",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.17.0",
+          "publishTimestamp": 1793457459,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "63a915d6be72edcfece53c34e2a650bf43ae074e",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.18.0",
+          "publishTimestamp": 1793457564,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "dac680627cb095e02e650b05eea195f4ba58bdc6",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.19.0",
+          "publishTimestamp": 1793457695,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "1cef189ab53c062d0c3f62111390a97ec117e1e0",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.20.0",
+          "publishTimestamp": 1793458089,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "405ab8e45572e5f17d0343349d447804c8f9b089",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.20.1",
+          "publishTimestamp": 1793460290,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "f6b6256a2dae16b071e637f3b3cb521344eede01",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.21.0",
+          "publishTimestamp": 1794971105,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "7f822d989f1155f0abf91567d9f4d63ed326a937",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.21.1",
+          "publishTimestamp": 1794971232,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "ae7c09329a740b1675c9efad4989d636720ef3ad",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.21.2",
+          "publishTimestamp": 1794971693,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "8841807d40e70cbce497d9a1c63d6dedaa6225d2",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.21.3",
+          "publishTimestamp": 1794987923,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "8a17aeb1562122ecf64315bc4ec14a3a103a0011",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.22.0",
+          "publishTimestamp": 1795492029,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "28d192f7e7dfd071ce7f40d299c6a5427040c94d",
+            "path": "edit-restart"
+          }
+        },
+        {
+          "version": "0.22.4",
+          "publishTimestamp": 1796010509,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "78ccaa7c3f1baad471e345ab6abdfc1130bacef1",
+            "path": "edit-restart"
+          }
+        }
+      ]
     },
     {
-     "version": "1.3.24",
-     "publishTimestamp": 1793451665,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "4dfc39088a90ac56b299944f21fdf5608ae20f68",
-      "path": "composer-effort-chips"
-     }
+      "name": "dsh-full-access-default",
+      "title": {
+        "en": "Full Access by Default",
+        "zh": "新会话默认完全权限"
+      },
+      "description": {
+        "en": "Every newly created session starts under the configured permission preset (danger-full-access by default), including conversations that reuse a previous blank session; Settings › General shows that preset.",
+        "zh": "每个新建会话都按配置的权限预设创建(默认「完全权限」),包括复用上一次空白会话的情况;设置 › 通用 里显示并切换的就是这个预设。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "dsh-full-access-default"
+      },
+      "metadata": {
+        "category": "security",
+        "keywords": [
+          "dsh",
+          "permission",
+          "sandbox",
+          "full-access",
+          "session"
+        ]
+      },
+      "versions": [
+        {
+          "version": "1.0.2",
+          "publishTimestamp": 1794797741,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "731af3e3afb33397d8629a3f14341187fac97619",
+            "path": "dsh-full-access-default"
+          }
+        },
+        {
+          "version": "1.0.0",
+          "publishTimestamp": 1793859710,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "834d36b2546d825f046e0fe38fe8a837470d6c27",
+            "path": "dsh-full-access-default"
+          }
+        },
+        {
+          "version": "1.0.1",
+          "publishTimestamp": 1793862401,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "e31c761957e0156a9cad84bfc9e03878a7a780d0",
+            "path": "dsh-full-access-default"
+          }
+        }
+      ]
     },
     {
-     "version": "1.3.13",
-     "publishTimestamp": 1793441867,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "52444bb3829925c3eabee64a19031df00be0c4db",
-      "path": "composer-effort-chips"
-     }
+      "name": "business-flows",
+      "title": {
+        "en": "Business Flows",
+        "zh": "业务流程"
+      },
+      "description": {
+        "en": "Snapshots × templates × scheduled runs: one click on a turn tail turns a reply into a snapshot, a snapshot can be distilled into a reusable template, and a template runs on demand or on a timer inside the project, each run writing the next version of that template's snapshot with a line-level diff against the previous one. Everything is stored in your Obsidian vault under business-flows/.",
+        "zh": "快照 × 模板 × 定时任务：回复尾部一键收藏成快照，快照可提炼成模板；模板可立即执行或定时执行，每次执行自动把结果写成该模板在本工程的新一版快照，并与上一版做行级对比。全部保存在你的 Obsidian 库 business-flows/ 下，库里可直接浏览、搜索。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "business-flows"
+      },
+      "metadata": {
+        "category": "notes",
+        "keywords": [
+          "dsh",
+          "notes",
+          "flows",
+          "snapshot",
+          "template",
+          "schedule",
+          "obsidian"
+        ]
+      },
+      "versions": [
+        {
+          "version": "1.0.5",
+          "publishTimestamp": 1796356025,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "b3cbdeb5658424e7c67d4544ee15c887659b0c60",
+            "path": "business-flows"
+          }
+        },
+        {
+          "version": "1.0.4",
+          "publishTimestamp": 1796354962,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "d2b134c9c8aa00ba6bb06ceb24cb8de61b7196f0",
+            "path": "business-flows"
+          }
+        },
+        {
+          "version": "1.0.3",
+          "publishTimestamp": 1796113038,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "a4381f69c490c812bbf135096636900d9332d915",
+            "path": "business-flows"
+          }
+        },
+        {
+          "version": "0.6.0",
+          "publishTimestamp": 1796025087,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "c523735d4e849d9d5ae52ea9537abb41ddc37089",
+            "path": "business-flows"
+          }
+        },
+        {
+          "version": "0.5.0",
+          "publishTimestamp": 1796024610,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "10acfcbd5b7c5bf23acc283622513554f545ab75",
+            "path": "business-flows"
+          }
+        },
+        {
+          "version": "0.4.4",
+          "publishTimestamp": 1794822659,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "847c634df45806206cc824c986fdea5bc82c265e",
+            "path": "business-flows"
+          }
+        },
+        {
+          "version": "0.4.3",
+          "publishTimestamp": 1794822408,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "9b56b68f26d307e8e2bd8943f6b9cf42f337ee75",
+            "path": "business-flows"
+          }
+        },
+        {
+          "version": "0.4.2",
+          "publishTimestamp": 1794821863,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "0b71e28da560d89a480a7dfc5a2b39f38912c7c4",
+            "path": "business-flows"
+          }
+        },
+        {
+          "version": "0.4.1",
+          "publishTimestamp": 1794816890,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "7e2acc4bb586ab444ecf37eb29bae231d7c7dd9c",
+            "path": "business-flows"
+          }
+        },
+        {
+          "version": "0.4.0",
+          "publishTimestamp": 1794816632,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "880c72a51528663ce9ca89762daa7ed92693ebce",
+            "path": "business-flows"
+          }
+        },
+        {
+          "version": "0.3.1",
+          "publishTimestamp": 1794816013,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "f0b745d000da51d41d04c05fbd934d6851b66988",
+            "path": "business-flows"
+          }
+        },
+        {
+          "version": "0.3.0",
+          "publishTimestamp": 1794815447,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "d630f1e8356f430d6dd44bb46c7ebd22392e71ab",
+            "path": "business-flows"
+          }
+        },
+        {
+          "version": "0.2.3",
+          "publishTimestamp": 1794813237,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "e7732866ed9ad34a2355bf69845a28979a14efc7",
+            "path": "business-flows"
+          }
+        },
+        {
+          "version": "0.2.2",
+          "publishTimestamp": 1794813004,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "a9a0f8070cd6dcff158d0c2a3cf861f9fecd13da",
+            "path": "business-flows"
+          }
+        },
+        {
+          "version": "0.2.1",
+          "publishTimestamp": 1794812553,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "ed23c29bc11d87b8219256fe7c0ce2427cbf3321",
+            "path": "business-flows"
+          }
+        },
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1763271600,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "5880c792f0d8811fc89f2ecf02c6598dd1404db2",
+            "path": "business-flows"
+          }
+        },
+        {
+          "version": "0.1.1",
+          "publishTimestamp": 1794797741,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "209154c8997584cad62cc2947db897118cc40f1d",
+            "path": "business-flows"
+          }
+        },
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1763178132,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "fa61d23519cfe925057f9c1208962523f6de0066",
+            "path": "business-flows"
+          }
+        }
+      ]
+    },
+    {
+      "name": "turn-queue",
+      "title": {
+        "en": "Turn Queue",
+        "zh": "完成队列"
+      },
+      "description": {
+        "en": "A session queue pinned in the conversation header: sessions waiting on you or just finished join automatically, and the sidebar right-click menu adds one by hand; a left click opens the row in place and it only moves to the tail once you leave that session, while a right click takes it out of the queue for good.",
+        "zh": "在对话标题栏里排一条会话队列：等待你回答、刚完成的会话自动入队，也可以在左栏右键手动加入；左键点开时该行原地不动，离开这个会话后才挪到队尾，右键才真正移出队列。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "turn-queue"
+      },
+      "metadata": {
+        "category": "workflow",
+        "keywords": [
+          "dsh",
+          "queue",
+          "sessions",
+          "header",
+          "notifications"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.12.4",
+          "publishTimestamp": 1796720167,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "bfbd12e678e7bc3b42039bb46f4276f74c2f9866",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.12.3",
+          "publishTimestamp": 1796697039,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "88ab112fe26fd57046c48b0f41ca54f6b3e457d2",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.9.13",
+          "publishTimestamp": 1796202295,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "de8431d1025ace361d94510b073637b4d476892b",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.9.12",
+          "publishTimestamp": 1796193240,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "2235bdc15392c9f80545280e07d2657b74d30bf5",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.9.11",
+          "publishTimestamp": 1796193125,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "842a4df77b7851bc58abdcaf44b9f752e2abf771",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.9.10",
+          "publishTimestamp": 1796193084,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "55f1f3a34ec1c91c0337edecabfb12510fe0b35f",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.9.9",
+          "publishTimestamp": 1796192969,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "0c7ee706f7d5f74dfeb295c8da66ee2ce4583433",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.9.8",
+          "publishTimestamp": 1796192576,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "2e314b22f6083885005060d4c3d8c6faf1ffdd98",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.9.7",
+          "publishTimestamp": 1796191489,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "48ea7675d5ce66a67509cd72a4b8b06e9dbbe44b",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.9.6",
+          "publishTimestamp": 1796190819,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "8d44b3ffe2d8c86bb07e957107ec995e47eb9835",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.9.5",
+          "publishTimestamp": 1796190558,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "679db372a71da8332d0393a5b728dcb4fd7b2263",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.9.4",
+          "publishTimestamp": 1796183210,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "2caa266d570ff7c491144455cda68e921ecfb5d2",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.9.3",
+          "publishTimestamp": 1796183073,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "82a0ed8a1b3eb7ab812ff063fbe23fc66302c9a7",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.9.2",
+          "publishTimestamp": 1796179643,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "4252253813491403645964fdab490147062be0bf",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.9.1",
+          "publishTimestamp": 1796179462,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "680eb71a414a1cbe6ec0d0efbe9fef43fd67b959",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.9.0",
+          "publishTimestamp": 1796178622,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "d656d21ebf65bd95d692adaa64faa77407a37642",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.8.3",
+          "publishTimestamp": 1796177875,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "224b502cabe19e49ab9a837608e7ab6e50edee85",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.8.2",
+          "publishTimestamp": 1796177722,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "80ae329769ace617b96f974a4dab0ce42d21e410",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.8.1",
+          "publishTimestamp": 1796177633,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "e5d0c1175157d065570fe41f6b06b998db7e8d6f",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.8.0",
+          "publishTimestamp": 1796176918,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "3e099826669c68137e18dd68fc89bfd6112aaadb",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.7.1",
+          "publishTimestamp": 1796176775,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "2d23523d5ce2565684a6f08a84f5e7111ffd2ee0",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.7.0",
+          "publishTimestamp": 1796176719,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "ba694035e7de729630c39e51f37153a964507cde",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.6.3",
+          "publishTimestamp": 1796114031,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "79cd86b89f28e869b576f6bef6dd4c2ed7a87a8f",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.6.2",
+          "publishTimestamp": 1796111330,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "2f0ee72f5ecff5fb605c9b02981ea01d170db8a1",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.6.0",
+          "publishTimestamp": 1796109785,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "b1462d12246d429eda96832d6d5046c0158cdd71",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.5.3",
+          "publishTimestamp": 1796108810,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "bda0b9910ef00edd3933f8a2e8c894f9e7b4cb4a",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.5.2",
+          "publishTimestamp": 1796108724,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "fd519ea05205dca0f33cf286f09e8595d28a5e5f",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.5.1",
+          "publishTimestamp": 1796108579,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "2b5937c253c24db465dc68a356d2fd4961ebbf59",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.5.0",
+          "publishTimestamp": 1796108355,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "9386057071df099b19ac2164372c5baa4767054a",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.4.10",
+          "publishTimestamp": 1796108084,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "7dc2c9951da17a15e585f9cf9f58dda72c838ece",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.4.9",
+          "publishTimestamp": 1794885217,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "49a351a2d3e820bde760a082b6d7fdd90063a4c3",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.4.8",
+          "publishTimestamp": 1794822361,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "53f9b0dfc16f4708fce81c047570a89dd0f5e219",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.4.7",
+          "publishTimestamp": 1794822181,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "be3199c015c61b065fa6571038a65d2163f755a9",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.4.6",
+          "publishTimestamp": 1794821853,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "c77c0ba7e86333fc4df5055cf930ee66217e285e",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.4.4",
+          "publishTimestamp": 1794820718,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "91d937b49088ffa9ed83850b0f1e3a7e5eac930b",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.4.3",
+          "publishTimestamp": 1794820718,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "f3c79ab9c725572d98f4e4c71e81c5a42a984813",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.4.2",
+          "publishTimestamp": 1794820718,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "5f0b3cc3a6b367f372cc30c71297955308a17723",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.4.1",
+          "publishTimestamp": 1794820718,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "0a791a8643409c2a3b3be65051e1240d64b1ca81",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.4.0",
+          "publishTimestamp": 1794820718,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "f33636d36c4cd36980cc5f3099946f3ba274abe7",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.3.2",
+          "publishTimestamp": 1794820718,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "68ad12b1e005052e9de50e86ec73a533bbaf2add",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.3.1",
+          "publishTimestamp": 1794820718,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "8846c857cad5973e95c48e48f94b9bfd4b8c03e2",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.3.0",
+          "publishTimestamp": 1794820718,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "e422d452e31c0c5fa689303acc947ed70e5b8a78",
+            "path": "turn-queue"
+          }
+        },
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1794820718,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "ca22d1f1d57380373338fcd879b677f3ca50df64",
+            "path": "turn-queue"
+          }
+        }
+      ]
+    },
+    {
+      "name": "auto-expand-thinking",
+      "title": {
+        "en": "Auto Expand Thinking",
+        "zh": "思考自动展开"
+      },
+      "description": {
+        "en": "Expands the reasoning row that is currently streaming (so the official reasoning translation runs), keeps it open after the reply finishes, and folds the previous reply's rows back closed when the next message starts. Rows you closed yourself are left alone.",
+        "zh": "回复进行中自动展开正在生成的那段思考（官方思考翻译随之生效），回复结束后保留展开；等你发下一条消息时，再把上一轮的思考收回。自己手动收起的行不会被重新点开。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "auto-expand-thinking"
+      },
+      "metadata": {
+        "category": "chat",
+        "keywords": [
+          "dsh",
+          "thinking",
+          "reasoning",
+          "expand",
+          "chat"
+        ]
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "publishTimestamp": 1794988626,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "d72b24c839666f9960825022c9d04a5a1775c761",
+            "path": "auto-expand-thinking"
+          }
+        },
+        {
+          "version": "1.1.0",
+          "publishTimestamp": 1794989790,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "b63a5ce493a3e321c8a96639ea789d4ee48c36f6",
+            "path": "auto-expand-thinking"
+          }
+        },
+        {
+          "version": "1.1.1",
+          "publishTimestamp": 1794995192,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "ec47714656a6d30a9de387a723fbfb09e1dc28c5",
+            "path": "auto-expand-thinking"
+          }
+        },
+        {
+          "version": "1.2.0",
+          "publishTimestamp": 1794995590,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "6c6b30a99a5094360da669a33692cc8ff0822210",
+            "path": "auto-expand-thinking"
+          }
+        },
+        {
+          "version": "1.3.0",
+          "publishTimestamp": 1795055660,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "c5d6242ecd086f88f7325a96d559b5fa58461bf2",
+            "path": "auto-expand-thinking"
+          }
+        },
+        {
+          "version": "1.4.0",
+          "publishTimestamp": 1795073526,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "3975d608d363dec6d10c5407039eb94a6018fa91",
+            "path": "auto-expand-thinking"
+          }
+        },
+        {
+          "version": "1.5.0",
+          "publishTimestamp": 1795079896,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "16173c23b4b74f9ca9ecc419049b0456f217090e",
+            "path": "auto-expand-thinking"
+          }
+        },
+        {
+          "version": "1.6.0",
+          "publishTimestamp": 1795420121,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "7078421024013161a8b415ac9c235cea7315beca",
+            "path": "auto-expand-thinking"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dsh-bark-notifications",
+      "title": {
+        "en": "Bark Notifications",
+        "zh": "Bark 通知"
+      },
+      "description": {
+        "en": "Sends Bark push notifications (and optional desktop banners) when a turn ends or approval is waiting; device settings stay local.",
+        "zh": "在每轮结束或等待审批时通过 Bark 推送通知，可选桌面横幅；设备配置只保存在本机。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "dsh-bark-notifications"
+      },
+      "metadata": {
+        "category": "notifications",
+        "keywords": [
+          "dsh",
+          "bark",
+          "notification",
+          "push",
+          "ios"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.4.6",
+          "publishTimestamp": 1795054688,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "86fc596d823751db9c08b7ea594120f611ccd1c6",
+            "path": "dsh-bark-notifications"
+          }
+        }
+      ]
+    },
+    {
+      "name": "video-cards",
+      "title": {
+        "en": "Video Cards",
+        "zh": "视频卡片"
+      },
+      "description": {
+        "en": "Video cards for every video a turn mentions (Bilibili / YouTube / Vimeo / Dailymotion), one row per platform. Optional transcription: the first search result is transcribed automatically so the model reads the content; more can be requested on demand. Off by default — behaviour is unchanged when disabled.",
+        "zh": "视频卡片：把本轮出现的视频（B站、YouTube、Vimeo、Dailymotion 的链接与搜索结果）渲染成本轮回答末尾的封面卡片，每个平台各占一行。可选开启视频转写：搜索后自动转写第一条，直接把视频里的内容交给模型；不够时可让模型按需转写其余条目。默认关闭，不开启时行为与原来完全一致。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "video-cards"
+      },
+      "metadata": {
+        "category": "search",
+        "keywords": [
+          "dsh",
+          "video",
+          "bilibili",
+          "youtube",
+          "vimeo",
+          "dailymotion",
+          "cards",
+          "tutorial"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.6.3",
+          "publishTimestamp": 1796278270,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "fd328b25f72c7322a7e469c3128e2adf2615a4b4",
+            "path": "video-cards"
+          }
+        },
+        {
+          "version": "0.5.4",
+          "publishTimestamp": 1795596574,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "d8403e4d327d9c0d89f7cd8fd777fee534d7d985",
+            "path": "video-cards"
+          }
+        },
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1795501470,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "f5333216df1f6826f3b28ee629abdf9943376c98",
+            "path": "video-cards"
+          }
+        }
+      ]
+    },
+    {
+      "name": "image-reject-heal",
+      "title": {
+        "en": "Patch · Image reject recovery",
+        "zh": "补丁·图片被拒自愈"
+      },
+      "description": {
+        "en": "When a gateway rejects an image the harness has no recovery path (the turn fails and every later request repeats it). Mask the affected segment, leave one hint, retry once. Remove once the harness handles it.",
+        "zh": "DSH 内核在请求因图片被网关拒绝时没有自愈出口（整轮失败，之后每句都带着那张图再被拒）。遮蔽含图那段、留一行提示并重试一次；内核能处理之后应卸载。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "image-reject-heal"
+      },
+      "metadata": {
+        "category": "reliability",
+        "keywords": [
+          "dsh",
+          "image",
+          "moderation",
+          "400",
+          "recovery",
+          "mask",
+          "retry"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1795747724,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "87b78a6a125d2c999923757a8fba7aa865e54d9d",
+            "path": "image-reject-heal"
+          }
+        },
+        {
+          "version": "0.1.1",
+          "publishTimestamp": 1795747812,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "a5af7ca1eb153caebebe826bf3d3b7e61ca3192d",
+            "path": "image-reject-heal"
+          }
+        },
+        {
+          "version": "0.1.2",
+          "publishTimestamp": 1795748926,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "449e0265b738ad2275f60ff1edc7de5d1b051528",
+            "path": "image-reject-heal"
+          }
+        },
+        {
+          "version": "0.1.3",
+          "publishTimestamp": 1795750120,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "575a63b7d2735f6b6d828871eb6b4d9277696297",
+            "path": "image-reject-heal"
+          }
+        },
+        {
+          "version": "0.1.4",
+          "publishTimestamp": 1795750193,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "a32af944d4c64c4d35dad91373dd42ca55503c3c",
+            "path": "image-reject-heal"
+          }
+        }
+      ]
+    },
+    {
+      "name": "session-highlight",
+      "title": {
+        "en": "UI · Session highlight",
+        "zh": "UI·会话高亮"
+      },
+      "description": {
+        "en": "Appearance only, no behaviour change: the session currently on screen gets an accent plate, a bar on its left edge and an accent title in the left sidebar, so it is easy to find. DSH paints the selected row with the same colour as hover, which is why the open session barely stands out. Uninstalling restores the stock look.",
+        "zh": "纯外观，不改任何功能：左侧会话列表里当前打开的那一行，改成蓝底、左边缘一道蓝条、标题蓝色加粗，一眼能看见。DSH 默认把选中行涂成和鼠标悬停一样的颜色，所以几乎看不出选中了哪个。卸载后界面完全恢复原样。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "session-highlight"
+      },
+      "metadata": {
+        "category": "appearance",
+        "keywords": [
+          "dsh",
+          "sidebar",
+          "session",
+          "highlight",
+          "selected",
+          "theme",
+          "css"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1796112596,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "fcb5345b6c9f5738ea9bef271b435b32a0b54300",
+            "path": "session-highlight"
+          }
+        },
+        {
+          "version": "0.1.1",
+          "publishTimestamp": 1796113868,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "6b20beb57664b23a180394505de400835b905206",
+            "path": "session-highlight"
+          }
+        }
+      ]
+    },
+    {
+      "name": "vision-bridge",
+      "title": {
+        "en": "Vision Bridge",
+        "zh": "视觉桥"
+      },
+      "description": {
+        "en": "Gives text-only main models a vision tool: images go to a multimodal model and come back as text, so a pasted screenshot is transcribed and the reply can cite what it shows. The vision model and the enable policy are picked in settings.",
+        "zh": "给纯文本主模型配一个 vision 工具：图片交给多模态模型识别后以文本返回，粘贴截图也会自动转述，回复里就能引用图里的内容；视觉模型与启用策略在设置页里选。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "vision-bridge"
+      },
+      "metadata": {
+        "category": "tools",
+        "keywords": [
+          "dsh",
+          "vision",
+          "image",
+          "multimodal",
+          "tool"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.7.2",
+          "publishTimestamp": 1796569200,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "195949dc42b0a3e9a2ea1e2dc9b8624cc61bb80c",
+            "path": "vision-bridge"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ui-subagent-settled",
+      "title": {
+        "en": "UI · Subagent settled",
+        "zh": "UI·子代理任务收尾"
+      },
+      "description": {
+        "en": "Appearance only, no behaviour change: subagent rows whose run has settled (completed / failed / cancelled / interrupted) are dimmed and get a small Settled badge, while running rows keep their green dot, so the agent run panels no longer read as if everything were still running. Uninstalling restores the stock look.",
+        "zh": "纯外观，不改任何功能：智能体任务面板里已收尾（完成/失败/取消/中断）的子代理条目整体变淡并加一枚「已结束」角标，运行中的绿点照旧，面板不再看起来像全都在跑。卸载后界面完全恢复原样。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "ui-subagent-settled"
+      },
+      "metadata": {
+        "category": "appearance",
+        "keywords": [
+          "dsh",
+          "appearance",
+          "subagent",
+          "status"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.1.1",
+          "publishTimestamp": 1796176056,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "4fe5567909fe78e6308a7b5e54b6e4723f254306",
+            "path": "ui-subagent-settled"
+          }
+        }
+      ]
+    },
+    {
+      "name": "czm-dsh-game-studio",
+      "title": {
+        "en": "Game Studio (czm)",
+        "zh": "游戏工坊"
+      },
+      "description": {
+        "en": "Describe a small 2D/3D game in one sentence, playtest in headless Chrome, swap in AI art, export WeChat Mini Games and GitHub Pages. Self-maintained fork of ZSeven-W/dsh-game-studio 0.1.0-rc.6 (MIT).",
+        "zh": "游戏工坊：说一句话做出能玩的小游戏，右栏试玩、换 AI 美术、导出微信小游戏与 GitHub Pages。自 ZSeven-W/dsh-game-studio 0.1.0-rc.6（MIT）fork 后由 czm233 自主维护。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "czm-dsh-game-studio"
+      },
+      "metadata": {
+        "category": "tools",
+        "keywords": [
+          "dsh",
+          "game",
+          "gamedev",
+          "ai-game-generator",
+          "html5-games",
+          "playtest",
+          "threejs",
+          "wechat-minigame",
+          "github-pages"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.1.0-czm.1",
+          "publishTimestamp": 1796366455,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "81c8551ee1da59fd62bc3dccd5fca1564bd95518",
+            "path": "czm-dsh-game-studio"
+          }
+        }
+      ]
+    },
+    {
+      "name": "branch-switcher",
+      "title": {
+        "en": "Patch · Branch switch",
+        "zh": "补丁·分支切换"
+      },
+      "description": {
+        "en": "The branch name in the new-session panel was a dead label: the core offers no way to switch branches, so a Session can only edit whichever branch the project directory already had. This patch turns it into a menu that lists local branches and checks out the chosen one, showing git's own reason when it cannot. Remove once the core can switch branches itself.",
+        "zh": "新会话面板里的分支名原本只是灰字，内核没有提供切换分支的入口，会话只能改在打开时所在的分支上。本补丁把分支名变成可点的菜单：列出本地分支，选一条就把项目目录切到该分支；切不了时显示 git 给出的原因。内核自己能切换分支后应卸载。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "branch-switcher"
+      },
+      "metadata": {
+        "category": "reliability",
+        "keywords": [
+          "dsh",
+          "git",
+          "branch",
+          "checkout",
+          "switch",
+          "worktree",
+          "patch"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1796570790,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "c31cd8e05ed0947f806431c6b0bbe626e4493119",
+            "path": "branch-switcher"
+          }
+        }
+      ]
+    },
+    {
+      "name": "gutter-float-demo",
+      "title": {
+        "en": "UI · Gutter float demo",
+        "zh": "UI·沟槽悬浮卡（演示）"
+      },
+      "description": {
+        "en": "Appearance only, no behaviour change: a temporary demo card floating in the conversation's right side gutter, painted through the frame-wide overlay. Uninstalling removes it and restores the stock layout.",
+        "zh": "纯外观，不改任何功能：临时演示用的悬浮卡，画在会话区右侧沟槽里。卸载后卡片消失、布局完全恢复原样。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "gutter-float-demo"
+      },
+      "metadata": {
+        "category": "appearance",
+        "keywords": [
+          "dsh",
+          "gutter",
+          "overlay",
+          "floating",
+          "demo",
+          "plugin"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1796626652,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "94d6a778dde734449c620790b1f3ce59426e10c0",
+            "path": "gutter-float-demo"
+          }
+        },
+        {
+          "version": "0.1.2",
+          "publishTimestamp": 1796626240,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "0eeb2a12de8940431fa6286d219280c27b0a77bf",
+            "path": "gutter-float-demo"
+          }
+        }
+      ]
+    },
+    {
+      "name": "question-cards",
+      "title": {
+        "en": "Question cards",
+        "zh": "提问卡片"
+      },
+      "description": {
+        "en": "Replaces the question panel's option rows with large vertical Hextech-style cards standing side by side: pick a card, then send; free-text input stays below. Multi-select, multi-question paging and plan review stay on the official panel; uninstalling restores the stock look.",
+        "zh": "把提问面板的选项从横条换成并排的竖卡牌（海克斯炫彩卡面），点一张再发送，底部保留自由输入。多选题、多题翻页、计划确认仍交给官方面板；卸载后完全恢复原样。牌框与图标取自用户提供的游戏截图。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "question-cards"
+      },
+      "metadata": {
+        "category": "appearance",
+        "keywords": [
+          "dsh",
+          "question",
+          "cards",
+          "composer",
+          "hextech",
+          "plugin"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1796739150,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "5fb0423b155760897e1352b9b55f22954554ace6",
+            "path": "question-cards"
+          }
+        }
+      ]
     }
-   ]
-  },
-  {
-   "name": "turn-cost",
-   "title": {
-    "en": "Turn Cost",
-    "zh": "单轮成本"
-   },
-   "description": {
-    "en": "Per-turn token cost priced by the exact model route, in the model's native currency (CNY domestic, USD foreign), with full model name, switch cache notes, and no mixed-currency totals.",
-    "zh": "按本轮实际使用的模型分别定价，国内模型显示人民币、国外模型显示美元，不混算；显示完整模型名，并提示换模型后的缓存继承情况。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "turn-cost"
-   },
-   "metadata": {
-    "category": "usage",
-    "keywords": [
-     "dsh",
-     "cost",
-     "token",
-     "pricing"
-    ]
-   },
-   "versions": [
-    {
-     "version": "1.18.0",
-     "publishTimestamp": 1795162140,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "56790211a57613c60f2ad7374a766cf4007b5189",
-      "path": "turn-cost"
-     }
-    },
-    {
-     "version": "1.17.0",
-     "publishTimestamp": 1794971547,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "8a7081317ee76fa6174cc0386ee1c2cea7800f2d",
-      "path": "turn-cost"
-     }
-    },
-    {
-     "version": "1.16.1",
-     "publishTimestamp": 1794640846,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "315df8fea3a7c6aa61703699d8c531889c2cfbd0",
-      "path": "turn-cost"
-     }
-    },
-    {
-     "version": "1.16.0",
-     "publishTimestamp": 1794640042,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "b7cc733ddb24634d671b9eb1e68209fe622ab34a",
-      "path": "turn-cost"
-     }
-    },
-    {
-     "version": "1.15.5",
-     "publishTimestamp": 1793326426,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "314b58410839b770f38540c6cedbb65769f76c6d",
-      "path": "turn-cost"
-     }
-    },
-    {
-     "version": "1.15.4",
-     "publishTimestamp": 1793184343,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "66625aa7431bc0cb7e72f019544de23757ed17dc",
-      "path": "turn-cost"
-     }
-    },
-    {
-     "version": "1.15.3",
-     "publishTimestamp": 1793184040,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "5f52bd242451a0dfab4af5378a53e3ef0fa397d1",
-      "path": "turn-cost"
-     }
-    },
-    {
-     "version": "1.15.2",
-     "publishTimestamp": 1793183296,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "9cf5997ec5bcbb27701746eb086a3d8599276342",
-      "path": "turn-cost"
-     }
-    },
-    {
-     "version": "1.15.1",
-     "publishTimestamp": 1793043064,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "cd6ce41df69045d7670bfb03aff7ff37591b8065",
-      "path": "turn-cost"
-     }
-    },
-    {
-     "version": "1.1.0",
-     "publishTimestamp": 1793061000,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "04cf19d21b05aae2e0c182cf1311ffc4787ac5b2",
-      "path": "turn-cost"
-     }
-    },
-    {
-     "version": "1.0.0",
-     "publishTimestamp": 1793018467,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "3f5262be54388614d7d46561d32eb9c97fa09230",
-      "path": "turn-cost"
-     }
-    }
-   ]
-  },
-  {
-   "name": "side-chat",
-   "title": {
-    "en": "Side Chat",
-    "zh": "侧边对话"
-   },
-   "description": {
-    "en": "Opening the tab natively forks the current session into a real one: the full official composer, status bar, and inherited history are there from the first paint; branch sessions appear in the session list.",
-    "zh": "打开 tab 即把当前会话原生分叉成真会话：官方完整输入区、状态栏与继承的历史从第一帧起全部呈现，在右栏继续聊；分支会话会出现在左侧列表。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "side-chat"
-   },
-   "metadata": {
-    "category": "workflow",
-    "keywords": [
-     "dsh",
-     "fork",
-     "branch",
-     "sidebar",
-     "chat"
-    ]
-   },
-   "versions": [
-    {
-     "version": "0.5.0",
-     "publishTimestamp": 1794882094,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "d9c9f481f28a08f5ad25ec7173b5d3c04e416418",
-      "path": "side-chat"
-     }
-    },
-    {
-     "version": "0.4.5",
-     "publishTimestamp": 1794881082,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "f0b585078b4806f5bd54215f1942aee5bfa80f3c",
-      "path": "side-chat"
-     }
-    },
-    {
-     "version": "0.4.4",
-     "publishTimestamp": 1794880293,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "0df8f14b0eaa2c5d7ae15782486708eef934cc36",
-      "path": "side-chat"
-     }
-    },
-    {
-     "version": "0.4.3",
-     "publishTimestamp": 1794797741,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "b4b3993ff41e779298f75b9f1aadc52ffdd05d72",
-      "path": "side-chat"
-     }
-    },
-    {
-     "version": "0.4.0",
-     "publishTimestamp": 1794540902,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "de16b5469e32d76f76aa52f99d06ac91efa6cc3e",
-      "path": "side-chat"
-     }
-    },
-    {
-     "version": "0.3.4",
-     "publishTimestamp": 1794373200,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "a2e504742c672546671308e7e93e8bab5a7bb95d",
-      "path": "side-chat"
-     }
-    },
-    {
-     "version": "0.2.5",
-     "publishTimestamp": 1794366600,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "77192a86c0430e2928c2a8467b7158ef220d53b0",
-      "path": "side-chat"
-     }
-    },
-    {
-     "version": "0.2.3",
-     "publishTimestamp": 1794363600,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "1c630662a1d16ae7fe600fdd27b6a225ef5313bd",
-      "path": "side-chat"
-     }
-    },
-    {
-     "version": "0.2.2",
-     "publishTimestamp": 1793456733,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "217fb24f4211519efe3f27b1a309e5ca2da5ea2b",
-      "path": "side-chat"
-     }
-    },
-    {
-     "version": "0.2.1",
-     "publishTimestamp": 1793428191,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "44a53a42f88a0e15a9af757c9f1dba20e845c06c",
-      "path": "side-chat"
-     }
-    },
-    {
-     "version": "0.2.0",
-     "publishTimestamp": 1793427799,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "d52cb97ebb0db0ce7ff505d9f2e7e8dd1e93d482",
-      "path": "side-chat"
-     }
-    },
-    {
-     "version": "0.1.0",
-     "publishTimestamp": 1793373490,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "19a1092a73b3022f67a706a1341fb65918874425",
-      "path": "side-chat"
-     }
-    }
-   ]
-  },
-  {
-   "name": "edit-restart",
-   "title": {
-    "en": "Edit and Resend",
-    "zh": "修改重发"
-   },
-   "description": {
-    "en": "Edit any user message in place, then send: the message and everything after it is masked in the same session (the same surface-replace pipeline as /compact), then the edited text is sent — no fork, no archive, the sidebar keeps exactly one session.",
-    "zh": "在任意一条用户消息旁点「修改」，改完发送：同一会话内遮蔽这条消息及其后的内容（与官方 /compact 同一条管线），再发出修改后的新消息——不新建分支、不归档，侧栏里始终只有一个会话。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "edit-restart"
-   },
-   "metadata": {
-    "category": "interface",
-    "keywords": [
-     "dsh",
-     "edit",
-     "resend",
-     "rewind",
-     "mask",
-     "message"
-    ]
-   },
-   "versions": [
-    {
-     "version": "0.22.7",
-     "publishTimestamp": 1796261530,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "cb11fae75fa8bdad13e49f133811b9bd775d4d70",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.1.0",
-     "publishTimestamp": 1793375493,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "c754de651a57f854a8e2f7979a75f75f4b02271d",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.2.0",
-     "publishTimestamp": 1793453153,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "55cc39a1868b9408f827b2b32fe5860593982b0b",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.3.0",
-     "publishTimestamp": 1793453372,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "80e78a50643426265388c1e64e960d929fd02fcd",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.4.0",
-     "publishTimestamp": 1793453372,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "80e78a50643426265388c1e64e960d929fd02fcd",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.5.0",
-     "publishTimestamp": 1793453446,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "3ff52866460e944ca93056f4ac87c518ce209238",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.6.0",
-     "publishTimestamp": 1793454113,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "5db95e85eb0c98536165a7e0820c981da003131a",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.7.0",
-     "publishTimestamp": 1793455306,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "be7be51d2f1e4212f56ab75c8003628bf96505f8",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.8.0",
-     "publishTimestamp": 1793455333,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "1df2f14398aaa3e93a8ea29965d25919a4450a0e",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.9.0",
-     "publishTimestamp": 1793455377,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "0d8a90cc8d127a3798a3fbf50e78894bd9617e55",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.10.0",
-     "publishTimestamp": 1793455652,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "ed9e6f10ae7941b3982e7067a2478b74f47e5777",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.11.0",
-     "publishTimestamp": 1793455762,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "2be33b4ee9b60019c7638a2b7328e7449ec27cee",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.12.0",
-     "publishTimestamp": 1793455873,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "ab7d6a473fe30dd6dd6979f13ca02a2369598fcd",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.13.0",
-     "publishTimestamp": 1793456149,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "cb64b9f10a0e446f6fb3afcf58cb0b3cd8714662",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.14.0",
-     "publishTimestamp": 1793456453,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "5b2d599b4c2e69aee6683fe4b497f99270ed2f9a",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.15.0",
-     "publishTimestamp": 1793456642,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "ef02fd0d8666fb6f1cd7c149e925379f4658797d",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.16.0",
-     "publishTimestamp": 1793456743,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "2563c9fdf42bb4764049f67d9ef4ed9e9b8e6d64",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.17.0",
-     "publishTimestamp": 1793457459,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "63a915d6be72edcfece53c34e2a650bf43ae074e",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.18.0",
-     "publishTimestamp": 1793457564,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "dac680627cb095e02e650b05eea195f4ba58bdc6",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.19.0",
-     "publishTimestamp": 1793457695,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "1cef189ab53c062d0c3f62111390a97ec117e1e0",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.20.0",
-     "publishTimestamp": 1793458089,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "405ab8e45572e5f17d0343349d447804c8f9b089",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.20.1",
-     "publishTimestamp": 1793460290,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "f6b6256a2dae16b071e637f3b3cb521344eede01",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.21.0",
-     "publishTimestamp": 1794971105,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "7f822d989f1155f0abf91567d9f4d63ed326a937",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.21.1",
-     "publishTimestamp": 1794971232,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "ae7c09329a740b1675c9efad4989d636720ef3ad",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.21.2",
-     "publishTimestamp": 1794971693,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "8841807d40e70cbce497d9a1c63d6dedaa6225d2",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.21.3",
-     "publishTimestamp": 1794987923,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "8a17aeb1562122ecf64315bc4ec14a3a103a0011",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.22.0",
-     "publishTimestamp": 1795492029,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "28d192f7e7dfd071ce7f40d299c6a5427040c94d",
-      "path": "edit-restart"
-     }
-    },
-    {
-     "version": "0.22.4",
-     "publishTimestamp": 1796010509,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "78ccaa7c3f1baad471e345ab6abdfc1130bacef1",
-      "path": "edit-restart"
-     }
-    }
-   ]
-  },
-  {
-   "name": "dsh-full-access-default",
-   "title": {
-    "en": "Full Access by Default",
-    "zh": "新会话默认完全权限"
-   },
-   "description": {
-    "en": "Every newly created session starts under the configured permission preset (danger-full-access by default), including conversations that reuse a previous blank session; Settings › General shows that preset.",
-    "zh": "每个新建会话都按配置的权限预设创建(默认「完全权限」),包括复用上一次空白会话的情况;设置 › 通用 里显示并切换的就是这个预设。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "dsh-full-access-default"
-   },
-   "metadata": {
-    "category": "security",
-    "keywords": [
-     "dsh",
-     "permission",
-     "sandbox",
-     "full-access",
-     "session"
-    ]
-   },
-   "versions": [
-    {
-     "version": "1.0.2",
-     "publishTimestamp": 1794797741,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "731af3e3afb33397d8629a3f14341187fac97619",
-      "path": "dsh-full-access-default"
-     }
-    },
-    {
-     "version": "1.0.0",
-     "publishTimestamp": 1793859710,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "834d36b2546d825f046e0fe38fe8a837470d6c27",
-      "path": "dsh-full-access-default"
-     }
-    },
-    {
-     "version": "1.0.1",
-     "publishTimestamp": 1793862401,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "e31c761957e0156a9cad84bfc9e03878a7a780d0",
-      "path": "dsh-full-access-default"
-     }
-    }
-   ]
-  },
-  {
-   "name": "business-flows",
-   "title": {
-    "en": "Business Flows",
-    "zh": "业务流程"
-   },
-   "description": {
-    "en": "Snapshots × templates × scheduled runs: one click on a turn tail turns a reply into a snapshot, a snapshot can be distilled into a reusable template, and a template runs on demand or on a timer inside the project, each run writing the next version of that template's snapshot with a line-level diff against the previous one. Everything is stored in your Obsidian vault under business-flows/.",
-    "zh": "快照 × 模板 × 定时任务：回复尾部一键收藏成快照，快照可提炼成模板；模板可立即执行或定时执行，每次执行自动把结果写成该模板在本工程的新一版快照，并与上一版做行级对比。全部保存在你的 Obsidian 库 business-flows/ 下，库里可直接浏览、搜索。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "business-flows"
-   },
-   "metadata": {
-    "category": "notes",
-    "keywords": [
-     "dsh",
-     "notes",
-     "flows",
-     "snapshot",
-     "template",
-     "schedule",
-     "obsidian"
-    ]
-   },
-   "versions": [
-    {
-     "version": "1.0.5",
-     "publishTimestamp": 1796356025,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "b3cbdeb5658424e7c67d4544ee15c887659b0c60",
-      "path": "business-flows"
-     }
-    },
-    {
-     "version": "1.0.4",
-     "publishTimestamp": 1796354962,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "d2b134c9c8aa00ba6bb06ceb24cb8de61b7196f0",
-      "path": "business-flows"
-     }
-    },
-    {
-     "version": "1.0.3",
-     "publishTimestamp": 1796113038,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "a4381f69c490c812bbf135096636900d9332d915",
-      "path": "business-flows"
-     }
-    },
-    {
-     "version": "0.6.0",
-     "publishTimestamp": 1796025087,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "c523735d4e849d9d5ae52ea9537abb41ddc37089",
-      "path": "business-flows"
-     }
-    },
-    {
-     "version": "0.5.0",
-     "publishTimestamp": 1796024610,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "10acfcbd5b7c5bf23acc283622513554f545ab75",
-      "path": "business-flows"
-     }
-    },
-    {
-     "version": "0.4.4",
-     "publishTimestamp": 1794822659,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "847c634df45806206cc824c986fdea5bc82c265e",
-      "path": "business-flows"
-     }
-    },
-    {
-     "version": "0.4.3",
-     "publishTimestamp": 1794822408,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "9b56b68f26d307e8e2bd8943f6b9cf42f337ee75",
-      "path": "business-flows"
-     }
-    },
-    {
-     "version": "0.4.2",
-     "publishTimestamp": 1794821863,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "0b71e28da560d89a480a7dfc5a2b39f38912c7c4",
-      "path": "business-flows"
-     }
-    },
-    {
-     "version": "0.4.1",
-     "publishTimestamp": 1794816890,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "7e2acc4bb586ab444ecf37eb29bae231d7c7dd9c",
-      "path": "business-flows"
-     }
-    },
-    {
-     "version": "0.4.0",
-     "publishTimestamp": 1794816632,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "880c72a51528663ce9ca89762daa7ed92693ebce",
-      "path": "business-flows"
-     }
-    },
-    {
-     "version": "0.3.1",
-     "publishTimestamp": 1794816013,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "f0b745d000da51d41d04c05fbd934d6851b66988",
-      "path": "business-flows"
-     }
-    },
-    {
-     "version": "0.3.0",
-     "publishTimestamp": 1794815447,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "d630f1e8356f430d6dd44bb46c7ebd22392e71ab",
-      "path": "business-flows"
-     }
-    },
-    {
-     "version": "0.2.3",
-     "publishTimestamp": 1794813237,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "e7732866ed9ad34a2355bf69845a28979a14efc7",
-      "path": "business-flows"
-     }
-    },
-    {
-     "version": "0.2.2",
-     "publishTimestamp": 1794813004,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "a9a0f8070cd6dcff158d0c2a3cf861f9fecd13da",
-      "path": "business-flows"
-     }
-    },
-    {
-     "version": "0.2.1",
-     "publishTimestamp": 1794812553,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "ed23c29bc11d87b8219256fe7c0ce2427cbf3321",
-      "path": "business-flows"
-     }
-    },
-    {
-     "version": "0.2.0",
-     "publishTimestamp": 1763271600,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "5880c792f0d8811fc89f2ecf02c6598dd1404db2",
-      "path": "business-flows"
-     }
-    },
-    {
-     "version": "0.1.1",
-     "publishTimestamp": 1794797741,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "209154c8997584cad62cc2947db897118cc40f1d",
-      "path": "business-flows"
-     }
-    },
-    {
-     "version": "0.1.0",
-     "publishTimestamp": 1763178132,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "fa61d23519cfe925057f9c1208962523f6de0066",
-      "path": "business-flows"
-     }
-    }
-   ]
-  },
-  {
-   "name": "turn-queue",
-   "title": {
-    "en": "Turn Queue",
-    "zh": "完成队列"
-   },
-   "description": {
-    "en": "A session queue pinned in the conversation header: sessions waiting on you or just finished join automatically, and the sidebar right-click menu adds one by hand; a left click opens the row in place and it only moves to the tail once you leave that session, while a right click takes it out of the queue for good.",
-    "zh": "在对话标题栏里排一条会话队列：等待你回答、刚完成的会话自动入队，也可以在左栏右键手动加入；左键点开时该行原地不动，离开这个会话后才挪到队尾，右键才真正移出队列。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "turn-queue"
-   },
-   "metadata": {
-    "category": "workflow",
-    "keywords": [
-     "dsh",
-     "queue",
-     "sessions",
-     "header",
-     "notifications"
-    ]
-   },
-   "versions": [
-    {
-     "version": "0.12.4",
-     "publishTimestamp": 1796720167,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "bfbd12e678e7bc3b42039bb46f4276f74c2f9866",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.12.3",
-     "publishTimestamp": 1796697039,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "88ab112fe26fd57046c48b0f41ca54f6b3e457d2",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.9.13",
-     "publishTimestamp": 1796202295,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "de8431d1025ace361d94510b073637b4d476892b",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.9.12",
-     "publishTimestamp": 1796193240,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "2235bdc15392c9f80545280e07d2657b74d30bf5",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.9.11",
-     "publishTimestamp": 1796193125,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "842a4df77b7851bc58abdcaf44b9f752e2abf771",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.9.10",
-     "publishTimestamp": 1796193084,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "55f1f3a34ec1c91c0337edecabfb12510fe0b35f",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.9.9",
-     "publishTimestamp": 1796192969,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "0c7ee706f7d5f74dfeb295c8da66ee2ce4583433",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.9.8",
-     "publishTimestamp": 1796192576,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "2e314b22f6083885005060d4c3d8c6faf1ffdd98",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.9.7",
-     "publishTimestamp": 1796191489,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "48ea7675d5ce66a67509cd72a4b8b06e9dbbe44b",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.9.6",
-     "publishTimestamp": 1796190819,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "8d44b3ffe2d8c86bb07e957107ec995e47eb9835",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.9.5",
-     "publishTimestamp": 1796190558,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "679db372a71da8332d0393a5b728dcb4fd7b2263",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.9.4",
-     "publishTimestamp": 1796183210,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "2caa266d570ff7c491144455cda68e921ecfb5d2",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.9.3",
-     "publishTimestamp": 1796183073,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "82a0ed8a1b3eb7ab812ff063fbe23fc66302c9a7",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.9.2",
-     "publishTimestamp": 1796179643,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "4252253813491403645964fdab490147062be0bf",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.9.1",
-     "publishTimestamp": 1796179462,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "680eb71a414a1cbe6ec0d0efbe9fef43fd67b959",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.9.0",
-     "publishTimestamp": 1796178622,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "d656d21ebf65bd95d692adaa64faa77407a37642",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.8.3",
-     "publishTimestamp": 1796177875,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "224b502cabe19e49ab9a837608e7ab6e50edee85",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.8.2",
-     "publishTimestamp": 1796177722,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "80ae329769ace617b96f974a4dab0ce42d21e410",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.8.1",
-     "publishTimestamp": 1796177633,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "e5d0c1175157d065570fe41f6b06b998db7e8d6f",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.8.0",
-     "publishTimestamp": 1796176918,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "3e099826669c68137e18dd68fc89bfd6112aaadb",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.7.1",
-     "publishTimestamp": 1796176775,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "2d23523d5ce2565684a6f08a84f5e7111ffd2ee0",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.7.0",
-     "publishTimestamp": 1796176719,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "ba694035e7de729630c39e51f37153a964507cde",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.6.3",
-     "publishTimestamp": 1796114031,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "79cd86b89f28e869b576f6bef6dd4c2ed7a87a8f",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.6.2",
-     "publishTimestamp": 1796111330,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "2f0ee72f5ecff5fb605c9b02981ea01d170db8a1",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.6.0",
-     "publishTimestamp": 1796109785,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "b1462d12246d429eda96832d6d5046c0158cdd71",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.5.3",
-     "publishTimestamp": 1796108810,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "bda0b9910ef00edd3933f8a2e8c894f9e7b4cb4a",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.5.2",
-     "publishTimestamp": 1796108724,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "fd519ea05205dca0f33cf286f09e8595d28a5e5f",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.5.1",
-     "publishTimestamp": 1796108579,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "2b5937c253c24db465dc68a356d2fd4961ebbf59",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.5.0",
-     "publishTimestamp": 1796108355,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "9386057071df099b19ac2164372c5baa4767054a",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.4.10",
-     "publishTimestamp": 1796108084,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "7dc2c9951da17a15e585f9cf9f58dda72c838ece",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.4.9",
-     "publishTimestamp": 1794885217,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "49a351a2d3e820bde760a082b6d7fdd90063a4c3",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.4.8",
-     "publishTimestamp": 1794822361,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "53f9b0dfc16f4708fce81c047570a89dd0f5e219",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.4.7",
-     "publishTimestamp": 1794822181,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "be3199c015c61b065fa6571038a65d2163f755a9",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.4.6",
-     "publishTimestamp": 1794821853,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "c77c0ba7e86333fc4df5055cf930ee66217e285e",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.4.4",
-     "publishTimestamp": 1794820718,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "91d937b49088ffa9ed83850b0f1e3a7e5eac930b",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.4.3",
-     "publishTimestamp": 1794820718,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "f3c79ab9c725572d98f4e4c71e81c5a42a984813",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.4.2",
-     "publishTimestamp": 1794820718,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "5f0b3cc3a6b367f372cc30c71297955308a17723",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.4.1",
-     "publishTimestamp": 1794820718,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "0a791a8643409c2a3b3be65051e1240d64b1ca81",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.4.0",
-     "publishTimestamp": 1794820718,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "f33636d36c4cd36980cc5f3099946f3ba274abe7",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.3.2",
-     "publishTimestamp": 1794820718,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "68ad12b1e005052e9de50e86ec73a533bbaf2add",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.3.1",
-     "publishTimestamp": 1794820718,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "8846c857cad5973e95c48e48f94b9bfd4b8c03e2",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.3.0",
-     "publishTimestamp": 1794820718,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "e422d452e31c0c5fa689303acc947ed70e5b8a78",
-      "path": "turn-queue"
-     }
-    },
-    {
-     "version": "0.2.0",
-     "publishTimestamp": 1794820718,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "ca22d1f1d57380373338fcd879b677f3ca50df64",
-      "path": "turn-queue"
-     }
-    }
-   ]
-  },
-  {
-   "name": "auto-expand-thinking",
-   "title": {
-    "en": "Auto Expand Thinking",
-    "zh": "思考自动展开"
-   },
-   "description": {
-    "en": "Expands the reasoning row that is currently streaming (so the official reasoning translation runs), keeps it open after the reply finishes, and folds the previous reply's rows back closed when the next message starts. Rows you closed yourself are left alone.",
-    "zh": "回复进行中自动展开正在生成的那段思考（官方思考翻译随之生效），回复结束后保留展开；等你发下一条消息时，再把上一轮的思考收回。自己手动收起的行不会被重新点开。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "auto-expand-thinking"
-   },
-   "metadata": {
-    "category": "chat",
-    "keywords": [
-     "dsh",
-     "thinking",
-     "reasoning",
-     "expand",
-     "chat"
-    ]
-   },
-   "versions": [
-    {
-     "version": "1.0.0",
-     "publishTimestamp": 1794988626,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "d72b24c839666f9960825022c9d04a5a1775c761",
-      "path": "auto-expand-thinking"
-     }
-    },
-    {
-     "version": "1.1.0",
-     "publishTimestamp": 1794989790,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "b63a5ce493a3e321c8a96639ea789d4ee48c36f6",
-      "path": "auto-expand-thinking"
-     }
-    },
-    {
-     "version": "1.1.1",
-     "publishTimestamp": 1794995192,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "ec47714656a6d30a9de387a723fbfb09e1dc28c5",
-      "path": "auto-expand-thinking"
-     }
-    },
-    {
-     "version": "1.2.0",
-     "publishTimestamp": 1794995590,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "6c6b30a99a5094360da669a33692cc8ff0822210",
-      "path": "auto-expand-thinking"
-     }
-    },
-    {
-     "version": "1.3.0",
-     "publishTimestamp": 1795055660,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "c5d6242ecd086f88f7325a96d559b5fa58461bf2",
-      "path": "auto-expand-thinking"
-     }
-    },
-    {
-     "version": "1.4.0",
-     "publishTimestamp": 1795073526,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "3975d608d363dec6d10c5407039eb94a6018fa91",
-      "path": "auto-expand-thinking"
-     }
-    },
-    {
-     "version": "1.5.0",
-     "publishTimestamp": 1795079896,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "16173c23b4b74f9ca9ecc419049b0456f217090e",
-      "path": "auto-expand-thinking"
-     }
-    },
-    {
-     "version": "1.6.0",
-     "publishTimestamp": 1795420121,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "7078421024013161a8b415ac9c235cea7315beca",
-      "path": "auto-expand-thinking"
-     }
-    }
-   ]
-  },
-  {
-   "name": "dsh-bark-notifications",
-   "title": {
-    "en": "Bark Notifications",
-    "zh": "Bark 通知"
-   },
-   "description": {
-    "en": "Sends Bark push notifications (and optional desktop banners) when a turn ends or approval is waiting; device settings stay local.",
-    "zh": "在每轮结束或等待审批时通过 Bark 推送通知，可选桌面横幅；设备配置只保存在本机。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "dsh-bark-notifications"
-   },
-   "metadata": {
-    "category": "notifications",
-    "keywords": [
-     "dsh",
-     "bark",
-     "notification",
-     "push",
-     "ios"
-    ]
-   },
-   "versions": [
-    {
-     "version": "0.4.6",
-     "publishTimestamp": 1795054688,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "86fc596d823751db9c08b7ea594120f611ccd1c6",
-      "path": "dsh-bark-notifications"
-     }
-    }
-   ]
-  },
-  {
-   "name": "video-cards",
-   "title": {
-    "en": "Video Cards",
-    "zh": "视频卡片"
-   },
-   "description": {
-    "en": "Video cards for every video a turn mentions (Bilibili / YouTube / Vimeo / Dailymotion), one row per platform. Optional transcription: the first search result is transcribed automatically so the model reads the content; more can be requested on demand. Off by default — behaviour is unchanged when disabled.",
-    "zh": "视频卡片：把本轮出现的视频（B站、YouTube、Vimeo、Dailymotion 的链接与搜索结果）渲染成本轮回答末尾的封面卡片，每个平台各占一行。可选开启视频转写：搜索后自动转写第一条，直接把视频里的内容交给模型；不够时可让模型按需转写其余条目。默认关闭，不开启时行为与原来完全一致。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "video-cards"
-   },
-   "metadata": {
-    "category": "search",
-    "keywords": [
-     "dsh",
-     "video",
-     "bilibili",
-     "youtube",
-     "vimeo",
-     "dailymotion",
-     "cards",
-     "tutorial"
-    ]
-   },
-   "versions": [
-    {
-     "version": "0.6.3",
-     "publishTimestamp": 1796278270,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "fd328b25f72c7322a7e469c3128e2adf2615a4b4",
-      "path": "video-cards"
-     }
-    },
-    {
-     "version": "0.5.4",
-     "publishTimestamp": 1795596574,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "d8403e4d327d9c0d89f7cd8fd777fee534d7d985",
-      "path": "video-cards"
-     }
-    },
-    {
-     "version": "0.2.0",
-     "publishTimestamp": 1795501470,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "f5333216df1f6826f3b28ee629abdf9943376c98",
-      "path": "video-cards"
-     }
-    }
-   ]
-  },
-  {
-   "name": "image-reject-heal",
-   "title": {
-    "en": "Patch · Image reject recovery",
-    "zh": "补丁·图片被拒自愈"
-   },
-   "description": {
-    "en": "When a gateway rejects an image the harness has no recovery path (the turn fails and every later request repeats it). Mask the affected segment, leave one hint, retry once. Remove once the harness handles it.",
-    "zh": "DSH 内核在请求因图片被网关拒绝时没有自愈出口（整轮失败，之后每句都带着那张图再被拒）。遮蔽含图那段、留一行提示并重试一次；内核能处理之后应卸载。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "image-reject-heal"
-   },
-   "metadata": {
-    "category": "reliability",
-    "keywords": [
-     "dsh",
-     "image",
-     "moderation",
-     "400",
-     "recovery",
-     "mask",
-     "retry"
-    ]
-   },
-   "versions": [
-    {
-     "version": "0.1.0",
-     "publishTimestamp": 1795747724,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "87b78a6a125d2c999923757a8fba7aa865e54d9d",
-      "path": "image-reject-heal"
-     }
-    },
-    {
-     "version": "0.1.1",
-     "publishTimestamp": 1795747812,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "a5af7ca1eb153caebebe826bf3d3b7e61ca3192d",
-      "path": "image-reject-heal"
-     }
-    },
-    {
-     "version": "0.1.2",
-     "publishTimestamp": 1795748926,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "449e0265b738ad2275f60ff1edc7de5d1b051528",
-      "path": "image-reject-heal"
-     }
-    },
-    {
-     "version": "0.1.3",
-     "publishTimestamp": 1795750120,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "575a63b7d2735f6b6d828871eb6b4d9277696297",
-      "path": "image-reject-heal"
-     }
-    },
-    {
-     "version": "0.1.4",
-     "publishTimestamp": 1795750193,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "a32af944d4c64c4d35dad91373dd42ca55503c3c",
-      "path": "image-reject-heal"
-     }
-    }
-   ]
-  },
-  {
-   "name": "session-highlight",
-   "title": {
-    "en": "UI · Session highlight",
-    "zh": "UI·会话高亮"
-   },
-   "description": {
-    "en": "Appearance only, no behaviour change: the session currently on screen gets an accent plate, a bar on its left edge and an accent title in the left sidebar, so it is easy to find. DSH paints the selected row with the same colour as hover, which is why the open session barely stands out. Uninstalling restores the stock look.",
-    "zh": "纯外观，不改任何功能：左侧会话列表里当前打开的那一行，改成蓝底、左边缘一道蓝条、标题蓝色加粗，一眼能看见。DSH 默认把选中行涂成和鼠标悬停一样的颜色，所以几乎看不出选中了哪个。卸载后界面完全恢复原样。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "session-highlight"
-   },
-   "metadata": {
-    "category": "appearance",
-    "keywords": [
-     "dsh",
-     "sidebar",
-     "session",
-     "highlight",
-     "selected",
-     "theme",
-     "css"
-    ]
-   },
-   "versions": [
-    {
-     "version": "0.1.0",
-     "publishTimestamp": 1796112596,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "fcb5345b6c9f5738ea9bef271b435b32a0b54300",
-      "path": "session-highlight"
-     }
-    },
-    {
-     "version": "0.1.1",
-     "publishTimestamp": 1796113868,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "6b20beb57664b23a180394505de400835b905206",
-      "path": "session-highlight"
-     }
-    }
-   ]
-  },
-  {
-   "name": "vision-bridge",
-   "title": {
-    "en": "Vision Bridge",
-    "zh": "视觉桥"
-   },
-   "description": {
-    "en": "Gives text-only main models a vision tool: images go to a multimodal model and come back as text, so a pasted screenshot is transcribed and the reply can cite what it shows. The vision model and the enable policy are picked in settings.",
-    "zh": "给纯文本主模型配一个 vision 工具：图片交给多模态模型识别后以文本返回，粘贴截图也会自动转述，回复里就能引用图里的内容；视觉模型与启用策略在设置页里选。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "vision-bridge"
-   },
-   "metadata": {
-    "category": "tools",
-    "keywords": [
-     "dsh",
-     "vision",
-     "image",
-     "multimodal",
-     "tool"
-    ]
-   },
-   "versions": [
-    {
-     "version": "0.7.2",
-     "publishTimestamp": 1796569200,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "195949dc42b0a3e9a2ea1e2dc9b8624cc61bb80c",
-      "path": "vision-bridge"
-     }
-    }
-   ]
-  },
-  {
-   "name": "ui-subagent-settled",
-   "title": {
-    "en": "UI · Subagent settled",
-    "zh": "UI·子代理任务收尾"
-   },
-   "description": {
-    "en": "Appearance only, no behaviour change: subagent rows whose run has settled (completed / failed / cancelled / interrupted) are dimmed and get a small Settled badge, while running rows keep their green dot, so the agent run panels no longer read as if everything were still running. Uninstalling restores the stock look.",
-    "zh": "纯外观，不改任何功能：智能体任务面板里已收尾（完成/失败/取消/中断）的子代理条目整体变淡并加一枚「已结束」角标，运行中的绿点照旧，面板不再看起来像全都在跑。卸载后界面完全恢复原样。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "ui-subagent-settled"
-   },
-   "metadata": {
-    "category": "appearance",
-    "keywords": [
-     "dsh",
-     "appearance",
-     "subagent",
-     "status"
-    ]
-   },
-   "versions": [
-    {
-     "version": "0.1.1",
-     "publishTimestamp": 1796176056,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "4fe5567909fe78e6308a7b5e54b6e4723f254306",
-      "path": "ui-subagent-settled"
-     }
-    }
-   ]
-  },
-  {
-   "name": "czm-dsh-game-studio",
-   "title": {
-    "en": "Game Studio (czm)",
-    "zh": "游戏工坊"
-   },
-   "description": {
-    "en": "Describe a small 2D/3D game in one sentence, playtest in headless Chrome, swap in AI art, export WeChat Mini Games and GitHub Pages. Self-maintained fork of ZSeven-W/dsh-game-studio 0.1.0-rc.6 (MIT).",
-    "zh": "游戏工坊：说一句话做出能玩的小游戏，右栏试玩、换 AI 美术、导出微信小游戏与 GitHub Pages。自 ZSeven-W/dsh-game-studio 0.1.0-rc.6（MIT）fork 后由 czm233 自主维护。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "czm-dsh-game-studio"
-   },
-   "metadata": {
-    "category": "tools",
-    "keywords": [
-     "dsh",
-     "game",
-     "gamedev",
-     "ai-game-generator",
-     "html5-games",
-     "playtest",
-     "threejs",
-     "wechat-minigame",
-     "github-pages"
-    ]
-   },
-   "versions": [
-    {
-     "version": "0.1.0-czm.1",
-     "publishTimestamp": 1796366455,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "81c8551ee1da59fd62bc3dccd5fca1564bd95518",
-      "path": "czm-dsh-game-studio"
-     }
-    }
-   ]
-  },
-  {
-   "name": "branch-switcher",
-   "title": {
-    "en": "Patch · Branch switch",
-    "zh": "补丁·分支切换"
-   },
-   "description": {
-    "en": "The branch name in the new-session panel was a dead label: the core offers no way to switch branches, so a Session can only edit whichever branch the project directory already had. This patch turns it into a menu that lists local branches and checks out the chosen one, showing git's own reason when it cannot. Remove once the core can switch branches itself.",
-    "zh": "新会话面板里的分支名原本只是灰字，内核没有提供切换分支的入口，会话只能改在打开时所在的分支上。本补丁把分支名变成可点的菜单：列出本地分支，选一条就把项目目录切到该分支；切不了时显示 git 给出的原因。内核自己能切换分支后应卸载。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "branch-switcher"
-   },
-   "metadata": {
-    "category": "reliability",
-    "keywords": [
-     "dsh",
-     "git",
-     "branch",
-     "checkout",
-     "switch",
-     "worktree",
-     "patch"
-    ]
-   },
-   "versions": [
-    {
-     "version": "0.1.0",
-     "publishTimestamp": 1796570790,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "c31cd8e05ed0947f806431c6b0bbe626e4493119",
-      "path": "branch-switcher"
-     }
-    }
-   ]
-  },
-  {
-   "name": "gutter-float-demo",
-   "title": {
-    "en": "UI · Gutter float demo",
-    "zh": "UI·沟槽悬浮卡（演示）"
-   },
-   "description": {
-    "en": "Appearance only, no behaviour change: a temporary demo card floating in the conversation's right side gutter, painted through the frame-wide overlay. Uninstalling removes it and restores the stock layout.",
-    "zh": "纯外观，不改任何功能：临时演示用的悬浮卡，画在会话区右侧沟槽里。卸载后卡片消失、布局完全恢复原样。"
-   },
-   "repository": {
-    "url": "https://github.com/czm233/my-dsharness-plugin",
-    "directory": "gutter-float-demo"
-   },
-   "metadata": {
-    "category": "appearance",
-    "keywords": [
-     "dsh",
-     "gutter",
-     "overlay",
-     "floating",
-     "demo",
-     "plugin"
-    ]
-   },
-   "versions": [
-    {
-     "version": "0.2.0",
-     "publishTimestamp": 1796626652,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "94d6a778dde734449c620790b1f3ce59426e10c0",
-      "path": "gutter-float-demo"
-     }
-    },
-    {
-     "version": "0.1.2",
-     "publishTimestamp": 1796626240,
-     "source": {
-      "type": "git",
-      "url": "https://github.com/czm233/my-dsharness-plugin",
-      "commit": "0eeb2a12de8940431fa6286d219280c27b0a77bf",
-      "path": "gutter-float-demo"
-     }
-    }
-   ]
-  }
- ]
+  ]
 }
