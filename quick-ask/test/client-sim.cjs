@@ -1,0 +1,189 @@
+#!/usr/bin/env node
+/**
+ * Client-half gate for Quick Ask.
+ *
+ * Runs the real client.js inside a vm sandbox with a stubbed module loader, a
+ * minimal DOM and a React stub that executes the render tree. It checks:
+ * - both overlay entries register, plus the settings section and stylesheet;
+ * - the card renders with the quote and the streamed markdown;
+ * - the disposable store opens, keeps and drops a session thread;
+ * - the pill placement falls back under the quote bar at the frame edge.
+ */
+const fs = require('node:fs')
+const path = require('node:path')
+const vm = require('node:vm')
+
+const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'client.js'), 'utf8')
+
+let failures = 0
+function check(name, condition, detail) {
+  if (condition) {
+    console.log(`ok   ${name}`)
+    return
+  }
+  failures += 1
+  console.log(`FAIL ${name}${detail === undefined ? '' : `\n     ${detail}`}`)
+}
+
+function walk(node, visit) {
+  if (node === null || node === undefined) return
+  if (Array.isArray(node)) { for (const child of node) walk(child, visit); return }
+  if (typeof node !== 'object') return
+  visit(node)
+  walk(node.children, visit)
+}
+
+function textOf(node) {
+  if (typeof node === 'string') return node
+  if (Array.isArray(node)) return node.map(textOf).join('')
+  if (node === null || typeof node !== 'object') return ''
+  return textOf(node.children)
+}
+
+function makeElement(className) {
+  return {
+    className,
+    dataset: {},
+    style: {},
+    children: [],
+    appendChild(node) { this.children.push(node) },
+    remove() {},
+    setAttribute() {},
+    getAttribute() { return null },
+  }
+}
+
+function main() {
+  const slots = []
+  const styles = []
+  const head = { children: [], appendChild(node) { this.children.push(node); styles.push(node) }, removeChild() {} }
+  const layer = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900 }) }
+  const scroll = { getBoundingClientRect: () => ({ left: 120, top: 40, width: 820, height: 760, right: 940, bottom: 800 }) }
+  const root = {
+    getAttribute: (name) => (name === 'data-conversation-session' ? 's1' : null),
+    getBoundingClientRect: () => ({ left: 120, top: 40, width: 820, height: 760, right: 940, bottom: 800 }),
+    closest: (selector) => (selector === '[data-conversation-scroll]' ? scroll : null),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    contains: () => false,
+    isConnected: true,
+  }
+  const document = {
+    head,
+    createElement: (tag) => { const element = makeElement(''); element.tag = tag; return element },
+    querySelector: (selector) => (selector === '[data-shell-overlay]' ? layer : null),
+    querySelectorAll: (selector) => (selector === '[data-conversation-session]' ? [root] : []),
+    addEventListener() {},
+    removeEventListener() {},
+  }
+
+  const React = {
+    createElement: (tag, props, ...children) => ({ tag, props: props || {}, children: children.flat(9) }),
+    useState: (value) => [typeof value === 'function' ? value() : value, () => {}],
+    useRef: (value) => ({ current: value }),
+    useEffect: () => {},
+    useLayoutEffect: () => {},
+    useMemo: (fn) => fn(),
+    useCallback: (fn) => fn,
+    useSyncExternalStore: (_subscribe, get) => get(),
+  }
+
+  let captured = null
+  const window = {
+    __ModuleLoader__: { load: (entry) => { captured = entry } },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    getSelection: () => ({ toString: () => '', removeAllRanges() {} }),
+    getComputedStyle: () => ({ visibility: 'visible', display: 'block' }),
+    setInterval: () => 0,
+    clearInterval: () => {},
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    innerWidth: 1440,
+    innerHeight: 900,
+    open: () => null,
+  }
+
+  const sandbox = {
+    window,
+    document,
+    console,
+    fetch: () => Promise.resolve(new Response(null, { status: 204 })),
+    TextDecoder,
+    Response,
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame: () => {},
+    ResizeObserver: class { observe() {} disconnect() {} },
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+  }
+  sandbox.globalThis = sandbox
+  vm.runInNewContext(SOURCE, sandbox, { filename: 'quick-ask/client.js' })
+
+  check('module registered', captured !== null && captured.id === '@local/quick-ask')
+  const mod = captured.factory((id) => (id === 'react' ? React : {}))
+  check('exports apply', typeof mod.apply === 'function')
+
+  const locale = {
+    dictionaries: {},
+    register(namespace, dictionaries) { this.dictionaries[namespace] = dictionaries },
+    bind: () => (key) => key,
+    t: (_namespace, key) => key,
+  }
+  const ctx = {
+    effect(fn) { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {} },
+    slots: {
+      inject(_name, fn) { fn() },
+      register(entry, component) { slots.push({ entry, component }); return () => {} },
+    },
+    locale,
+    sessions: { binding: () => undefined },
+    inject(_services, callback) { callback({ slots: ctx.slots, modelDirectories: { catalog: null } }) },
+  }
+
+  mod.apply(ctx)
+
+  check('two overlay entries registered', slots.filter((slot) => slot.entry.name === 'shell.overlay').length === 2)
+  check('settings section registered', slots.some((slot) => slot.entry.name === 'settings.section'))
+  check('stylesheet injected', styles.length === 1 && styles[0].textContent.includes('.qa_card'))
+
+  const cardSlot = slots.find((slot) => slot.entry.id === '@local/quick-ask/card')
+  check('card component exists', cardSlot !== undefined)
+
+  mod.__test.openCard(ctx, 's1', '引用的原文')
+  const state = mod.__test.snapshot()
+  check('card opened for session', state.openSessionId === 's1' && state.cards.get('s1').quote === '引用的原文')
+
+  let tree = cardSlot.component({ t: (key) => key })
+  if (tree !== null && typeof tree.tag === 'function') tree = tree.tag(tree.props)
+  const nodes = []
+  walk(tree, (node) => nodes.push(node))
+  const card = nodes.find((node) => node.props?.className === 'qa_card')
+  check('card renders for the visible session', card !== undefined)
+  check('card keeps the quote', textOf(tree).includes('引用的原文'))
+
+  const markdown = mod.__test.renderMarkdown('**粗体**\n\n```js\nlet a = 1\n```\n\n- 一\n- 二')
+  const markdownNodes = []
+  walk(markdown, (node) => markdownNodes.push(node))
+  check('markdown renders bold', markdownNodes.some((node) => node.tag === 'strong'))
+  check('markdown renders code block', markdownNodes.some((node) => node.tag === 'pre'))
+  check('markdown renders list', markdownNodes.some((node) => node.tag === 'ul'))
+
+  const beside = mod.__test.pillPlacement({ left: 0, top: 0, width: 1440, height: 900 }, { left: 600, top: 200, right: 700, bottom: 230, width: 100, height: 30 }, 84, 27)
+  check('pill sits beside the quote bar', beside !== null && beside.left === 706 && beside.top === 200)
+  const below = mod.__test.pillPlacement({ left: 0, top: 0, width: 800, height: 900 }, { left: 700, top: 200, right: 795, bottom: 230, width: 95, height: 30 }, 84, 27)
+  check('pill falls under the bar at the edge', below !== null && below.left === 700 && below.top === 236)
+  const offscreen = mod.__test.pillPlacement({ left: 0, top: 0, width: 800, height: 260 }, { left: 700, top: 200, right: 795, bottom: 230, width: 95, height: 30 }, 84, 27)
+  check('pill hides when there is no room', offscreen === null)
+
+  mod.__test.closeCard('s1')
+  check('closing drops the thread', mod.__test.snapshot().cards.get('s1') === undefined)
+
+  console.log(failures === 0 ? '\nall client checks passed' : `\n${failures} client check(s) failed`)
+  process.exit(failures === 0 ? 0 : 1)
+}
+
+main()

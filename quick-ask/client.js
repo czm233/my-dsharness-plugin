@@ -384,6 +384,21 @@ window.__ModuleLoader__.load({
       return { text, sessionId }
     }
 
+    /** Place the pill beside the quote bar, or under it when the right edge is full. */
+    function pillPlacement(frame, rect, pillWidth, pillHeight) {
+      const gap = 6
+      const rightRoom = frame.width - 8 - (rect.right - frame.left + gap)
+      const sideBySide = rightRoom >= pillWidth
+      if (!sideBySide && rect.bottom - frame.top + gap + pillHeight > frame.height - 8) return null
+      const left = sideBySide
+        ? rect.right - frame.left + gap
+        : Math.max(8, rect.left - frame.left)
+      const top = sideBySide
+        ? Math.min(Math.max(8, rect.top - frame.top), frame.height - pillHeight - 8)
+        : Math.min(rect.bottom - frame.top + gap, frame.height - pillHeight - 8)
+      return { left, top }
+    }
+
     function CompanionPill({ ctx, t }) {
       const [place, setPlace] = useState(null)
       const [width, setWidth] = useState(84)
@@ -404,22 +419,15 @@ window.__ModuleLoader__.load({
             return
           }
           const frame = layer.getBoundingClientRect()
-          const rect = surface.rect
-          const pillWidth = pillRef.current?.offsetWidth || width
-          const pillHeight = pillRef.current?.offsetHeight || 27
-          const gap = 6
-          const rightRoom = frame.width - 8 - (rect.right - frame.left + gap)
-          const sideBySide = rightRoom >= pillWidth
-          const left = sideBySide
-            ? rect.right - frame.left + gap
-            : Math.max(8, rect.left - frame.left)
-          const top = sideBySide
-            ? Math.min(Math.max(8, rect.top - frame.top), frame.height - pillHeight - 8)
-            : Math.min(rect.bottom - frame.top + gap, frame.height - pillHeight - 8)
-          const key = `${Math.round(left)}:${Math.round(top)}`
+          const placed = pillPlacement(frame, surface.rect, pillRef.current?.offsetWidth || width, pillRef.current?.offsetHeight || 27)
+          if (placed === null) {
+            if (lastKey !== '') { lastKey = ''; setPlace(null) }
+            return
+          }
+          const key = `${Math.round(placed.left)}:${Math.round(placed.top)}`
           if (key === lastKey) return
           lastKey = key
-          setPlace({ left, top })
+          setPlace(placed)
         }
         tick()
         const timer = window.setInterval(tick, 120)
@@ -894,7 +902,7 @@ window.__ModuleLoader__.load({
           note.length > 0 ? h('span', { className: 'qa_setNote' }, note) : null))
     }
 
-    return {
+    const api = {
       inject: ['slots', 'locale', 'sessions'],
       apply(ctx) {
         const t = typeof ctx.locale?.bind === 'function'
@@ -943,5 +951,7 @@ window.__ModuleLoader__.load({
         console.log(LOG, 'registered')
       },
     }
+    api.__test = { openCard, closeCard, send, snapshot, renderMarkdown, resolveSessionModel, pillPlacement }
+    return api
   },
 })
