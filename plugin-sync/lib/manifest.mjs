@@ -225,7 +225,7 @@ function resolveLinkVersion(spec, repoPlugin) {
   return pkg && typeof pkg.version === 'string' ? pkg.version : null
 }
 
-/** Turn the local profile into the wish list (repo order, installed only). */
+/** Turn the local profile into a list of what is installed here (repo order). */
 export function buildManifest({ repo = scanRepo(), profile = scanProfile() } = {}) {
   if (!profile) return null
   const plugins = []
@@ -244,6 +244,36 @@ export function buildManifest({ repo = scanRepo(), profile = scanProfile() } = {
     plugins.push({ target: name, kind: 'npm' })
   }
   return { format: 1, updatedAt: new Date().toISOString(), plugins }
+}
+
+/**
+ * Push only ever ADDS to the wish list.
+ *
+ * A plugin can vanish from this machine two very different ways: disabled (still
+ * installed, list untouched) or uninstalled (gone from the profile). The second
+ * one must not silently mean "every machine should drop it" — one machine
+ * giving something up is not a decision about all of them. So entries that this
+ * machine no longer has are kept as-is; removing them needs an explicit
+ * `remove` command on the target.
+ */
+export function mergeManifest({ repo = scanRepo(), profile = scanProfile(), previous = readManifest() } = {}) {
+  const installed = buildManifest({ repo, profile })
+  if (!installed) return null
+  const key = (p) => `${p.kind === 'npm' ? 'npm' : 'local'}:${p.target}`
+  const prev = Array.isArray(previous?.plugins) ? previous.plugins : []
+  const installedKeys = new Set(installed.plugins.map(key))
+  const kept = prev.filter((p) => !installedKeys.has(key(p)))
+  const prevKeys = new Set(prev.map(key))
+  const added = installed.plugins.filter((p) => !prevKeys.has(key(p)))
+  return {
+    manifest: {
+      format: 1,
+      updatedAt: new Date().toISOString(),
+      plugins: [...installed.plugins, ...kept],
+    },
+    added,
+    kept,
+  }
 }
 
 /** Action sheet for whichever machine has to follow the wish list. */

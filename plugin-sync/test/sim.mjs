@@ -16,6 +16,7 @@ import {
   compareVersions,
   diff,
   readManifest,
+  mergeManifest,
   renderActions,
   scanRepo,
 } from '../lib/manifest.mjs'
@@ -126,6 +127,33 @@ test('buildManifest reflects this machine and round-trips to consistent', () => 
   assert.deepEqual(built.plugins.map((p) => p.target).sort(), ['@local/alpha', '@local/beta', 'dsh-mermaid'])
   const report = diff({ manifest: built, repo, profile })
   assert.equal(report.consistent, true)
+})
+
+test('push only adds: an uninstalled entry stays in the list', () => {
+  const profile = profileWith({ '@local/alpha': 'link:/x/alpha' }, ['@local/alpha'])
+  const previous = {
+    plugins: [
+      { target: '@local/alpha', kind: 'local', dir: 'alpha' },
+      { target: '@local/beta', kind: 'local', dir: 'beta' },
+      { target: 'dsh-mermaid', kind: 'npm' },
+    ],
+  }
+  const merged = mergeManifest({ repo, profile, previous })
+  const targets = merged.manifest.plugins.map((p) => p.target).sort()
+  assert.deepEqual(targets, ['@local/alpha', '@local/beta', 'dsh-mermaid'], 'beta must survive its uninstall')
+  assert.deepEqual(merged.kept.map((p) => p.target).sort(), ['@local/beta', 'dsh-mermaid'])
+  assert.equal(merged.added.length, 0)
+})
+
+test('push adds genuinely new plugins', () => {
+  const profile = profileWith(
+    { '@local/alpha': 'link:/x/alpha', '@local/beta': 'link:/x/beta' },
+    ['@local/alpha', '@local/beta'],
+  )
+  const previous = { plugins: [{ target: '@local/alpha', kind: 'local', dir: 'alpha' }] }
+  const merged = mergeManifest({ repo, profile, previous })
+  assert.deepEqual(merged.added.map((p) => p.target), ['@local/beta'])
+  assert.deepEqual(merged.kept, [])
 })
 
 test('action sheet names what to install and what to remove', () => {

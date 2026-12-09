@@ -4,8 +4,9 @@
 // 用法：
 //   node scripts/sync-plugins.mjs status [--json]   # 比对本机与清单，0=一致 1=有差异 2=环境问题
 //   node scripts/sync-plugins.mjs apply             # 打印「跟随清单」要做的事（只打印，不执行）
-//   node scripts/sync-plugins.mjs push [--dry]      # 把本机现状写成清单、提交、并推送到远端
+//   node scripts/sync-plugins.mjs push [--dry]      # 把本机新装的加进清单（只加不减）、提交、推送到远端
 //   node scripts/sync-plugins.mjs push --no-push    # 同上但不推远端（只本地提交）
+//   node scripts/sync-plugins.mjs remove <插件>     # 从清单里删掉一项（唯一会减少清单的入口）
 //
 // 清单只记「该装哪些」，不记版本：版本永远读各自仓库里的 package.json，
 // 所以升版本不需要动清单，只有增删插件才需要。
@@ -21,6 +22,7 @@ import {
   diff,
   profileDir,
   readManifest,
+  mergeManifest,
   renderActions,
   scanProfile,
   scanRepo,
@@ -117,14 +119,27 @@ function scanPending() {
   return hits
 }
 
+/** Plugin packages deleted by the unpushed commits — never pushed silently. */
+function scanDeletedPlugins() {
+  try {
+    return git(['diff', '--name-only', '--diff-filter=D', 'origin/main..HEAD'])
+      .split('\n')
+      .map((file) => file.trim())
+      .filter((file) => /^[^/]+\/package\.json$/.test(file) || /^[^/]+\/(index|client)\.js$/.test(file))
+  } catch {
+    return []
+  }
+}
+
 function runPush() {
   const profile = scanProfile()
   if (!profile) fail(`找不到 profile：${profileDir()}`)
   const repo = scanRepo()
-  const next = buildManifest({ repo, profile })
-  if (!next) fail('生成本机清单失败')
-
   const before = readManifest()
+  const merged = mergeManifest({ repo, profile, previous: before })
+  if (!merged) fail('生成本机清单失败')
+  const next = merged.manifest
+
   const same = JSON.stringify(before.plugins.map((p) => `${p.kind}:${p.target}`).sort())
     === JSON.stringify(next.plugins.map((p) => `${p.kind}:${p.target}`).sort())
 
@@ -149,7 +164,11 @@ function runPush() {
     process.exit(0)
   }
   writeFileSync(MANIFEST_FILE, body, 'utf8')
-  console.log(`已写入 ${MANIFEST_REL}：${next.plugins.length} 个插件`)
+  console.log(`已写入 ${MANIFEST_REL}：${next.plugins.length} 个插件（本次新增 ${merged.added.length} 个）`)
+  if (merged.kept.length > 0) {
+    console.log(`保留 ${merged.kept.length} 个本机没装、但清单里仍有的项（只是这台不用了，不代表其他电脑要删）：`)
+    for (const item of merged.kept) console.log(`- ${item.target}`)
+  }
 
   let status = ''
   try {
@@ -182,6 +201,14 @@ function finishPush() {
     process.exit(0)
   }
 
+  const deleted = scanDeletedPlugins()
+  if (deleted.length > 0) {
+    console.log('待推送内容里有「删除插件文件」的改动，已停止推送：')
+    for (const file of deleted.slice(0, 10)) console.log(`- ${file}`)
+    console.log('确认这些插件确实要从所有电脑下线后，在会话里说明，再由人手工推送。')
+    process.exit(1)
+  }
+
   const hits = scanPending()
   if (hits.length > 0) {
     console.log('待推送内容里发现疑似敏感信息，已停止推送：')
@@ -200,7 +227,25 @@ function finishPush() {
   process.exit(0)
 }
 
+function runRemove(target) {
+  if (typeof target !== 'string' || target.length === 0) fail('用法：sync-plugins.mjs remove <插件名或目录名>')
+  const before = readManifest()
+  const kept = before.plugins.filter((p) => p.target !== target && p.dir !== target)
+  if (kept.length === before.plugins.length) fail(`清单里没有：${target}`)
+  writeFileSync(MANIFEST_FILE, `${JSON.stringify({ format: 1, updatedAt: new Date().toISOString(), plugins: kept }, null, 2)}\n`, 'utf8')
+  console.log(`已从清单删掉 ${target}（剩 ${kept.length} 个）`)
+  try {
+    git(['add', '--', MANIFEST_REL])
+    git(['commit', '-m', `plugin-sync: 从清单移除 ${target}`, '--', MANIFEST_REL])
+  } catch (error) {
+    console.log(`提交失败：${error.message.split('\n')[0]}`)
+    process.exit(1)
+  }
+  finishPush()
+}
+
 if (command === 'status') runStatus()
+else if (command === 'remove') runRemove(process.argv[3])
 else if (command === 'apply') runApply()
 else if (command === 'push') runPush()
 else fail(`未知命令：${command}\n可用：status / apply / push`)
