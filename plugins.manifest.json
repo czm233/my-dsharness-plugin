@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "updatedAt": "2026-12-09T06:50:54.741Z",
+  "updatedAt": "2026-12-09T06:51:16.985Z",
   "plugins": [
     {
       "target": "@local/agent-workflow-board",
@@ -61,6 +61,11 @@
       "target": "@local/image-reject-heal",
       "kind": "local",
       "dir": "image-reject-heal"
+    },
+    {
+      "target": "@local/plugin-sync",
+      "kind": "local",
+      "dir": "plugin-sync"
     },
     {
       "target": "@local/question-cards",
