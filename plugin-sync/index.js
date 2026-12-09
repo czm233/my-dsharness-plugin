@@ -12,10 +12,22 @@
  */
 
 import { execFileSync } from 'node:child_process'
+import { appendFileSync, mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { REPO_ROOT, diff, readManifest, renderActions, scanProfile, scanRepo } from './lib/manifest.mjs'
 
 const SCRIPT = join(REPO_ROOT, 'scripts', 'sync-plugins.mjs')
+const LOG_DIR = join(homedir(), 'Library', 'Application Support', 'dsh-plugin-sync')
+const LOG_FILE = join(LOG_DIR, 'client-events.jsonl')
+
+/** Bounded client diagnostics: proves whether the settings section reached the page. */
+function trace(event, extra = {}) {
+  try {
+    mkdirSync(LOG_DIR, { recursive: true })
+    appendFileSync(LOG_FILE, `${JSON.stringify({ t: new Date().toISOString(), event, ...extra }).slice(0, 2000)}\n`)
+  } catch { /* diagnostics only */ }
+}
 
 function json(status, body) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -59,6 +71,19 @@ export function apply(ctx) {
   ctx.inject(['connection'], (child) => {
     const routes = [
       { path: '/api/plugin-sync/status', methods: ['GET'], fetch: () => json(200, buildReport()), name: 'plugin-sync: status' },
+      {
+        path: '/api/plugin-sync/log',
+        methods: ['POST'],
+        requestBody: 'buffered',
+        fetch: (request) => request.json()
+          .then((body) => {
+            const lines = Array.isArray(body?.lines) ? body.lines.slice(0, 50) : []
+            for (const line of lines) trace('client', line !== null && typeof line === 'object' ? line : { value: String(line) })
+            return new Response(null, { status: 204 })
+          })
+          .catch(() => new Response(null, { status: 204 })),
+        name: 'plugin-sync: log',
+      },
       {
         path: '/api/plugin-sync/push',
         methods: ['POST'],

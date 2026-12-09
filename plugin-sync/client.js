@@ -18,6 +18,17 @@ window.__ModuleLoader__.load({
     const NS = 'pluginSync'
     const STATUS_URL = '/api/plugin-sync/status'
     const PUSH_URL = '/api/plugin-sync/push'
+    const LOG_URL = '/api/plugin-sync/log'
+
+    function trail(event, extra) {
+      try {
+        void fetch(LOG_URL, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ lines: [{ event, ...(extra ?? {}) }] }),
+        }).catch(() => {})
+      } catch { /* diagnostics only */ }
+    }
 
     const zh = {
       nav: '插件同步',
@@ -36,7 +47,12 @@ window.__ModuleLoader__.load({
       colPlugin: '插件',
       colLocal: '本机',
       colRepo: '清单',
-      state: { ok: '一致', missing: '缺', outdated: '旧', ahead: '超', extra: '多', unknown: '未知' },
+      stateOk: '一致',
+      stateMissing: '缺',
+      stateOutdated: '旧',
+      stateAhead: '超',
+      stateExtra: '多',
+      stateUnknown: '未知',
     }
     const en = {
       nav: 'Plugin sync',
@@ -55,7 +71,12 @@ window.__ModuleLoader__.load({
       colPlugin: 'Plugin',
       colLocal: 'Local',
       colRepo: 'Manifest',
-      state: { ok: 'ok', missing: 'missing', outdated: 'old', ahead: 'ahead', extra: 'extra', unknown: 'unknown' },
+      stateOk: 'ok',
+      stateMissing: 'missing',
+      stateOutdated: 'old',
+      stateAhead: 'ahead',
+      stateExtra: 'extra',
+      stateUnknown: 'unknown',
     }
 
     const CSS = `
@@ -82,8 +103,11 @@ window.__ModuleLoader__.load({
       .ps_sheet { margin: 0; padding: 8px 10px; max-height: 220px; overflow: auto; background: rgba(127,127,127,.08); border-radius: 6px; white-space: pre-wrap; font-size: 12px; font-family: ui-monospace, Menlo, monospace; }
     `
 
+    const STATE_KEY = { ok: 'stateOk', missing: 'stateMissing', outdated: 'stateOutdated', ahead: 'stateAhead', extra: 'stateExtra', unknown: 'stateUnknown' }
+
     function stateLabel(t, state) {
-      return (t && t.state && t.state[state]) ?? state
+      const key = STATE_KEY[state]
+      return key ? t(key) : state
     }
 
     function Panel({ t }) {
@@ -104,7 +128,10 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
-      useEffect(() => { void load() }, [load])
+      useEffect(() => {
+        trail('panel-mounted', {})
+        void load()
+      }, [load])
 
       const push = useCallback(async () => {
         setBusy(true)
@@ -176,6 +203,13 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         const t = typeof ctx.locale?.bind === 'function' ? ctx.locale.bind(NS) : (key) => zh[key] ?? key
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'plugin-sync: dictionaries')
+        trail('client-loaded', {})
+        ctx.effect(() => {
+          fetch(STATUS_URL, { cache: 'no-store' })
+            .then((response) => response.json())
+            .then((body) => trail('status-probe', { ok: body?.ok !== false, rows: body?.rows?.length ?? -1, consistent: body?.consistent ?? null }))
+            .catch((error) => trail('status-probe', { ok: false, error: String(error).slice(0, 200) }))
+        }, 'plugin-sync: status probe')
         ctx.effect(() => {
           const style = document.createElement('style')
           style.dataset.plugin = '@local/plugin-sync'
