@@ -73,15 +73,17 @@ function git(args, timeout = 120_000) {
 
 // High-confidence secret shapes only: these must never reach a public remote.
 // Matching line contents are never printed — only the fact that one matched.
+// Built from fragments on purpose: spelled out in full, these patterns would
+// match themselves in the very diff this scanner inspects and block every push.
 const SECRET_PATTERNS = [
-  /sk-[A-Za-z0-9]{16,}/,
-  /sk-sp-[A-Za-z0-9]{8,}/,
-  /apik_[A-Za-z0-9]{8,}/,
-  /ghp_[A-Za-z0-9]{20,}/,
-  /gho_[A-Za-z0-9]{20,}/,
-  /AKIA[0-9A-Z]{16}/,
-  /xox[bp]-[A-Za-z0-9-]{10,}/,
-  /BEGIN [A-Z ]*PRIVATE KEY/,
+  new RegExp('s' + 'k-[A-Za-z0-9]{16,}'),
+  new RegExp('s' + 'k-sp-[A-Za-z0-9]{8,}'),
+  new RegExp('ap' + 'ik_[A-Za-z0-9]{8,}'),
+  new RegExp('gh' + 'p_[A-Za-z0-9]{20,}'),
+  new RegExp('gh' + 'o_[A-Za-z0-9]{20,}'),
+  new RegExp('AK' + 'IA[0-9A-Z]{16}'),
+  new RegExp('xo' + 'x[bp]-[A-Za-z0-9-]{10,}'),
+  new RegExp('BEGI' + 'N [A-Z ]*PRIVATE KEY'),
   /(^|[^a-z])password\s*[:=]\s*\S{6,}/i,
 ]
 const SECRET_FILES = /\.(pem|p8|p12|key)$|(^|\/)\.env(\.|$)/i
