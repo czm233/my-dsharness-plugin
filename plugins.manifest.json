@@ -1,0 +1,127 @@
+{
+  "format": 1,
+  "updatedAt": "2026-12-09T06:50:54.741Z",
+  "plugins": [
+    {
+      "target": "@local/agent-workflow-board",
+      "kind": "local",
+      "dir": "agent-workflow-board"
+    },
+    {
+      "target": "@local/agy-provider",
+      "kind": "local",
+      "dir": "agy-provider"
+    },
+    {
+      "target": "@local/auto-expand-thinking",
+      "kind": "local",
+      "dir": "auto-expand-thinking"
+    },
+    {
+      "target": "@local/branch-switcher",
+      "kind": "local",
+      "dir": "branch-switcher"
+    },
+    {
+      "target": "@local/business-flows",
+      "kind": "local",
+      "dir": "business-flows"
+    },
+    {
+      "target": "@local/composer-effort-chips",
+      "kind": "local",
+      "dir": "composer-effort-chips"
+    },
+    {
+      "target": "@local/composer-usage-plus",
+      "kind": "local",
+      "dir": "composer-usage-plus"
+    },
+    {
+      "target": "@local/czm-dsh-game-studio",
+      "kind": "local",
+      "dir": "czm-dsh-game-studio"
+    },
+    {
+      "target": "dsh-bark-notifications",
+      "kind": "local",
+      "dir": "dsh-bark-notifications"
+    },
+    {
+      "target": "@local/dsh-full-access-default",
+      "kind": "local",
+      "dir": "dsh-full-access-default"
+    },
+    {
+      "target": "@local/edit-restart",
+      "kind": "local",
+      "dir": "edit-restart"
+    },
+    {
+      "target": "@local/image-reject-heal",
+      "kind": "local",
+      "dir": "image-reject-heal"
+    },
+    {
+      "target": "@local/question-cards",
+      "kind": "local",
+      "dir": "question-cards"
+    },
+    {
+      "target": "@local/quick-ask",
+      "kind": "local",
+      "dir": "quick-ask"
+    },
+    {
+      "target": "@local/session-highlight",
+      "kind": "local",
+      "dir": "session-highlight"
+    },
+    {
+      "target": "@local/side-chat",
+      "kind": "local",
+      "dir": "side-chat"
+    },
+    {
+      "target": "@local/turn-cost",
+      "kind": "local",
+      "dir": "turn-cost"
+    },
+    {
+      "target": "@local/turn-queue",
+      "kind": "local",
+      "dir": "turn-queue"
+    },
+    {
+      "target": "@local/ui-subagent-settled",
+      "kind": "local",
+      "dir": "ui-subagent-settled"
+    },
+    {
+      "target": "@local/video-cards",
+      "kind": "local",
+      "dir": "video-cards"
+    },
+    {
+      "target": "@local/vision-bridge",
+      "kind": "local",
+      "dir": "vision-bridge"
+    },
+    {
+      "target": "@linxin666/dsh-client-ui-skill-explorer",
+      "kind": "npm"
+    },
+    {
+      "target": "@xiaoso/dsh-workflow-lite",
+      "kind": "npm"
+    },
+    {
+      "target": "dsh-doyourweb",
+      "kind": "npm"
+    },
+    {
+      "target": "dsh-mermaid",
+      "kind": "npm"
+    }
+  ]
+}
