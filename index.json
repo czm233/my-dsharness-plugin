@@ -92,8 +92,8 @@
         "zh": "插件同步"
       },
       "description": {
-        "en": "Treats plugins.manifest.json in the repo as the single list of plugins every machine should have: a settings page shows what is missing, behind or extra here, pushes this machine's state into the list (local commit only), or copies an action sheet to follow the list. Installing and removing still goes through the plugin manager.",
-        "zh": "把仓库里的插件清单当作所有电脑「该装哪些」的唯一标准：设置页列出本机缺少、落后、多出来的插件；「推上去」把本机现状写成清单并只做本地提交；「跟随清单」复制一段执行清单，装和卸仍走插件管理器。清单只记装哪些、不记版本，不说同步就不改清单。"
+        "en": "Treats the repo manifest as the single list of which plugins every machine should have and which should be running: the settings page shows gaps, 'Push up' writes this machine's state into the list (add-only; uninstalling here is recorded as off), 'Follow the list' installs/enables/disables (never uninstalls), and a background pass follows the remote every five minutes.",
+        "zh": "把仓库里的插件清单当作所有电脑「该装哪些、哪些开着」的唯一标准：设置页列出本机与清单的缺/旧/多/已禁用/该禁用，「推上去」把本机状态写进清单并推送（只加不减，本机卸载只记成禁用），「跟随清单」真执行（装缺的、关该关的、开该开的，永不卸载），后台每 5 分钟自动跟随。"
       },
       "repository": {
         "url": "https://github.com/czm233/my-dsharness-plugin",
@@ -117,6 +117,16 @@
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
             "commit": "d39edebf47cd8d835f5329000108d68abae047b1",
+            "path": "plugin-sync"
+          }
+        },
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1796830062,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "6a1b0281c070e9f6c79b227a78372803c3120669",
             "path": "plugin-sync"
           }
         }
