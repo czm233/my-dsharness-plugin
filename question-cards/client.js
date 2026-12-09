@@ -41,7 +41,7 @@ window.__ModuleLoader__.load({
         /* 探针失败不影响功能 */
       }
     }
-    log('client-loaded', { version: '0.3.0' })
+    log('client-loaded', { version: '0.3.1' })
 
     const CSS = `
       .qc-panel {

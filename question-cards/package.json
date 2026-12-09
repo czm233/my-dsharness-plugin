@@ -1,6 +1,6 @@
 {
   "name": "@local/question-cards",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "提问面板换成竖向大卡片：选项从横条改成并排的竖卡片，点卡再发送；多题、多选、计划确认仍交给官方面板。",
