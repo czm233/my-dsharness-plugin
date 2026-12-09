@@ -225,6 +225,10 @@ function finishPush() {
     process.exit(1)
   }
   try {
+    const heads = git(['log', '--oneline', 'origin/main..HEAD']).split('\n').filter((line) => line.trim().length > 0)
+    console.log(`本次会一起推上去 ${heads.length} 个提交（清单之外的是你本地已提交的改动）：`)
+    for (const line of heads.slice(0, 6)) console.log(`- ${line}`)
+    if (heads.length > 6) console.log(`- …另有 ${heads.length - 6} 个`)
     git(['push', 'origin', 'HEAD'])
     const remote = git(['rev-parse', '--short', 'HEAD'])
     console.log(`已推送到远端（${remote}）。另一台 git pull 就能看到这份清单。`)
