@@ -52,7 +52,7 @@
 
 ## 跨机同步（plugins.manifest.json）
 
-仓库根的 `plugins.manifest.json` 是**所有电脑应装哪些插件**的唯一清单，只记名单、不记版本（版本永远读各自 checkout 的 package.json，所以升版本不动清单）。它**只有明确说「同步到所有电脑」时才会变**：平时不改、不提交，工作区保持干净。
+仓库根的 `plugins.manifest.json` 是**所有电脑应装哪些插件、是否启用**的唯一清单，只记名单、不记版本（版本永远读各自 checkout 的 package.json，所以升版本不动清单）。条目可带 `"enabled": false` 表示所有电脑都应禁用（缺省＝启用）。这个插件**不卸载任何插件**：`apply` 只打印要做的事，装/卸都交会话执行。它**只有明确说「同步到所有电脑」时才会变**：平时不改、不提交，工作区保持干净。
 
 - 查差异：`node scripts/sync-plugins.mjs status`（0=一致 1=有差异 2=找不到 profile）
 - 跟随清单要做的事：`node scripts/sync-plugins.mjs apply`（只打印，不执行；装/卸仍走 plugin_manager）

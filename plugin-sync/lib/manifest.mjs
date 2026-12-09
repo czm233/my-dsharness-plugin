@@ -154,9 +154,18 @@ export function diff({ manifest = readManifest(), repo = scanRepo(), profile = s
       }
       claimed.add(repoPlugin.dir)
       const dep = depSpecFor(profile.deps, repoPlugin.name, repoPlugin.dir)
-      const inBundles = listedInBundles(profile.bundles, repoPlugin.name, repoPlugin.dir)
-      if (!dep || !inBundles) {
+      if (!dep) {
         rows.push({ target: repoPlugin.name, dir: repoPlugin.dir, kind, state: 'missing', repoVersion: repoPlugin.version, localVersion: null })
+        continue
+      }
+      const running = listedInBundles(profile.bundles, repoPlugin.name, repoPlugin.dir)
+      const wantEnabled = entry.enabled !== false
+      if (wantEnabled && !running) {
+        rows.push({ target: repoPlugin.name, dir: repoPlugin.dir, kind, state: 'disabled', repoVersion: repoPlugin.version, localVersion: resolveLinkVersion(dep.spec, repoPlugin) })
+        continue
+      }
+      if (!wantEnabled && running) {
+        rows.push({ target: repoPlugin.name, dir: repoPlugin.dir, kind, state: 'muted', repoVersion: repoPlugin.version, localVersion: resolveLinkVersion(dep.spec, repoPlugin) })
         continue
       }
       const installed = resolveLinkVersion(dep.spec, repoPlugin)
@@ -171,9 +180,18 @@ export function diff({ manifest = readManifest(), repo = scanRepo(), profile = s
       })
     } else {
       const dep = Object.prototype.hasOwnProperty.call(profile.deps, entry.target) ? { spec: profile.deps[entry.target] } : null
-      const inBundles = profile.bundles.includes(entry.target) || profile.bundles.includes(short)
-      if (!dep || !inBundles) {
+      if (!dep) {
         rows.push({ target: entry.target, dir: null, kind, state: 'missing', repoVersion: null, localVersion: null })
+        continue
+      }
+      const running = profile.bundles.includes(entry.target) || profile.bundles.includes(short)
+      const wantEnabled = entry.enabled !== false
+      if (wantEnabled && !running) {
+        rows.push({ target: entry.target, dir: null, kind, state: 'disabled', repoVersion: null, localVersion: String(dep.spec) })
+        continue
+      }
+      if (!wantEnabled && running) {
+        rows.push({ target: entry.target, dir: null, kind, state: 'muted', repoVersion: null, localVersion: String(dep.spec) })
         continue
       }
       rows.push({ target: entry.target, dir: null, kind, state: 'ok', repoVersion: null, localVersion: typeof dep.spec === 'string' ? dep.spec : null })
@@ -184,8 +202,7 @@ export function diff({ manifest = readManifest(), repo = scanRepo(), profile = s
   for (const p of repo) {
     if (claimed.has(p.dir)) continue
     const dep = depSpecFor(profile.deps, p.name, p.dir)
-    const inBundles = listedInBundles(profile.bundles, p.name, p.dir)
-    if (!dep || !inBundles) continue
+    if (!dep) continue
     rows.push({ target: p.name, dir: p.dir, kind: 'local', state: 'extra', repoVersion: p.version, localVersion: resolveLinkVersion(dep.spec, p) })
   }
 
@@ -196,18 +213,17 @@ export function diff({ manifest = readManifest(), repo = scanRepo(), profile = s
     if (name.startsWith('@local/') || name.startsWith('@deepseek-ai/')) continue
     if (manifestTargets.has(name)) continue
     if (repoOwnsDep(repo, name)) continue
-    const short = name.startsWith('@local/') ? name.slice('@local/'.length) : name
-    if (!profile.bundles.includes(name) && !profile.bundles.includes(short)) continue
     rows.push({ target: name, dir: null, kind: 'npm', state: 'extra', repoVersion: null, localVersion: typeof spec === 'string' ? spec : null })
   }
 
-  const order = { extra: 0, missing: 1, outdated: 2, ahead: 3, unknown: 4, ok: 5 }
+  const order = { extra: 0, missing: 1, disabled: 2, muted: 3, outdated: 4, ahead: 5, unknown: 6, ok: 7 }
   rows.sort((a, b) => (order[a.state] ?? 9) - (order[b.state] ?? 9) || a.target.localeCompare(b.target))
 
-  const summary = { ok: 0, missing: 0, outdated: 0, ahead: 0, extra: 0, unknown: 0, total: rows.length }
+  const summary = { ok: 0, missing: 0, outdated: 0, ahead: 0, extra: 0, unknown: 0, disabled: 0, muted: 0, total: rows.length }
   for (const row of rows) summary[row.state] = (summary[row.state] ?? 0) + 1
 
-  return { manifest, profile, rows, summary, consistent: summary.missing + summary.outdated + summary.ahead + summary.extra + summary.unknown === 0 }
+  const drift = summary.missing + summary.outdated + summary.ahead + summary.extra + summary.unknown + summary.disabled + summary.muted
+  return { manifest, profile, rows, summary, consistent: drift === 0 }
 }
 
 /** True when a dependency key belongs to a plugin checked out in this repo. */
@@ -225,23 +241,27 @@ function resolveLinkVersion(spec, repoPlugin) {
   return pkg && typeof pkg.version === 'string' ? pkg.version : null
 }
 
-/** Turn the local profile into a list of what is installed here (repo order). */
+/**
+ * What this machine has, repo order.
+ *
+ * `installed` = the dependency is registered; `enabled` = it is also in the
+ * load list (bundles). DSH disables a plugin by dropping it from the load list
+ * while leaving the dependency in place, so those two must be kept apart.
+ */
 export function buildManifest({ repo = scanRepo(), profile = scanProfile() } = {}) {
   if (!profile) return null
   const plugins = []
   for (const p of repo) {
     const dep = depSpecFor(profile.deps, p.name, p.dir)
-    const inBundles = listedInBundles(profile.bundles, p.name, p.dir)
-    if (!dep || !inBundles || !isLink(dep.spec)) continue
-    plugins.push({ target: p.name, kind: 'local', dir: p.dir })
+    if (!dep || !isLink(dep.spec)) continue
+    plugins.push({ target: p.name, kind: 'local', dir: p.dir, enabled: listedInBundles(profile.bundles, p.name, p.dir) })
   }
   for (const [name, spec] of Object.entries(profile.deps)) {
     if (name.startsWith('@local/') || name.startsWith('@deepseek-ai/')) continue
     if (repoOwnsDep(repo, name)) continue
-    const short = name.startsWith('@local/') ? name.slice('@local/'.length) : name
-    if (!profile.bundles.includes(name) && !profile.bundles.includes(short)) continue
     if (isLink(spec)) continue
-    plugins.push({ target: name, kind: 'npm' })
+    const short = name.startsWith('@local/') ? name.slice('@local/'.length) : name
+    plugins.push({ target: name, kind: 'npm', enabled: profile.bundles.includes(name) || profile.bundles.includes(short) })
   }
   return { format: 1, updatedAt: new Date().toISOString(), plugins }
 }
@@ -261,18 +281,30 @@ export function mergeManifest({ repo = scanRepo(), profile = scanProfile(), prev
   if (!installed) return null
   const key = (p) => `${p.kind === 'npm' ? 'npm' : 'local'}:${p.target}`
   const prev = Array.isArray(previous?.plugins) ? previous.plugins : []
-  const installedKeys = new Set(installed.plugins.map(key))
-  const kept = prev.filter((p) => !installedKeys.has(key(p)))
+  const localByKey = new Map(installed.plugins.map((p) => [key(p), p]))
+  // Entries this machine does not have at all: keep the list entry untouched.
+  const kept = prev.filter((p) => !localByKey.has(key(p)))
   const prevKeys = new Set(prev.map(key))
   const added = installed.plugins.filter((p) => !prevKeys.has(key(p)))
+  const toggled = installed.plugins.filter((p) => {
+    const old = prev.find((q) => key(q) === key(p))
+    return old && (old.enabled !== false) !== (p.enabled !== false)
+  })
+  // Only a *disabled* plugin needs the flag on disk; "on" is the default, so
+  // the list stays clean instead of growing an enabled:true on every entry.
+  const clean = (p) => {
+    const { enabled, ...rest } = p
+    return enabled === false ? { ...rest, enabled: false } : rest
+  }
   return {
     manifest: {
       format: 1,
       updatedAt: new Date().toISOString(),
-      plugins: [...installed.plugins, ...kept],
+      plugins: [...installed.plugins.map(clean), ...kept.map(clean)],
     },
     added,
     kept,
+    toggled,
   }
 }
 
@@ -280,6 +312,8 @@ export function mergeManifest({ repo = scanRepo(), profile = scanProfile(), prev
 export function renderActions({ rows, repoRoot = REPO_ROOT }) {
   const lines = []
   const install = rows.filter((r) => r.state === 'missing' || r.state === 'outdated')
+  const off = rows.filter((r) => r.state === 'disabled')
+  const on = rows.filter((r) => r.state === 'muted')
   const remove = rows.filter((r) => r.state === 'extra')
   const unknown = rows.filter((r) => r.state === 'unknown')
   const ahead = rows.filter((r) => r.state === 'ahead')
@@ -295,6 +329,16 @@ export function renderActions({ rows, repoRoot = REPO_ROOT }) {
       if (r.kind === 'local') lines.push(`- ${r.target} （target=${join(repoRoot, r.dir)}）${r.state === 'outdated' ? ` 本机 ${r.localVersion} < 仓库 ${r.repoVersion}` : ''}`)
       else lines.push(`- ${r.target} （第三方包，target 填包名）`)
     }
+    lines.push('')
+  }
+  if (off.length > 0) {
+    lines.push('装了但被禁用（清单要求启用）：')
+    for (const r of off) lines.push(`- ${r.target}`)
+    lines.push('')
+  }
+  if (on.length > 0) {
+    lines.push('清单要求禁用，但这台还在运行：')
+    for (const r of on) lines.push(`- ${r.target}`)
     lines.push('')
   }
   if (ahead.length > 0) {

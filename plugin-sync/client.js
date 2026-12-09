@@ -53,6 +53,8 @@ window.__ModuleLoader__.load({
       stateAhead: '超',
       stateExtra: '多',
       stateUnknown: '未知',
+      stateDisabled: '已禁用',
+      stateMuted: '该禁用',
       inList: '不比较',
     }
     const en = {
@@ -78,6 +80,8 @@ window.__ModuleLoader__.load({
       stateAhead: 'ahead',
       stateExtra: 'extra',
       stateUnknown: 'unknown',
+      stateDisabled: 'disabled',
+      stateMuted: 'should be off',
       inList: 'not compared',
     }
 
@@ -97,6 +101,7 @@ window.__ModuleLoader__.load({
       .ps_st.missing, .ps_st.outdated, .ps_st.unknown { color: #c9842a; }
       .ps_st.extra { color: #c0563e; }
       .ps_st.ahead { color: #4176e6; }
+      .ps_st.disabled, .ps_st.muted { color: #8a6fd1; }
       .ps_actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
       .ps_btn { padding: 4px 12px; border-radius: 6px; border: 1px solid rgba(127,127,127,.35); background: transparent; color: inherit; cursor: pointer; font-size: 13px; }
       .ps_btn:hover:not(:disabled) { border-color: var(--dsw-alias-link); color: var(--dsw-alias-link); }
@@ -105,7 +110,7 @@ window.__ModuleLoader__.load({
       .ps_sheet { margin: 0; padding: 8px 10px; max-height: 220px; overflow: auto; background: rgba(127,127,127,.08); border-radius: 6px; white-space: pre-wrap; font-size: 12px; font-family: ui-monospace, Menlo, monospace; }
     `
 
-    const STATE_KEY = { ok: 'stateOk', missing: 'stateMissing', outdated: 'stateOutdated', ahead: 'stateAhead', extra: 'stateExtra', unknown: 'stateUnknown' }
+    const STATE_KEY = { ok: 'stateOk', missing: 'stateMissing', outdated: 'stateOutdated', ahead: 'stateAhead', extra: 'stateExtra', unknown: 'stateUnknown', disabled: 'stateDisabled', muted: 'stateMuted' }
 
     function stateLabel(tr, state) {
       const key = STATE_KEY[state]
@@ -194,7 +199,7 @@ window.__ModuleLoader__.load({
           h('span', { className: 'ps_title' }, tr('title')),
           h('span', { className: `ps_badge ${consistent ? 'ok' : 'diff'}` }, consistent ? tr('allConsistent') : tr('hasDiff')),
           h('span', { className: 'ps_counts' },
-            `${tr('manifest')} ${report.manifestCount ?? 0} · ${tr('stateOk')} ${s.ok ?? 0} / ${tr('stateMissing')} ${s.missing ?? 0} / ${tr('stateOutdated')} ${s.outdated ?? 0} / ${tr('stateExtra')} ${s.extra ?? 0}`),
+            `${tr('manifest')} ${report.manifestCount ?? 0} · ${tr('stateOk')} ${s.ok ?? 0} / ${tr('stateMissing')} ${s.missing ?? 0} / ${tr('stateOutdated')} ${s.outdated ?? 0} / ${tr('stateExtra')} ${s.extra ?? 0}${(s.disabled ?? 0) + (s.muted ?? 0) > 0 ? ` / ${tr('stateDisabled')} ${(s.disabled ?? 0) + (s.muted ?? 0)}` : ''}`),
           h('span', { className: 'ps_counts', title: String(report.profileDir ?? '') }, String(report.profileDir ?? ''))),
         h('div', { className: 'ps_actions' },
           h('button', { type: 'button', className: 'ps_btn', disabled: busy, onClick: () => { void push() } }, tr('push')),

@@ -156,6 +156,57 @@ test('push adds genuinely new plugins', () => {
   assert.deepEqual(merged.kept, [])
 })
 
+test('installed but dropped from the load list: disabled, not missing', () => {
+  const profile = profileWith(
+    { '@local/alpha': 'link:/x/alpha', '@local/beta': 'link:/x/beta' },
+    ['@local/alpha'],
+  )
+  const manifest = {
+    plugins: [
+      { target: '@local/alpha', kind: 'local', dir: 'alpha' },
+      { target: '@local/beta', kind: 'local', dir: 'beta' },
+    ],
+  }
+  const report = diff({ manifest, repo, profile })
+  const byTarget = Object.fromEntries(report.rows.map((r) => [r.target, r.state]))
+  assert.equal(byTarget['@local/beta'], 'disabled')
+  assert.equal(byTarget['@local/alpha'], 'ok')
+  assert.equal(report.summary.missing, 0)
+})
+
+test('list says off but this machine still runs it: muted', () => {
+  const profile = profileWith({ '@local/alpha': 'link:/x/alpha' }, ['@local/alpha'])
+  const manifest = { plugins: [{ target: '@local/alpha', kind: 'local', dir: 'alpha', enabled: false }] }
+  const report = diff({ manifest, repo, profile })
+  assert.equal(report.rows[0].state, 'muted')
+  assert.equal(report.consistent, false)
+})
+
+test('push records the enabled flag it finds here', () => {
+  const profile = profileWith(
+    { '@local/alpha': 'link:/x/alpha', '@local/beta': 'link:/x/beta' },
+    ['@local/alpha'],
+  )
+  const previous = {
+    plugins: [
+      { target: '@local/alpha', kind: 'local', dir: 'alpha', enabled: true },
+      { target: '@local/beta', kind: 'local', dir: 'beta', enabled: true },
+    ],
+  }
+  const merged = mergeManifest({ repo, profile, previous })
+  const beta = merged.manifest.plugins.find((p) => p.target === '@local/beta')
+  assert.equal(beta.enabled, false, 'beta is installed but switched off here')
+  assert.equal(merged.kept.length, 0)
+  assert.equal(merged.toggled.length, 1)
+})
+
+test('action sheet notes switches that differ', () => {
+  const profile = profileWith({ '@local/alpha': 'link:/x/alpha' }, ['@local/alpha'])
+  const manifest = { plugins: [{ target: '@local/alpha', kind: 'local', dir: 'alpha', enabled: false }] }
+  const text = renderActions(diff({ manifest, repo, profile }))
+  assert.match(text, /清单要求禁用/)
+})
+
 test('action sheet names what to install and what to remove', () => {
   const profile = profileWith({ '@local/alpha': 'link:/x/alpha' }, ['@local/alpha'])
   const manifest = { plugins: [{ target: '@local/alpha', kind: 'local', dir: 'alpha' }, { target: '@local/beta', kind: 'local', dir: 'beta' }] }

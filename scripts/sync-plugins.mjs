@@ -140,8 +140,12 @@ function runPush() {
   if (!merged) fail('生成本机清单失败')
   const next = merged.manifest
 
-  const same = JSON.stringify(before.plugins.map((p) => `${p.kind}:${p.target}`).sort())
-    === JSON.stringify(next.plugins.map((p) => `${p.kind}:${p.target}`).sort())
+  // Enabled flags count as a change: the list carries "installed and switched on",
+  // so flipping a plugin's switch here must reach the other machines too.
+  const fingerprint = (list) => JSON.stringify(list
+    .map((p) => `${p.kind === 'npm' ? 'npm' : 'local'}:${p.target}:${p.enabled === false ? 'off' : 'on'}`)
+    .sort())
+  const same = fingerprint(before.plugins) === fingerprint(next.plugins)
 
   let pending = 0
   try {
@@ -165,6 +169,10 @@ function runPush() {
   }
   writeFileSync(MANIFEST_FILE, body, 'utf8')
   console.log(`已写入 ${MANIFEST_REL}：${next.plugins.length} 个插件（本次新增 ${merged.added.length} 个）`)
+  if (merged.toggled.length > 0) {
+    console.log(`启停有变化 ${merged.toggled.length} 个：`)
+    for (const item of merged.toggled) console.log(`- ${item.target} → ${item.enabled ? '启用' : '禁用'}`)
+  }
   if (merged.kept.length > 0) {
     console.log(`保留 ${merged.kept.length} 个本机没装、但清单里仍有的项（只是这台不用了，不代表其他电脑要删）：`)
     for (const item of merged.kept) console.log(`- ${item.target}`)
