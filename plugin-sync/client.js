@@ -18,6 +18,7 @@ window.__ModuleLoader__.load({
     const NS = 'pluginSync'
     const STATUS_URL = '/api/plugin-sync/status'
     const PUSH_URL = '/api/plugin-sync/push'
+    const APPLY_URL = '/api/plugin-sync/apply'
     const LOG_URL = '/api/plugin-sync/log'
 
     function trail(event, extra) {
@@ -43,6 +44,7 @@ window.__ModuleLoader__.load({
       copied: '执行清单已复制，粘到会话里即可。',
       copyFailed: '复制失败，请手动从下面的清单复制。',
       pushing: '正在写入…',
+      following: '正在跟随…',
       empty: '清单和本机都是空的。',
       colPlugin: '插件',
       colLocal: '本机',
@@ -70,6 +72,7 @@ window.__ModuleLoader__.load({
       copied: 'Action sheet copied — paste it into a session.',
       copyFailed: 'Copy failed; select the sheet below and copy it manually.',
       pushing: 'Writing…',
+      following: 'Following…',
       empty: 'Both the manifest and this machine are empty.',
       colPlugin: 'Plugin',
       colLocal: 'Local',
@@ -171,15 +174,21 @@ window.__ModuleLoader__.load({
       }, [load, say, tr])
 
       const follow = useCallback(async () => {
-        const sheet = typeof report?.actions === 'string' ? report.actions : ''
+        setBusy(true)
+        say(tr('following'))
         try {
-          await navigator.clipboard.writeText(sheet)
-          say(tr('copied'))
+          const response = await fetch(APPLY_URL, { method: 'POST' })
+          const body = await response.json()
+          trail('apply-done', { ok: body?.ok ?? null, changed: body?.changed?.length ?? 0, output: String(body?.output ?? '').slice(0, 300) })
+          say(body?.output)
+          await load()
         } catch (error) {
-          trail('copy-failed', { error: String(error).slice(0, 200) })
-          say(tr('copyFailed'))
+          trail('apply-failed', { error: String(error).slice(0, 200) })
+          say(error)
+        } finally {
+          setBusy(false)
         }
-      }, [report, say, tr])
+      }, [load, say, tr])
 
       if (report === null) return h('div', { className: 'ps_wrap' }, h('div', { className: 'ps_note' }, tr('loading')))
 

@@ -16,7 +16,9 @@ import {
   compareVersions,
   diff,
   readManifest,
+  applyPlanToProfile,
   mergeManifest,
+  planActions,
   renderActions,
   scanRepo,
 } from '../lib/manifest.mjs'
@@ -198,6 +200,55 @@ test('push records the enabled flag it finds here', () => {
   assert.equal(beta.enabled, false, 'beta is installed but switched off here')
   assert.equal(merged.kept.length, 0)
   assert.equal(merged.toggled.length, 1)
+})
+
+test('follow installs a listed plugin: dependency + load list', () => {
+  const rows = [{ target: '@local/beta', dir: 'beta', kind: 'local', state: 'missing' }]
+  const pkg = { dependencies: { '@local/alpha': 'link:/x/alpha' }, dsh: { profile: { bundles: ['@local/alpha'] } } }
+  const { pkg: next, changed } = applyPlanToProfile({ pkg, rows, repo })
+  assert.equal(next.dependencies['@local/beta'], 'link:' + join(REPO_ROOT, 'beta'))
+  assert.ok(next.dsh.profile.bundles.includes('@local/beta'))
+  assert.ok(next.dsh.profile.bundles.includes('@local/alpha'), 'existing entries stay')
+  assert.deepEqual(changed.map((c) => c.action), ['install'])
+})
+
+test('follow switches off a plugin without removing it', () => {
+  const rows = [{ target: '@local/alpha', dir: 'alpha', kind: 'local', state: 'muted' }]
+  const pkg = { dependencies: { '@local/alpha': 'link:/x/alpha' }, dsh: { profile: { bundles: ['@local/alpha'] } } }
+  const { pkg: next } = applyPlanToProfile({ pkg, rows, repo })
+  assert.deepEqual(next.dsh.profile.bundles, [])
+  assert.equal(next.dependencies['@local/alpha'], 'link:/x/alpha', 'dependency must survive')
+})
+
+test('follow switches a plugin back on', () => {
+  const rows = [{ target: '@local/alpha', dir: 'alpha', kind: 'local', state: 'disabled' }]
+  const pkg = { dependencies: { '@local/alpha': 'link:/x/alpha' }, dsh: { profile: { bundles: [] } } }
+  const { pkg: next } = applyPlanToProfile({ pkg, rows, repo })
+  assert.deepEqual(next.dsh.profile.bundles, ['@local/alpha'])
+})
+
+test('third-party installs are skipped, not guessed', () => {
+  const rows = [{ target: 'dsh-mermaid', kind: 'npm', state: 'missing' }]
+  const pkg = { dependencies: {}, dsh: { profile: { bundles: [] } } }
+  const { changed, skipped } = applyPlanToProfile({ pkg, rows, repo })
+  assert.deepEqual(changed, [])
+  assert.equal(skipped[0].reason, 'third-party-needs-manual-install')
+})
+
+test('plan covers exactly the three actionable states', () => {
+  const rows = [
+    { target: 'a', state: 'missing' },
+    { target: 'b', state: 'disabled' },
+    { target: 'c', state: 'muted' },
+    { target: 'd', state: 'ok' },
+    { target: 'e', state: 'extra' },
+    { target: 'f', state: 'outdated' },
+  ]
+  const plan = planActions(rows)
+  assert.deepEqual(plan.install.map((r) => r.target), ['a'])
+  assert.deepEqual(plan.enable.map((r) => r.target), ['b'])
+  assert.deepEqual(plan.disable.map((r) => r.target), ['c'])
+  assert.equal(plan.total, 3)
 })
 
 test('action sheet notes switches that differ', () => {

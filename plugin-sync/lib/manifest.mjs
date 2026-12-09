@@ -276,14 +276,22 @@ export function buildManifest({ repo = scanRepo(), profile = scanProfile() } = {
  * machine no longer has are kept as-is; removing them needs an explicit
  * `remove` command on the target.
  */
-export function mergeManifest({ repo = scanRepo(), profile = scanProfile(), previous = readManifest() } = {}) {
+export function mergeManifest({ repo = scanRepo(), profile = scanProfile(), previous = readManifest(), lastKnown = null } = {}) {
   const installed = buildManifest({ repo, profile })
   if (!installed) return null
   const key = (p) => `${p.kind === 'npm' ? 'npm' : 'local'}:${p.target}`
   const prev = Array.isArray(previous?.plugins) ? previous.plugins : []
   const localByKey = new Map(installed.plugins.map((p) => [key(p), p]))
-  // Entries this machine does not have at all: keep the list entry untouched.
-  const kept = prev.filter((p) => !localByKey.has(key(p)))
+  // Entries this machine does not have at all. Two cases must not be confused:
+  // - it was installed last time we looked and is gone now => actively removed
+  //   here, which means "should be off everywhere" => flag it off;
+  // - it was never installed here (a fresh machine, or a plugin added later by
+  //   someone else) => leave the entry exactly as it is. Otherwise a machine
+  //   that simply has not pulled the new plugin yet would switch it off for all.
+  const was = lastKnown === null ? null : new Set(lastKnown)
+  const keptAll = prev.filter((p) => !localByKey.has(key(p)))
+  const removedHere = was === null ? [] : keptAll.filter((p) => was.has(key(p)))
+  const kept = keptAll.map((p) => (removedHere.includes(p) ? { ...p, enabled: false } : p))
   const prevKeys = new Set(prev.map(key))
   const added = installed.plugins.filter((p) => !prevKeys.has(key(p)))
   const toggled = installed.plugins.filter((p) => {
@@ -305,7 +313,102 @@ export function mergeManifest({ repo = scanRepo(), profile = scanProfile(), prev
     added,
     kept,
     toggled,
+    removedHere,
   }
+}
+
+/**
+ * What a machine following the list has to do, derived from the same rows the
+ * panel shows. Installing and switching off only — this plugin never uninstalls.
+ */
+export function planActions(rows) {
+  const install = []
+  const enable = []
+  const disable = []
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (row.state === 'missing') install.push(row)
+    else if (row.state === 'disabled') enable.push(row)
+    else if (row.state === 'muted') disable.push(row)
+  }
+  return { install, enable, disable, total: install.length + enable.length + disable.length }
+}
+
+/**
+ * Apply a plan to a profile package.json, in memory.
+ *
+ * Only two things ever change: the dependency entry of a plugin being
+ * installed, and the load list (bundles) for install/enable/disable.
+ * Nothing is ever removed from the dependency list, so a plugin that is
+ * switched off here is still installed and can be switched back on.
+ */
+export function applyPlanToProfile({ pkg, rows, repoRoot = REPO_ROOT, repo = scanRepo() }) {
+  const next = JSON.parse(JSON.stringify(pkg ?? {}))
+  next.dependencies = next.dependencies !== null && typeof next.dependencies === 'object' ? { ...next.dependencies } : {}
+  const profile = next.dsh?.profile
+  const current = Array.isArray(profile?.bundles) ? [...profile.bundles] : []
+  const bundles = [...current]
+  const plan = planActions(rows)
+  const byDir = new Map(repo.map((p) => [p.dir, p]))
+  const byName = new Map(repo.map((p) => [p.name, p]))
+  const changed = []
+  const skipped = []
+
+  const findLocal = (row) => (row.dir ? byDir.get(row.dir) : null) ?? byName.get(row.target) ?? null
+  const running = (plugin) => bundles.some((entry) => bundleKeysFor(plugin.name, plugin.dir).has(entry))
+  const start = (plugin) => {
+    if (running(plugin)) return false
+    bundles.push(plugin.name)
+    return true
+  }
+  const stop = (plugin) => {
+    const keys = bundleKeysFor(plugin.name, plugin.dir)
+    const before = bundles.length
+    for (let i = bundles.length - 1; i >= 0; i -= 1) {
+      if (keys.has(bundles[i])) bundles.splice(i, 1)
+    }
+    return bundles.length !== before
+  }
+
+  for (const row of plan.install) {
+    if (row.kind !== 'local') {
+      skipped.push({ target: row.target, action: 'install', reason: 'third-party-needs-manual-install' })
+      continue
+    }
+    const plugin = findLocal(row)
+    if (!plugin) {
+      skipped.push({ target: row.target, action: 'install', reason: 'not-in-this-checkout' })
+      continue
+    }
+    next.dependencies[`@local/${plugin.dir}`] = `link:${join(repoRoot, plugin.dir)}`
+    start(plugin)
+    changed.push({ target: plugin.name, action: 'install' })
+  }
+
+  for (const row of plan.enable) {
+    const plugin = row.kind === 'local' ? findLocal(row) : byName.get(row.target)
+    if (!plugin) {
+      skipped.push({ target: row.target, action: 'enable', reason: 'not-in-this-checkout' })
+      continue
+    }
+    start(plugin)
+    changed.push({ target: plugin.name, action: 'enable' })
+  }
+
+  for (const row of plan.disable) {
+    const plugin = row.kind === 'local' ? findLocal(row) : byName.get(row.target)
+    if (!plugin) {
+      skipped.push({ target: row.target, action: 'disable', reason: 'not-in-this-checkout' })
+      continue
+    }
+    stop(plugin)
+    changed.push({ target: plugin.name, action: 'disable' })
+  }
+
+  if (JSON.stringify(bundles) !== JSON.stringify(current)) {
+    next.dsh = { ...(next.dsh ?? {}), profile: { ...(profile ?? {}), bundles } }
+  }
+
+  return { pkg: next, changed, skipped, plan }
 }
 
 /** Action sheet for whichever machine has to follow the wish list. */

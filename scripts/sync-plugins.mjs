@@ -12,7 +12,8 @@
 // 所以升版本不需要动清单，只有增删插件才需要。
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
   MANIFEST_FILE,
@@ -27,6 +28,27 @@ import {
   scanProfile,
   scanRepo,
 } from '../plugin-sync/lib/manifest.mjs'
+
+// Local memory of what this machine had last time the list was pushed. Used to
+// tell "I uninstalled it deliberately" from "I never had it yet".
+const STATE_DIR = join(homedir(), '.dsh-plugin-sync')
+const STATE_FILE = join(STATE_DIR, 'last-state.json')
+
+function readLastKnown() {
+  try {
+    const parsed = JSON.parse(readFileSync(STATE_FILE, 'utf8'))
+    return Array.isArray(parsed?.installed) ? parsed.installed : null
+  } catch {
+    return null
+  }
+}
+
+function writeLastKnown(installed) {
+  try {
+    mkdirSync(STATE_DIR, { recursive: true })
+    writeFileSync(STATE_FILE, `${JSON.stringify({ updatedAt: new Date().toISOString(), installed }, null, 2)}\n`, 'utf8')
+  } catch { /* memory only helps next time; never blocks a push */ }
+}
 
 const command = process.argv[2] ?? 'status'
 const flags = new Set(process.argv.slice(3))
@@ -136,8 +158,11 @@ function runPush() {
   if (!profile) fail(`找不到 profile：${profileDir()}`)
   const repo = scanRepo()
   const before = readManifest()
-  const merged = mergeManifest({ repo, profile, previous: before })
+  const lastKnown = readLastKnown()
+  const merged = mergeManifest({ repo, profile, previous: before, lastKnown })
   if (!merged) fail('生成本机清单失败')
+  const snapshot = merged.manifest.plugins.filter((p) => p.enabled !== false).map((p) => `${p.kind === 'npm' ? 'npm' : 'local'}:${p.target}`)
+  const rememberSnapshot = () => writeLastKnown(snapshot)
   const next = merged.manifest
 
   // Enabled flags count as a change: the list carries "installed and switched on",
@@ -153,12 +178,13 @@ function runPush() {
   } catch { pending = 0 }
 
   if (same && existsSync(MANIFEST_FILE) && pending === 0) {
+    rememberSnapshot()
     console.log(`清单没有变化（${next.plugins.length} 个插件），本地与远端已一致。`)
     process.exit(0)
   }
   if (same && existsSync(MANIFEST_FILE)) {
     console.log(`清单没有变化，但本地有 ${pending} 个提交没推，继续推送。`)
-    finishPush()
+    finishPush(rememberSnapshot)
     return
   }
 
@@ -169,6 +195,10 @@ function runPush() {
   }
   writeFileSync(MANIFEST_FILE, body, 'utf8')
   console.log(`已写入 ${MANIFEST_REL}：${next.plugins.length} 个插件（本次新增 ${merged.added.length} 个）`)
+  if (merged.removedHere.length > 0) {
+    console.log(`这台卸掉了 ${merged.removedHere.length} 个插件，清单里把它们标成「禁用」（不是删除，别的电脑只会跟着关掉）：`)
+    for (const item of merged.removedHere) console.log(`- ${item.target}`)
+  }
   if (merged.toggled.length > 0) {
     console.log(`启停有变化 ${merged.toggled.length} 个：`)
     for (const item of merged.toggled) console.log(`- ${item.target} → ${item.enabled ? '启用' : '禁用'}`)
@@ -199,11 +229,11 @@ function runPush() {
     process.exit(1)
   }
 
-  finishPush()
+  finishPush(rememberSnapshot)
 }
 
 /** Secret gate, then push. Shared by both "list changed" and "just behind" paths. */
-function finishPush() {
+function finishPush(onPushed = () => {}) {
   if (flags.has('--no-push')) {
     console.log('按 --no-push 要求，未推送到远端。')
     process.exit(0)
@@ -230,6 +260,7 @@ function finishPush() {
     for (const line of heads.slice(0, 6)) console.log(`- ${line}`)
     if (heads.length > 6) console.log(`- …另有 ${heads.length - 6} 个`)
     git(['push', 'origin', 'HEAD'])
+    onPushed()
     const remote = git(['rev-parse', '--short', 'HEAD'])
     console.log(`已推送到远端（${remote}）。另一台 git pull 就能看到这份清单。`)
   } catch (error) {
