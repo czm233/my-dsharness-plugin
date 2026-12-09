@@ -289,6 +289,16 @@ async function main() {
   const asked = mod.__test.snapshot().cards.get('s1')
   check('streamed answer lands in the thread', asked.thread.length === 2 && asked.thread[1].text === '先答这个')
   check('context rides with the ask', lastAskBody !== null && lastAskBody.context === '门禁那段话的前文')
+  check('first question owns the quote and context', asked.thread[0].quote === '引用的原文'
+    && asked.thread[0].context === '门禁那段话的前文')
+
+  let afterTree = cardSlot.component({ t: (key) => key })
+  if (afterTree !== null && typeof afterTree.tag === 'function') afterTree = afterTree.tag(afterTree.props)
+  const afterNodes = []
+  walk(afterTree, (node) => afterNodes.push(node))
+  check('quote leaves the fixed top once asked', !afterNodes.some((node) => node.props?.className === 'qa_quote'))
+  check('quote lives inside the question bubble', afterNodes.some((node) => typeof node.props?.className === 'string' && node.props.className.includes('qa_uRich'))
+    && textOf(afterTree).includes('“引用的原文”'))
   check('busy clears after done', asked.busy === false && asked.error === null)
 
   askResponse = () => ({ ok: false, status: 409, json: async () => ({ error: '没有可用的模型，请先在设置里选一个' }) })

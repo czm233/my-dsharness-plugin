@@ -106,6 +106,14 @@ window.__ModuleLoader__.load({
 .qa_thread{flex:1;min-height:0;overflow:auto;padding:8px 12px 4px;display:flex;flex-direction:column;gap:8px}
 .qa_u{align-self:flex-end;max-width:88%;padding:5px 9px;border-radius:10px;font-size:12.5px;line-height:1.5;
   background:var(--dsw-alias-state-business-primary,#4d6bfe);color:#fff;white-space:pre-wrap;word-break:break-word}
+.qa_uRich{align-self:flex-end;max-width:92%;background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.04));
+  color:var(--dsw-alias-label-primary);padding:6px 9px}
+.qa_uQuote{font-size:12px;line-height:1.45;color:var(--dsw-alias-label-secondary);cursor:pointer;word-break:break-word}
+.qa_uQuote::before{content:''}
+.qa_uCtx{max-height:120px;overflow:auto;margin-top:4px;padding:4px 6px;border-left:2px solid var(--dsw-alias-border-l2,#0000001a);
+  color:var(--dsw-alias-label-tertiary,#777);font:var(--dsw-font-xs-12,12px/1.5 -apple-system,sans-serif);
+  white-space:pre-wrap;word-break:break-word;user-select:text;-webkit-user-select:text}
+.qa_uText{margin-top:4px;white-space:pre-wrap;word-break:break-word}
 .qa_a{align-self:stretch;font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-primary);word-break:break-word}
 .qa_a p{margin:0 0 6px}
 .qa_a p:last-child{margin-bottom:0}
@@ -366,7 +374,9 @@ window.__ModuleLoader__.load({
       if (card === null) return
       const text = card.draft.trim()
       if (text.length === 0 || card.busy || card.quote.length === 0) return
-      pushMessage(sessionId, { role: 'user', text })
+      pushMessage(sessionId, card.thread.length === 0
+        ? { role: 'user', text, quote: card.quote, context: card.context }
+        : { role: 'user', text })
       patchCard(sessionId, { draft: '' })
       return stream(sessionId)
     }
@@ -847,16 +857,27 @@ window.__ModuleLoader__.load({
         title: t('ask.close'),
         onClick: () => closeCard(sessionId),
       }, '×')),
-      card.quote.length > 0 ? h('div', {
+      card.quote.length > 0 && card.thread.length === 0 ? h('div', {
         className: 'qa_quote',
         'data-context-open': card.contextOpen ? '' : undefined,
         title: card.context.length > 0 ? t('ask.context') : undefined,
         onClick: () => toggleContext(sessionId),
       },
       h('span', { className: 'qa_qtext', title: card.quote }, `“${card.quote}”`)) : null,
-      card.contextOpen && card.context.length > 0 ? h('div', { className: 'qa_contextText' }, card.context) : null,
+      card.thread.length === 0 && card.contextOpen && card.context.length > 0 ? h('div', { className: 'qa_contextText' }, card.context) : null,
       h('div', { className: 'qa_thread', ref: threadRef },
         thread.map((message, index) => {
+          if (message.role === 'user' && message.quote !== undefined) {
+            return h('div', {
+              key: `u${index}`,
+              className: 'qa_u qa_uRich',
+              'data-context-open': card.contextOpen ? '' : undefined,
+              title: message.context.length > 0 ? t('ask.context') : undefined,
+            },
+            h('div', { className: 'qa_uQuote', onClick: () => toggleContext(sessionId) }, `“${message.quote}”`),
+            card.contextOpen && message.context.length > 0 ? h('div', { className: 'qa_uCtx' }, message.context) : null,
+            h('div', { className: 'qa_uText' }, message.text))
+          }
           if (message.role === 'user') return h('div', { key: `u${index}`, className: 'qa_u' }, message.text)
           if (message.text.length === 0) return null
           return h('div', { key: `a${index}`, className: 'qa_a' }, renderMarkdown(message.text))
