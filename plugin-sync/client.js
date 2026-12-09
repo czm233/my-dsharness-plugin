@@ -194,6 +194,10 @@ window.__ModuleLoader__.load({
           h('span', { className: 'ps_counts' },
             `${tr('manifest')} ${report.manifestCount ?? 0} · ${tr('stateOk')} ${s.ok ?? 0} / ${tr('stateMissing')} ${s.missing ?? 0} / ${tr('stateOutdated')} ${s.outdated ?? 0} / ${tr('stateExtra')} ${s.extra ?? 0}`),
           h('span', { className: 'ps_counts', title: String(report.profileDir ?? '') }, String(report.profileDir ?? ''))),
+        h('div', { className: 'ps_actions' },
+          h('button', { type: 'button', className: 'ps_btn', disabled: busy, onClick: () => { void push() } }, tr('push')),
+          h('button', { type: 'button', className: 'ps_btn', disabled: busy, onClick: () => { void follow() } }, tr('follow'))),
+        note.length > 0 ? h('div', { className: 'ps_note' }, note) : null,
         rows.length === 0
           ? h('div', { className: 'ps_note' }, tr('empty'))
           : h('table', { className: 'ps_table' },
@@ -207,10 +211,6 @@ window.__ModuleLoader__.load({
               h('td', { className: 'num' }, String(r?.localVersion ?? '—')),
               h('td', { className: 'num' }, String(r?.repoVersion ?? '—')),
               h('td', null, h('span', { className: `ps_st ${r?.state ?? ''}` }, stateLabel(tr, r?.state))))))),
-        h('div', { className: 'ps_actions' },
-          h('button', { type: 'button', className: 'ps_btn', disabled: busy, onClick: () => { void push() } }, tr('push')),
-          h('button', { type: 'button', className: 'ps_btn', disabled: busy, onClick: () => { void follow() } }, tr('follow'))),
-        note.length > 0 ? h('div', { className: 'ps_note' }, note) : null,
         consistent ? null : h('pre', { className: 'ps_sheet' }, String(report.actions ?? '')),
         failed ? h('div', { className: 'ps_note' }, 'status endpoint unreachable') : null)
     }
