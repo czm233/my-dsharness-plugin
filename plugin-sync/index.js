@@ -11,7 +11,7 @@
  *                                   locally; never pushes to the remote)
  */
 
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -51,19 +51,20 @@ function buildReport() {
   }
 }
 
+// Async on purpose: the host is a single-threaded Node process, and a blocking
+// git call here would stall every other request the settings page is making.
 function runPush() {
-  try {
-    const output = execFileSync(process.execPath, [SCRIPT, 'push'], {
+  return new Promise((resolve) => {
+    execFile(process.execPath, [SCRIPT, 'push'], {
       cwd: REPO_ROOT,
       encoding: 'utf8',
       timeout: 60_000,
       env: { ...process.env, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
+    }, (error, stdout, stderr) => {
+      const text = [stdout, stderr, error?.message].filter(Boolean).join('\n').trim().slice(0, 4000)
+      resolve({ ok: !error, output: text })
     })
-    return { ok: true, output: output.trim() }
-  } catch (error) {
-    const text = [error.stdout, error.stderr, error.message].filter(Boolean).join('\n').trim()
-    return { ok: false, output: text.slice(0, 4000) }
-  }
+  })
 }
 
 export function apply(ctx) {
@@ -88,7 +89,7 @@ export function apply(ctx) {
         path: '/api/plugin-sync/push',
         methods: ['POST'],
         requestBody: 'none',
-        fetch: () => json(200, runPush()),
+        fetch: () => runPush().then((body) => json(200, body)),
         name: 'plugin-sync: push',
       },
     ]

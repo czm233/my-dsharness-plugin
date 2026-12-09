@@ -105,21 +105,34 @@ window.__ModuleLoader__.load({
 
     const STATE_KEY = { ok: 'stateOk', missing: 'stateMissing', outdated: 'stateOutdated', ahead: 'stateAhead', extra: 'stateExtra', unknown: 'stateUnknown' }
 
-    function stateLabel(t, state) {
+    function stateLabel(tr, state) {
       const key = STATE_KEY[state]
-      return key ? t(key) : state
+      return key ? tr(key) : String(state ?? '')
+    }
+
+    // Local fallback: the slot's `t` is a bound lookup, but a missing key can
+    // come back undefined — which used to blank the whole settings page once a
+    // button set it as a note. Everything user-visible goes through tr().
+    function translate(t, key) {
+      const bound = typeof t === 'function' ? t(key) : undefined
+      if (typeof bound === 'string' && bound.length > 0) return bound
+      return zh[key] ?? key
     }
 
     function Panel({ t }) {
+      const tr = useCallback((key) => translate(t, key), [t])
       const [report, setReport] = useState(null)
       const [note, setNote] = useState('')
       const [busy, setBusy] = useState(false)
       const [failed, setFailed] = useState(false)
 
+      const say = useCallback((value) => setNote(typeof value === 'string' ? value : String(value ?? '')), [])
+
       const load = useCallback(async () => {
         try {
           const response = await fetch(STATUS_URL, { cache: 'no-store' })
           const body = await response.json()
+          if (body === null || typeof body !== 'object') throw new Error('unexpected status body')
           setReport(body)
           setFailed(false)
         } catch (error) {
@@ -135,67 +148,91 @@ window.__ModuleLoader__.load({
 
       const push = useCallback(async () => {
         setBusy(true)
-        setNote(t.pushing)
+        say(tr('pushing'))
         try {
           const response = await fetch(PUSH_URL, { method: 'POST' })
           const body = await response.json()
-          setNote(body.output ?? '')
+          trail('push-done', { ok: body?.ok ?? null, output: String(body?.output ?? '').slice(0, 300) })
+          say(body?.output)
           await load()
         } catch (error) {
-          setNote(String(error))
+          trail('push-failed', { error: String(error).slice(0, 200) })
+          say(error)
         } finally {
           setBusy(false)
         }
-      }, [load, t])
+      }, [load, say, tr])
 
       const follow = useCallback(async () => {
-        const sheet = report?.actions ?? ''
+        const sheet = typeof report?.actions === 'string' ? report.actions : ''
         try {
           await navigator.clipboard.writeText(sheet)
-          setNote(t.copied)
-        } catch {
-          setNote(t.copyFailed)
+          say(tr('copied'))
+        } catch (error) {
+          trail('copy-failed', { error: String(error).slice(0, 200) })
+          say(tr('copyFailed'))
         }
-      }, [report, t])
+      }, [report, say, tr])
 
-      if (report === null) return h('div', { className: 'ps_wrap' }, h('div', { className: 'ps_note' }, t.loading))
+      if (report === null) return h('div', { className: 'ps_wrap' }, h('div', { className: 'ps_note' }, tr('loading')))
 
       if (report.ok === false) {
         return h('div', { className: 'ps_wrap' },
-          h('div', { className: 'ps_title' }, t.title),
-          h('div', { className: 'ps_note' }, report.error === 'profile-missing' ? t.noProfile : String(report.error ?? '')))
+          h('div', { className: 'ps_title' }, tr('title')),
+          h('div', { className: 'ps_note' },
+            report.error === 'profile-missing' ? tr('noProfile') : String(report.error ?? '')))
       }
 
-      const s = report.summary
-      const rows = report.rows ?? []
-      const consistent = report.consistent
+      const s = report.summary !== null && typeof report.summary === 'object' ? report.summary : {}
+      const rows = Array.isArray(report.rows) ? report.rows : []
+      const consistent = report.consistent === true
 
       return h('div', { className: 'ps_wrap' },
         h('div', { className: 'ps_head' },
-          h('span', { className: 'ps_title' }, t.title),
-          h('span', { className: `ps_badge ${consistent ? 'ok' : 'diff'}` }, consistent ? t.allConsistent : t.hasDiff),
+          h('span', { className: 'ps_title' }, tr('title')),
+          h('span', { className: `ps_badge ${consistent ? 'ok' : 'diff'}` }, consistent ? tr('allConsistent') : tr('hasDiff')),
           h('span', { className: 'ps_counts' },
-            `${t.manifest} ${report.manifestCount} · ${stateLabel(t, 'ok')} ${s.ok} / ${stateLabel(t, 'missing')} ${s.missing} / ${stateLabel(t, 'outdated')} ${s.outdated} / ${stateLabel(t, 'extra')} ${s.extra}`),
-          h('span', { className: 'ps_counts', title: report.profileDir }, report.profileDir)),
+            `${tr('manifest')} ${report.manifestCount ?? 0} · ${tr('stateOk')} ${s.ok ?? 0} / ${tr('stateMissing')} ${s.missing ?? 0} / ${tr('stateOutdated')} ${s.outdated ?? 0} / ${tr('stateExtra')} ${s.extra ?? 0}`),
+          h('span', { className: 'ps_counts', title: String(report.profileDir ?? '') }, String(report.profileDir ?? ''))),
         rows.length === 0
-          ? h('div', { className: 'ps_note' }, t.empty)
+          ? h('div', { className: 'ps_note' }, tr('empty'))
           : h('table', { className: 'ps_table' },
             h('thead', null, h('tr', null,
-              h('th', null, t.colPlugin),
-              h('th', null, t.colLocal),
-              h('th', null, t.colRepo),
+              h('th', null, tr('colPlugin')),
+              h('th', null, tr('colLocal')),
+              h('th', null, tr('colRepo')),
               h('th', null, ''))),
-            h('tbody', null, rows.map((r) => h('tr', { key: `${r.kind}:${r.target}` },
-              h('td', null, r.target),
-              h('td', { className: 'num' }, r.localVersion ?? '—'),
-              h('td', { className: 'num' }, r.repoVersion ?? '—'),
-              h('td', null, h('span', { className: `ps_st ${r.state}` }, stateLabel(t, r.state))))))),
+            h('tbody', null, rows.map((r, index) => h('tr', { key: `${r?.kind ?? 'x'}:${r?.target ?? index}` },
+              h('td', null, String(r?.target ?? '')),
+              h('td', { className: 'num' }, String(r?.localVersion ?? '—')),
+              h('td', { className: 'num' }, String(r?.repoVersion ?? '—')),
+              h('td', null, h('span', { className: `ps_st ${r?.state ?? ''}` }, stateLabel(tr, r?.state))))))),
         h('div', { className: 'ps_actions' },
-          h('button', { type: 'button', className: 'ps_btn', disabled: busy, onClick: () => { void push() } }, t.push),
-          h('button', { type: 'button', className: 'ps_btn', disabled: busy, onClick: () => { void follow() } }, t.follow)),
+          h('button', { type: 'button', className: 'ps_btn', disabled: busy, onClick: () => { void push() } }, tr('push')),
+          h('button', { type: 'button', className: 'ps_btn', disabled: busy, onClick: () => { void follow() } }, tr('follow'))),
         note.length > 0 ? h('div', { className: 'ps_note' }, note) : null,
-        consistent ? null : h('pre', { className: 'ps_sheet' }, report.actions ?? ''),
+        consistent ? null : h('pre', { className: 'ps_sheet' }, String(report.actions ?? '')),
         failed ? h('div', { className: 'ps_note' }, 'status endpoint unreachable') : null)
+    }
+
+    // Error boundary: one broken render must not take the settings page down.
+    class Boundary extends React.Component {
+      constructor(props) {
+        super(props)
+        this.state = { error: null }
+      }
+
+      static getDerivedStateFromError(error) {
+        return { error }
+      }
+
+      render() {
+        if (this.state.error) {
+          return h('div', { className: 'ps_wrap' },
+            h('div', { className: 'ps_note' }, `插件同步出错了：${String(this.state.error?.message ?? this.state.error)}`))
+        }
+        return this.props.children
+      }
     }
 
     return {
@@ -224,7 +261,7 @@ window.__ModuleLoader__.load({
           order: 64,
           label: () => t('nav'),
           locale: NS,
-        }, (props) => h(Panel, { t: props.t })))
+        }, (props) => h(Boundary, null, h(Panel, { t: props.t }))))
       },
     }
   },
