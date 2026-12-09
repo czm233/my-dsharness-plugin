@@ -302,6 +302,20 @@ async function main() {
     && !afterNodes.some((node) => node.props?.className === 'qa_pending'))
   check('quote lives inside the question bubble', afterNodes.some((node) => typeof node.props?.className === 'string' && node.props.className.includes('qa_uRich'))
     && textOf(afterTree).includes('“引用的原文”'))
+  const firstGroup = afterNodes.find((node) => node.props?.className === 'qa_uGroup')
+  check('question bubble keeps its own right-aligned group', firstGroup !== undefined
+    && firstGroup.children[0].props.className.includes('qa_uRich'))
+  firstGroup.children[0].props.onClick()
+  let grownTree = cardSlot.component({ t: (key) => key })
+  if (grownTree !== null && typeof grownTree.tag === 'function') grownTree = grownTree.tag(grownTree.props)
+  const grownNodes = []
+  walk(grownTree, (node) => grownNodes.push(node))
+  const grownGroup = grownNodes.find((node) => node.props?.className === 'qa_uGroup')
+  check('context opens under the bubble without replacing it', grownGroup !== undefined
+    && grownGroup.children.length === 2
+    && grownGroup.children[0].props.className.includes('qa_uRich')
+    && grownGroup.children[1].props.className === 'qa_uCtx')
+  mod.__test.patchCard('s1', { contextOpen: false })
   check('busy clears after done', asked.busy === false && asked.error === null)
 
   askResponse = () => ({ ok: false, status: 409, json: async () => ({ error: '没有可用的模型，请先在设置里选一个' }) })
