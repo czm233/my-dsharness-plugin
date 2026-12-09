@@ -53,6 +53,7 @@ window.__ModuleLoader__.load({
       stateAhead: '超',
       stateExtra: '多',
       stateUnknown: '未知',
+      inList: '在册',
     }
     const en = {
       nav: 'Plugin sync',
@@ -77,6 +78,7 @@ window.__ModuleLoader__.load({
       stateAhead: 'ahead',
       stateExtra: 'extra',
       stateUnknown: 'unknown',
+      inList: 'listed',
     }
 
     const CSS = `
@@ -209,7 +211,7 @@ window.__ModuleLoader__.load({
             h('tbody', null, rows.map((r, index) => h('tr', { key: `${r?.kind ?? 'x'}:${r?.target ?? index}` },
               h('td', null, String(r?.target ?? '')),
               h('td', { className: 'num' }, String(r?.localVersion ?? '—')),
-              h('td', { className: 'num' }, String(r?.repoVersion ?? '—')),
+              h('td', { className: 'num' }, r?.kind === 'npm' ? (r?.state === 'unknown' ? '—' : tr('inList')) : String(r?.repoVersion ?? '—')),
               h('td', null, h('span', { className: `ps_st ${r?.state ?? ''}` }, stateLabel(tr, r?.state))))))),
         consistent ? null : h('pre', { className: 'ps_sheet' }, String(report.actions ?? '')),
         failed ? h('div', { className: 'ps_note' }, 'status endpoint unreachable') : null)
