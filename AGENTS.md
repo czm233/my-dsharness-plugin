@@ -64,6 +64,12 @@
 - **只登记能用的版本(2026-11-11 用户拍板)**:`versions` 的唯一用途是"回滚到某个可用版本",所以发布过程中被证实不可用的版本**不登记**——即使 commit 已经存在。做法:验证通过后再补登该版本条目;中间坏版本留在 git 历史里即可,需要时按 commit 回看。发现误登记了坏版本,直接删掉该条目。
 - 本地 profile 的插件市场配置(`~/.dsh/profiles/desktop/cordis.patch.yml` 的 `plugin-market.indexes`)已包含本仓库的 raw 地址;新机器配置时记得加上。
 - **插件与技能双机同步**：原 skill `dsh-plugin-sync` 已删除（2026-11-19），同步改为手动——插件仓 `git pull` + 按需补 profile 登记表（§2.5）+ `pnpm install`，push 即同步意图；技能走技能仓 `my-codex-skills` 的 `skills.sync.tsv` + `install.sh`/`install.ps1`(DSH 无技能市场,只读本机 `~/.dsh/skills/` 与 `~/.agents/skills/`);用户级配置不跨机。细则见 [WINDOWS-SETUP.md](WINDOWS-SETUP.md)。
+
+- **跨机插件清单（2026-12-09 制定，用户口述「一个 Json 就够」）**：仓库根 `plugins.manifest.json` 是所有电脑「该装哪些插件」的唯一标准，**只记名单、不记版本**——版本永远读各自 checkout 的 `package.json`，所以升版本不动清单，只有增删插件才会变。**平时一个字都不改它**：用户不说「同步到所有电脑」，谁都不许改这个文件，工作区保持干净。用户说那句话时，按这台电脑的处境分两种动作：
+  - **推**（这台是来源）：`node scripts/sync-plugins.mjs push` —— 把本机现状写成清单，只 `git add/commit` 这一个文件，**不 push 远端**（推送另需授权，并按 §18.7 扫敏感信息）。
+  - **跟**（这台要跟上）：先 `git pull`，再 `node scripts/sync-plugins.mjs apply` 拿行动清单，照它装/升/卸。安装与升级可以直接执行；**卸载一律先把清单列给用户确认**，本机独有的插件（清单外、用户自己装的）不许静默删掉。
+  - **方向不明时不许猜**：本机与清单都有对方没有的项，就把两边差异列出来问「推上去」还是「跟随清单」，等用户选。
+  设置页「插件同步」显示同一份比对结果；命令与界面共用 `plugin-sync/lib/manifest.mjs`，结论不会打架。门禁 `node plugin-sync/test/sim.mjs`。
 - **本机已装插件总表**：[INSTALLED-PLUGINS.md](INSTALLED-PLUGINS.md) 维护 desktop profile 全部已装插件（自研/第三方/官方内置）的本机版本与 index.json 登记对照；新增/升级/卸载插件时在同一改动单元里更新它，另一台电脑按它补装。
 
 ## 5. 新插件上手清单

@@ -28,6 +28,7 @@
 | turn-queue | 完成队列 | 0.12.4 | ✓ 0.12.4 |
 | ui-subagent-settled | UI·子代理任务收尾 | 0.1.1 | ✓ 0.1.1 |
 | quick-ask | 临时提问 | 0.1.0 | ✓ 0.1.0 |
+| plugin-sync | 插件同步 | 0.1.0 | ✓ 0.1.0 |
 | vision-bridge | 视觉桥 | 0.7.1 | ✓ 0.7.1 |
 
 ## 第三方插件（npm 包）
@@ -48,6 +49,15 @@
 - **@zseven-w/dsh-game-studio（第三方 0.1.0-rc.6）**：2026-12-04 卸载，已被自研 fork `czm-dsh-game-studio`（游戏工坊）取代；另一台机器装了第三方版的话，直接改装自研版即可。
 - **gutter-float-demo（UI·沟槽悬浮卡（演示）0.2.0）**：2026-12-09 删除。它只是验证「把卡片画进会话右侧沟槽」的演示件，quick-ask 的浮窗已自带沟槽定位逻辑，不依赖它；另一台机器装了的话直接卸载即可，没有功能损失。
 - **session-inspector（会话巡检 0.1.0）**：2026-12-08 从仓库删除。巡检功能已在 2026-12-04 并进 `turn-queue`（`inspector.js`/`judge.js`，标题栏「异常」计数 + 设置›巡检），独立插件是废弃前身；另一台机器**不要装它**，装了会出现两份巡检。代码在 git 历史里（最后一个提交 `9acb30f`）。
+
+## 跨机同步（plugins.manifest.json）
+
+仓库根的 `plugins.manifest.json` 是**所有电脑应装哪些插件**的唯一清单，只记名单、不记版本（版本永远读各自 checkout 的 package.json，所以升版本不动清单）。它**只有明确说「同步到所有电脑」时才会变**：平时不改、不提交，工作区保持干净。
+
+- 查差异：`node scripts/sync-plugins.mjs status`（0=一致 1=有差异 2=找不到 profile）
+- 跟随清单要做的事：`node scripts/sync-plugins.mjs apply`（只打印，不执行；装/卸仍走 plugin_manager）
+- 把本机现状写成清单并本地提交：`node scripts/sync-plugins.mjs push`（不 push 远端）
+- 设置页「插件同步」显示同一份比对结果，两个按钮对应最后两条动作。
 
 ## 另一台电脑补装步骤
 

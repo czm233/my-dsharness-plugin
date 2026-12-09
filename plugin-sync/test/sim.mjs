@@ -1,0 +1,165 @@
+// Gate for 插件同步: exercises the diff/build/actions logic on synthetic
+// repo/profile shapes plus one real temp filesystem, then the CLI exit codes
+// against this machine's actual manifest.
+//
+// Exit code decides pass/fail (AGENTS.md §3.5): any assertion throws and the
+// process exits non-zero.
+
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  REPO_ROOT,
+  buildManifest,
+  compareVersions,
+  diff,
+  readManifest,
+  renderActions,
+  scanRepo,
+} from '../lib/manifest.mjs'
+
+const results = []
+function test(name, fn) {
+  try {
+    fn()
+    results.push(`ok   ${name}`)
+  } catch (error) {
+    results.push(`FAIL ${name}\n     ${error.message}`)
+    throw error
+  }
+}
+
+const repo = [
+  { name: '@local/alpha', dir: 'alpha', version: '1.0.0' },
+  { name: '@local/beta', dir: 'beta', version: '2.0.0' },
+]
+
+function profileWith(deps, bundles) {
+  return { dir: '/tmp/does-not-matter', deps, bundles }
+}
+
+test('compareVersions orders releases and prereleases', () => {
+  assert.equal(compareVersions('1.0.0', '1.0.1'), -1)
+  assert.equal(compareVersions('2.0.0', '2.0.0'), 0)
+  assert.equal(compareVersions('0.1.0-czm.1', '0.1.0'), -1)
+  assert.equal(compareVersions('1.10.0', '1.9.0'), 1)
+})
+
+test('everything installed but list empty: all extra', () => {
+  const profile = profileWith(
+    { '@local/alpha': 'link:/x/alpha', '@local/beta': 'link:/x/beta', 'dsh-mermaid': '0.4.2' },
+    ['@local/alpha', '@local/beta', 'dsh-mermaid'],
+  )
+  const { summary, consistent } = diff({ manifest: { plugins: [] }, repo, profile })
+  assert.equal(consistent, false)
+  assert.equal(summary.extra, 3)
+  assert.equal(summary.missing, 0)
+})
+
+test('list matches install: consistent', () => {
+  const profile = profileWith(
+    { '@local/alpha': 'link:/x/alpha', '@local/beta': 'link:/x/beta', 'dsh-mermaid': '0.4.2' },
+    ['@local/alpha', '@local/beta', 'dsh-mermaid'],
+  )
+  const manifest = {
+    plugins: [
+      { target: '@local/alpha', kind: 'local', dir: 'alpha' },
+      { target: '@local/beta', kind: 'local', dir: 'beta' },
+      { target: 'dsh-mermaid', kind: 'npm' },
+    ],
+  }
+  const { summary, consistent } = diff({ manifest, repo, profile })
+  assert.equal(consistent, true, JSON.stringify(summary))
+  assert.equal(summary.ok, 3)
+})
+
+test('listed but not installed: missing; listed but absent from repo: unknown', () => {
+  const profile = profileWith({ '@local/alpha': 'link:/x/alpha' }, ['@local/alpha'])
+  const manifest = {
+    plugins: [
+      { target: '@local/alpha', kind: 'local', dir: 'alpha' },
+      { target: '@local/beta', kind: 'local', dir: 'beta' },
+      { target: '@local/ghost', kind: 'local', dir: 'ghost' },
+    ],
+  }
+  const report = diff({ manifest, repo, profile })
+  const byTarget = Object.fromEntries(report.rows.map((r) => [r.target, r.state]))
+  assert.equal(byTarget['@local/beta'], 'missing')
+  assert.equal(byTarget['@local/ghost'], 'unknown')
+  assert.equal(report.consistent, false)
+})
+
+test('installed version behind the checkout: outdated (real files)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'plugin-sync-'))
+  const alpha = join(root, 'alpha')
+  mkdirSync(alpha, { recursive: true })
+  writeFileSync(join(alpha, 'package.json'), JSON.stringify({ name: '@local/alpha', version: '1.0.0' }))
+  const profile = profileWith({ '@local/alpha': `link:${alpha}` }, ['@local/alpha'])
+  const aheadRepo = [{ name: '@local/alpha', dir: 'alpha', version: '1.2.0' }]
+  const report = diff({ manifest: { plugins: [{ target: '@local/alpha', kind: 'local', dir: 'alpha' }] }, repo: aheadRepo, profile })
+  assert.equal(report.rows[0].state, 'outdated', JSON.stringify(report.rows[0]))
+  assert.equal(report.rows[0].localVersion, '1.0.0')
+  assert.equal(report.rows[0].repoVersion, '1.2.0')
+})
+
+test('bare-name dependency for a repo plugin is not double counted', () => {
+  const profile = profileWith(
+    { 'dsh-bark-notifications': 'link:/x/dsh-bark-notifications' },
+    ['dsh-bark-notifications'],
+  )
+  const localRepo = [{ name: 'dsh-bark-notifications', dir: 'dsh-bark-notifications', version: '0.4.6' }]
+  const manifest = { plugins: [{ target: 'dsh-bark-notifications', kind: 'local', dir: 'dsh-bark-notifications' }] }
+  const report = diff({ manifest, repo: localRepo, profile })
+  assert.equal(report.rows.length, 1, JSON.stringify(report.rows))
+  assert.equal(report.rows[0].state, 'ok')
+})
+
+test('buildManifest reflects this machine and round-trips to consistent', () => {
+  const profile = profileWith(
+    { '@local/alpha': 'link:/x/alpha', '@local/beta': 'link:/x/beta', 'dsh-mermaid': '0.4.2' },
+    ['@local/alpha', '@local/beta', 'dsh-mermaid'],
+  )
+  const built = buildManifest({ repo, profile })
+  assert.equal(built.plugins.length, 3)
+  assert.deepEqual(built.plugins.map((p) => p.target).sort(), ['@local/alpha', '@local/beta', 'dsh-mermaid'])
+  const report = diff({ manifest: built, repo, profile })
+  assert.equal(report.consistent, true)
+})
+
+test('action sheet names what to install and what to remove', () => {
+  const profile = profileWith({ '@local/alpha': 'link:/x/alpha' }, ['@local/alpha'])
+  const manifest = { plugins: [{ target: '@local/alpha', kind: 'local', dir: 'alpha' }, { target: '@local/beta', kind: 'local', dir: 'beta' }] }
+  const text = renderActions(diff({ manifest, repo, profile }))
+  assert.match(text, /要装 \/ 要升/)
+  assert.match(text, /@local\/beta/)
+  assert.doesNotMatch(text, /要卸|要删/)
+})
+
+test('real checkout: repo scan finds the plugin set', () => {
+  const scanned = scanRepo(REPO_ROOT)
+  assert.ok(scanned.length >= 20, `only ${scanned.length} plugins scanned`)
+  assert.ok(scanned.some((p) => p.dir === 'plugin-sync'))
+  const real = readManifest(REPO_ROOT)
+  assert.ok(Array.isArray(real.plugins))
+})
+
+test('CLI status exits 0 when the manifest matches this machine', () => {
+  const out = execFileSync(process.execPath, [join(REPO_ROOT, 'scripts', 'sync-plugins.mjs'), 'status'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    timeout: 60_000,
+  })
+  assert.match(out, /一致|有差异/)
+  let code = 0
+  try {
+    execFileSync(process.execPath, [join(REPO_ROOT, 'scripts', 'sync-plugins.mjs'), 'status'], { cwd: REPO_ROOT, stdio: 'ignore' })
+  } catch (error) {
+    code = error.status ?? 1
+  }
+  assert.equal(code, 0, `status exited ${code}`)
+})
+
+console.log(results.join('\n'))
+console.log(`\n${results.length} checks passed`)

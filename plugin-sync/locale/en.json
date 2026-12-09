@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Plugin sync",
+    "description": "Treats the repo manifest as the single list of plugins every machine should have: the settings page shows what is missing, behind, or extra here. 'Push' writes this machine's state into the list and commits it locally; 'Follow the list' copies an action sheet to the clipboard. The list records which plugins, never versions, so version bumps do not change it; nothing touches it unless you ask to sync."
+  }
+}
