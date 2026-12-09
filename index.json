@@ -2904,54 +2904,6 @@
       ]
     },
     {
-      "name": "gutter-float-demo",
-      "title": {
-        "en": "UI · Gutter float demo",
-        "zh": "UI·沟槽悬浮卡（演示）"
-      },
-      "description": {
-        "en": "Appearance only, no behaviour change: a temporary demo card floating in the conversation's right side gutter, painted through the frame-wide overlay. Uninstalling removes it and restores the stock layout.",
-        "zh": "纯外观，不改任何功能：临时演示用的悬浮卡，画在会话区右侧沟槽里。卸载后卡片消失、布局完全恢复原样。"
-      },
-      "repository": {
-        "url": "https://github.com/czm233/my-dsharness-plugin",
-        "directory": "gutter-float-demo"
-      },
-      "metadata": {
-        "category": "appearance",
-        "keywords": [
-          "dsh",
-          "gutter",
-          "overlay",
-          "floating",
-          "demo",
-          "plugin"
-        ]
-      },
-      "versions": [
-        {
-          "version": "0.2.0",
-          "publishTimestamp": 1796626652,
-          "source": {
-            "type": "git",
-            "url": "https://github.com/czm233/my-dsharness-plugin",
-            "commit": "94d6a778dde734449c620790b1f3ce59426e10c0",
-            "path": "gutter-float-demo"
-          }
-        },
-        {
-          "version": "0.1.2",
-          "publishTimestamp": 1796626240,
-          "source": {
-            "type": "git",
-            "url": "https://github.com/czm233/my-dsharness-plugin",
-            "commit": "0eeb2a12de8940431fa6286d219280c27b0a77bf",
-            "path": "gutter-float-demo"
-          }
-        }
-      ]
-    },
-    {
       "name": "question-cards",
       "title": {
         "en": "Question cards",
