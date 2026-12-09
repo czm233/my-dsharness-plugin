@@ -127,9 +127,20 @@ function runPush() {
   const before = readManifest()
   const same = JSON.stringify(before.plugins.map((p) => `${p.kind}:${p.target}`).sort())
     === JSON.stringify(next.plugins.map((p) => `${p.kind}:${p.target}`).sort())
-  if (same && existsSync(MANIFEST_FILE)) {
-    console.log(`清单没有变化（${next.plugins.length} 个插件），不写文件。`)
+
+  let pending = 0
+  try {
+    pending = Number(git(['rev-list', '--count', 'origin/main..HEAD']) || 0)
+  } catch { pending = 0 }
+
+  if (same && existsSync(MANIFEST_FILE) && pending === 0) {
+    console.log(`清单没有变化（${next.plugins.length} 个插件），本地与远端已一致。`)
     process.exit(0)
+  }
+  if (same && existsSync(MANIFEST_FILE)) {
+    console.log(`清单没有变化，但本地有 ${pending} 个提交没推，继续推送。`)
+    finishPush()
+    return
   }
 
   const body = `${JSON.stringify(next, null, 2)}\n`
@@ -161,6 +172,11 @@ function runPush() {
     process.exit(1)
   }
 
+  finishPush()
+}
+
+/** Secret gate, then push. Shared by both "list changed" and "just behind" paths. */
+function finishPush() {
   if (flags.has('--no-push')) {
     console.log('按 --no-push 要求，未推送到远端。')
     process.exit(0)
