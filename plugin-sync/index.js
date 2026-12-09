@@ -58,7 +58,7 @@ function runPush() {
     execFile(process.execPath, [SCRIPT, 'push'], {
       cwd: REPO_ROOT,
       encoding: 'utf8',
-      timeout: 60_000,
+      timeout: 180_000,
       env: { ...process.env, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
     }, (error, stdout, stderr) => {
       const text = [stdout, stderr, error?.message].filter(Boolean).join('\n').trim().slice(0, 4000)

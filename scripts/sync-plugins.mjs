@@ -4,7 +4,8 @@
 // 用法：
 //   node scripts/sync-plugins.mjs status [--json]   # 比对本机与清单，0=一致 1=有差异 2=环境问题
 //   node scripts/sync-plugins.mjs apply             # 打印「跟随清单」要做的事（只打印，不执行）
-//   node scripts/sync-plugins.mjs push [--dry]      # 把本机现状写成清单并提交（不 push）
+//   node scripts/sync-plugins.mjs push [--dry]      # 把本机现状写成清单、提交、并推送到远端
+//   node scripts/sync-plugins.mjs push --no-push    # 同上但不推远端（只本地提交）
 //
 // 清单只记「该装哪些」，不记版本：版本永远读各自仓库里的 package.json，
 // 所以升版本不需要动清单，只有增删插件才需要。
@@ -66,8 +67,52 @@ function runApply() {
   process.exit(report.consistent ? 0 : 1)
 }
 
-function git(args) {
-  return execFileSync('git', args, { cwd: REPO_ROOT, encoding: 'utf8' }).trim()
+function git(args, timeout = 120_000) {
+  return execFileSync('git', args, { cwd: REPO_ROOT, encoding: 'utf8', timeout }).trim()
+}
+
+// High-confidence secret shapes only: these must never reach a public remote.
+// Matching line contents are never printed — only the fact that one matched.
+const SECRET_PATTERNS = [
+  /sk-[A-Za-z0-9]{16,}/,
+  /sk-sp-[A-Za-z0-9]{8,}/,
+  /apik_[A-Za-z0-9]{8,}/,
+  /ghp_[A-Za-z0-9]{20,}/,
+  /gho_[A-Za-z0-9]{20,}/,
+  /AKIA[0-9A-Z]{16}/,
+  /xox[bp]-[A-Za-z0-9-]{10,}/,
+  /BEGIN [A-Z ]*PRIVATE KEY/,
+  /(^|[^a-z])password\s*[:=]\s*\S{6,}/i,
+]
+const SECRET_FILES = /\.(pem|p8|p12|key)$|(^|\/)\.env(\.|$)/i
+
+/** Returns a short, value-free list of suspicious hits in the unpushed diff. */
+function scanPending() {
+  const hits = []
+  let pending = ''
+  try {
+    pending = git(['diff', 'origin/main..HEAD', '-U0'])
+  } catch {
+    return hits
+  }
+  for (const line of pending.split('\n')) {
+    if (!line.startsWith('+') || line.startsWith('+++')) continue
+    for (const pattern of SECRET_PATTERNS) {
+      if (pattern.test(line)) {
+        hits.push(`疑似凭证命中（内容不显示，模式 ${pattern.source.slice(0, 24)}…）`)
+        break
+      }
+    }
+    if (hits.length >= 5) break
+  }
+  let files = ''
+  try {
+    files = git(['diff', '--name-only', 'origin/main..HEAD'])
+  } catch { /* diff failure falls through to the remote's own checks */ }
+  for (const file of files.split('\n')) {
+    if (file.trim().length > 0 && SECRET_FILES.test(file)) hits.push(`疑似凭证文件：${file}`)
+  }
+  return hits
 }
 
 function runPush() {
@@ -108,9 +153,30 @@ function runPush() {
     git(['add', '--', MANIFEST_REL])
     git(['commit', '-m', `plugin-sync: 更新插件清单（${next.plugins.length} 个）`, '--', MANIFEST_REL])
     const head = git(['rev-parse', '--short', 'HEAD'])
-    console.log(`已本地提交 ${head}。推送请在会话里说一句，或在仓库里 git push。`)
+    console.log(`已本地提交 ${head}。`)
   } catch (error) {
     console.log(`提交失败，文件已写入但未进 git：${error.message.split('\n')[0]}`)
+    process.exit(1)
+  }
+
+  if (flags.has('--no-push')) {
+    console.log('按 --no-push 要求，未推送到远端。')
+    process.exit(0)
+  }
+
+  const hits = scanPending()
+  if (hits.length > 0) {
+    console.log('待推送内容里发现疑似敏感信息，已停止推送：')
+    for (const hit of hits) console.log(`- ${hit}`)
+    console.log('确认不是密钥后，在会话里说明再执行 git push。')
+    process.exit(1)
+  }
+  try {
+    git(['push', 'origin', 'HEAD'])
+    const remote = git(['rev-parse', '--short', 'HEAD'])
+    console.log(`已推送到远端（${remote}）。另一台 git pull 就能看到这份清单。`)
+  } catch (error) {
+    console.log(`推送失败（清单已本地提交，稍后可重试）：${error.message.split('\n')[0]}`)
     process.exit(1)
   }
   process.exit(0)

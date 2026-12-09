@@ -56,7 +56,7 @@
 
 - 查差异：`node scripts/sync-plugins.mjs status`（0=一致 1=有差异 2=找不到 profile）
 - 跟随清单要做的事：`node scripts/sync-plugins.mjs apply`（只打印，不执行；装/卸仍走 plugin_manager）
-- 把本机现状写成清单并本地提交：`node scripts/sync-plugins.mjs push`（不 push 远端）
+- 把本机现状写成清单、提交并推送到远端：`node scripts/sync-plugins.mjs push`（推前自动扫敏感，命中就中止；`--no-push` 只本地提交）
 - 设置页「插件同步」显示同一份比对结果，两个按钮对应最后两条动作。
 
 ## 另一台电脑补装步骤

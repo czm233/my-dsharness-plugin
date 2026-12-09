@@ -49,5 +49,5 @@ node scripts/sync-plugins.mjs status
 
 - 判定只有退出码：`node scripts/sync-plugins.mjs status` 退出 0 才算对齐；`apply` 只是打印行动清单，不改任何东西。
 - 主开发机跑同一个脚本也应 exit 0；脚本报的缺失是真实缺失，不要用文档里的「已装」描述覆盖它的结论。
-- 清单只在主开发机说「同步到所有电脑」时才更新（`node scripts/sync-plugins.mjs push`）；另一台只要 `git pull` 后重跑这段提示词即可增量补齐。
+- 清单只在主开发机说「同步到所有电脑」时才更新（`node scripts/sync-plugins.mjs push`：写清单 + 提交 + 扫敏感后推远端）；另一台只要 `git pull` 后重跑这段提示词即可增量补齐。
 - 旧的装机自检 `node scripts/check-installed.mjs` 仍然可用（更细：会单独校验 link 目标是否存在、版本是否落后），作为兜底。

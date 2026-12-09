@@ -66,7 +66,7 @@
 - **插件与技能双机同步**：原 skill `dsh-plugin-sync` 已删除（2026-11-19），同步改为手动——插件仓 `git pull` + 按需补 profile 登记表（§2.5）+ `pnpm install`，push 即同步意图；技能走技能仓 `my-codex-skills` 的 `skills.sync.tsv` + `install.sh`/`install.ps1`(DSH 无技能市场,只读本机 `~/.dsh/skills/` 与 `~/.agents/skills/`);用户级配置不跨机。细则见 [WINDOWS-SETUP.md](WINDOWS-SETUP.md)。
 
 - **跨机插件清单（2026-12-09 制定，用户口述「一个 Json 就够」）**：仓库根 `plugins.manifest.json` 是所有电脑「该装哪些插件」的唯一标准，**只记名单、不记版本**——版本永远读各自 checkout 的 `package.json`，所以升版本不动清单，只有增删插件才会变。**平时一个字都不改它**：用户不说「同步到所有电脑」，谁都不许改这个文件，工作区保持干净。用户说那句话时，按这台电脑的处境分两种动作：
-  - **推**（这台是来源）：`node scripts/sync-plugins.mjs push` —— 把本机现状写成清单，只 `git add/commit` 这一个文件，**不 push 远端**（推送另需授权，并按 §18.7 扫敏感信息）。
+  - **推**（这台是来源）：`node scripts/sync-plugins.mjs push` —— 把本机现状写成清单 → 只 `git add/commit` 这一个文件 → 扫一遍待推内容 → 推送到远端。扫描命中疑似凭证时**自动中止**并列命中项（**不显示内容**），由人确认后才手工 push；设置页「推上去」按钮走的就是这条路径，用户按它 = 明确授权推送本仓库（公开仓，必须先过扫描）。加 `--no-push` 可只本地提交。
   - **跟**（这台要跟上）：先 `git pull`，再 `node scripts/sync-plugins.mjs apply` 拿行动清单，照它装/升/卸。安装与升级可以直接执行；**卸载一律先把清单列给用户确认**，本机独有的插件（清单外、用户自己装的）不许静默删掉。
   - **方向不明时不许猜**：本机与清单都有对方没有的项，就把两边差异列出来问「推上去」还是「跟随清单」，等用户选。
   设置页「插件同步」显示同一份比对结果；命令与界面共用 `plugin-sync/lib/manifest.mjs`，结论不会打架。门禁 `node plugin-sync/test/sim.mjs`。
@@ -155,7 +155,7 @@
 | session-highlight | 0.1.1 | UI·会话高亮;纯外观,不改任何功能,只注入一条样式表,把左栏当前会话那一行从「和悬停同色」改成品牌蓝底+左边缘 3px 色条+蓝色加粗标题;选择器走 `role=treeitem`+`data-row-key="session:<id>"`+`aria-selected="true"`,不用 workspace 包里按构建哈希变化的 `JoiKIa_*` 类名;颜色取主题变量 `--dsw-alias-link`(浅色 deepseek-500/深色 deepseek-400),深色主题自动跟随;门禁:`node session-highlight/test/dom-sim.cjs`(校验注入与卸载,并对 app.asar 里 workspace 的产物做 DOM 契约检查,DSH 改了行结构会直接报错) |
 | image-reject-heal | 0.1.4 | 补丁·图片被拒自愈：内核在图片被网关判不当后无自愈出口(4xx 不重试、请求重放历史),本补丁在 `agent/request-error` 上遮蔽含图那段(切点只落在人发消息,0.1.2 起保住本轮新消息)、留一行提示并重试一次,每轮上限 2;内核能自愈后应卸载;门禁 `node --test image-reject-heal/test/sim.mjs` |
 | branch-switcher | 0.1.0 | 补丁·分支切换：内核新会话面板里的分支名只是灰字（点击只弹提示），没有切换分支的入口，会话只能改在打开时所在的分支上；本补丁在同一槽位（`conversation.hero.options`）把分支名做成按钮+菜单，列本地分支，选中即把会话目录切到该分支，切不了时在菜单顶部显示 git 原话（如分支被其他工作树占用）；只对 `git show-ref --verify` 确认存在的本地分支执行 checkout；本插件出现时隐藏官方灰字标签（它变成工作树基准菜单后照常显示）；客户端探针写 `~/Library/Application Support/dsh-branch-switcher/client-events.jsonl`（client-loaded / probe / checkout），装机后读它即可确认进没进页面；内核自己能切换分支后应卸载；门禁 `node branch-switcher/test/sim.mjs`（真实临时仓库跑 inspect/checkout/RPC + 最小 React 运行时渲染真实 client.js，39 项，exit 0） |
-| plugin-sync | 0.1.0 | 插件同步：仓库根 `plugins.manifest.json` 是所有电脑「该装哪些插件」的唯一清单，**只记名单不记版本**（版本读各自 checkout，升版本不动清单）；设置页一节列出本机与清单的缺/旧/多/未知，两按钮「推上去」= 把本机现状写成清单并只做本地提交、「跟随清单」= 复制执行清单；装与卸仍走 plugin_manager，卸载永远先确认；清单只在用户说「同步到所有电脑」时才改。命令与界面共用 `plugin-sync/lib/manifest.mjs`；门禁 `node plugin-sync/test/sim.mjs`（10 项，exit 0）；客户端探针 `~/Library/Application Support/dsh-plugin-sync/client-events.jsonl`（client-loaded / status-probe / panel-mounted） |
+| plugin-sync | 0.1.0 | 插件同步：仓库根 `plugins.manifest.json` 是所有电脑「该装哪些插件」的唯一清单，**只记名单不记版本**（版本读各自 checkout，升版本不动清单）；设置页一节列出本机与清单的缺/旧/多/未知，两按钮「推上去」= 写清单 + 提交 + 扫敏感后推远端、「跟随清单」= 复制执行清单；装与卸仍走 plugin_manager，卸载永远先确认；清单只在用户说「同步到所有电脑」时才改。命令与界面共用 `plugin-sync/lib/manifest.mjs`；门禁 `node plugin-sync/test/sim.mjs`（10 项，exit 0）；客户端探针 `~/Library/Application Support/dsh-plugin-sync/client-events.jsonl`（client-loaded / status-probe / panel-mounted） |
 
 **已移除**: quote-selection(0.5.7,2026-11-19 删除;DSH 官方已内置划词引用,插件不再维护;源码与历史版本见 git 历史,PITFALLS #13 保留作经验记录);session-inspector(0.1.0,2026-12-08 删除;巡检功能已于 2026-12-04 并入 turn-queue 的 `inspector.js`/`judge.js`,独立插件是废弃前身,另一台机器不要装,最后提交 `9acb30f`)。
 
