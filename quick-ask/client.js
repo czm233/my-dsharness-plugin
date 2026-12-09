@@ -85,13 +85,13 @@ window.__ModuleLoader__.load({
   min-width:${MIN_W}px;min-height:${MIN_H}px;border-radius:14px;overflow:hidden;resize:both;
   border:1px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-2,#fff);
   box-shadow:0 16px 40px rgba(0,0,0,.18);pointer-events:auto;color:var(--dsw-alias-label-primary)}
-.qa_head{flex:none;height:34px;display:flex;align-items:center;gap:6px;padding:0 4px 0 12px;
+.qa_head{flex:none;height:34px;display:flex;align-items:center;gap:6px;padding:0 0 0 12px;
   cursor:grab;user-select:none;-webkit-user-select:none;border-bottom:1px solid var(--dsw-alias-border-l1,#0000000d)}
 .qa_head[data-dragging]{cursor:grabbing}
 .qa_title{flex:1;min-width:0;font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.qa_x{flex:none;width:28px;height:28px;border:0;border-radius:8px;background:transparent;padding:0;
-  color:var(--dsw-alias-label-tertiary,#888);font:500 16px/28px -apple-system,BlinkMacSystemFont,sans-serif;cursor:pointer}
+.qa_x{flex:none;width:34px;height:34px;border:0;border-radius:10px;background:transparent;padding:0;margin:0;
+  color:var(--dsw-alias-label-tertiary,#888);font:500 16px/34px -apple-system,BlinkMacSystemFont,sans-serif;cursor:pointer}
 .qa_x:hover{background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.06));color:var(--dsw-alias-label-primary)}
 .qa_quote[data-context-open]{border-bottom-left-radius:0;border-bottom-right-radius:0}
 .qa_contextText{flex:none;max-height:120px;overflow:auto;margin:0 10px;padding:0 8px 6px;
