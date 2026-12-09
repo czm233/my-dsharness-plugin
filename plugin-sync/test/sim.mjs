@@ -147,6 +147,35 @@ test('push only adds: an uninstalled entry stays in the list', () => {
   assert.equal(merged.added.length, 0)
 })
 
+test('a plugin this machine removed on purpose is flagged off, not dropped', () => {
+  const profile = profileWith({ '@local/alpha': 'link:/x/alpha' }, ['@local/alpha'])
+  const previous = {
+    plugins: [
+      { target: '@local/alpha', kind: 'local', dir: 'alpha' },
+      { target: '@local/beta', kind: 'local', dir: 'beta' },
+    ],
+  }
+  const merged = mergeManifest({ repo, profile, previous, lastKnown: ['local:@local/alpha', 'local:@local/beta'] })
+  const beta = merged.manifest.plugins.find((p) => p.target === '@local/beta')
+  assert.equal(beta.enabled, false, 'beta was installed last time and is gone now')
+  assert.deepEqual(merged.removedHere.map((p) => p.target), ['@local/beta'])
+  assert.equal(merged.manifest.plugins.some((p) => p.target === '@local/beta'), true, 'entry stays in the list')
+})
+
+test('a plugin this machine never had keeps its entry untouched', () => {
+  const profile = profileWith({ '@local/alpha': 'link:/x/alpha' }, ['@local/alpha'])
+  const previous = {
+    plugins: [
+      { target: '@local/alpha', kind: 'local', dir: 'alpha' },
+      { target: '@local/beta', kind: 'local', dir: 'beta' },
+    ],
+  }
+  const merged = mergeManifest({ repo, profile, previous, lastKnown: ['local:@local/alpha'] })
+  const beta = merged.manifest.plugins.find((p) => p.target === '@local/beta')
+  assert.equal(beta.enabled, undefined, 'never installed here: do not switch it off for everyone')
+  assert.deepEqual(merged.removedHere, [])
+})
+
 test('push adds genuinely new plugins', () => {
   const profile = profileWith(
     { '@local/alpha': 'link:/x/alpha', '@local/beta': 'link:/x/beta' },

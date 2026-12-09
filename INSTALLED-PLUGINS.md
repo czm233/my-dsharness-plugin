@@ -28,7 +28,7 @@
 | turn-queue | 完成队列 | 0.12.4 | ✓ 0.12.4 |
 | ui-subagent-settled | UI·子代理任务收尾 | 0.1.1 | ✓ 0.1.1 |
 | quick-ask | 临时提问 | 0.1.0 | ✓ 0.1.0 |
-| plugin-sync | 插件同步 | 0.1.0 | ✓ 0.1.0 |
+| plugin-sync | 插件同步 | 0.2.0 | ✓ 0.2.0 |
 | vision-bridge | 视觉桥 | 0.7.1 | ✓ 0.7.1 |
 
 ## 第三方插件（npm 包）
@@ -58,6 +58,7 @@
 - 跟随清单要做的事：`node scripts/sync-plugins.mjs apply`（只打印，不执行；装/卸仍走 plugin_manager）
 - 把本机新装的加进清单、提交并推送到远端：`node scripts/sync-plugins.mjs push`（**只加不减**；推前自动扫凭证与「删除插件文件」的改动，命中就中止；`--no-push` 只本地提交）
 - 从清单里删掉一项（唯一会减少清单的入口，须用户明说）：`node scripts/sync-plugins.mjs remove <插件名>`
+- 跟随清单：设置页按钮，或后台每 5 分钟自动（工作区干净才拉）；只装缺的、关该关的、开该开的，**永不卸载**；改前备份到 `~/.dsh/backups/`，改完需重启 DSH
 - 设置页「插件同步」显示同一份比对结果，两个按钮对应最后两条动作。
 
 ## 另一台电脑补装步骤

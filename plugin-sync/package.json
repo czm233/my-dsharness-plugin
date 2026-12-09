@@ -1,6 +1,6 @@
 {
   "name": "@local/plugin-sync",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "插件同步：把仓库根 plugins.manifest.json 当作所有电脑「该装哪些插件」的唯一清单，设置页列出本机与清单的缺/旧/多，一键把本机现状推成清单，或拿到一份跟随清单的执行清单。",
