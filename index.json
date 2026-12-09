@@ -86,6 +86,43 @@
   },
   "plugins": [
     {
+      "name": "plugin-sync",
+      "title": {
+        "en": "Plugin sync",
+        "zh": "插件同步"
+      },
+      "description": {
+        "en": "Treats plugins.manifest.json in the repo as the single list of plugins every machine should have: a settings page shows what is missing, behind or extra here, pushes this machine's state into the list (local commit only), or copies an action sheet to follow the list. Installing and removing still goes through the plugin manager.",
+        "zh": "把仓库里的插件清单当作所有电脑「该装哪些」的唯一标准：设置页列出本机缺少、落后、多出来的插件；「推上去」把本机现状写成清单并只做本地提交；「跟随清单」复制一段执行清单，装和卸仍走插件管理器。清单只记装哪些、不记版本，不说同步就不改清单。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "plugin-sync"
+      },
+      "metadata": {
+        "category": "tools",
+        "keywords": [
+          "dsh",
+          "plugin",
+          "sync",
+          "manifest",
+          "inventory"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1796799115,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "d39edebf47cd8d835f5329000108d68abae047b1",
+            "path": "plugin-sync"
+          }
+        }
+      ]
+    },
+    {
       "name": "agy-provider",
       "title": {
         "en": "agy Provider",
