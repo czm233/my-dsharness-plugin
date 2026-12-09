@@ -90,8 +90,6 @@ window.__ModuleLoader__.load({
       @media (hover: hover) {
         .qc-card:hover { filter: brightness(1.1) drop-shadow(0 0 14px rgba(150, 120, 255, .34)); transform: translateY(-2px); }
       }
-      .qc-card[aria-pressed="true"] { filter: drop-shadow(0 0 16px rgba(230, 200, 140, .5)); }
-      .qc-card[aria-pressed="true"] .qc-label { color: #fff4d6; }
 
       .qc-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
       .qc-input {
@@ -144,7 +142,6 @@ window.__ModuleLoader__.load({
       const pending = props.matched
       const question = pending.questions[0]
       const options = Array.isArray(question.options) ? question.options : []
-      const [choice, setChoice] = React.useState(null)
       const [text, setText] = React.useState('')
       const [busy, setBusy] = React.useState(false)
       const [error, setError] = React.useState('')
@@ -158,13 +155,8 @@ window.__ModuleLoader__.load({
         }
       }, [pending])
 
-      const submit = () => {
-        const custom = text.trim()
-        const selected = custom === '' && choice !== null ? [choice] : []
-        if (custom === '' && selected.length === 0) {
-          setError('先选一张卡，或直接打字回答')
-          return
-        }
+      const submit = (selected, custom) => {
+        if (busy) return
         setBusy(true)
         setError('')
         const answer = {
@@ -187,6 +179,15 @@ window.__ModuleLoader__.load({
           })
       }
 
+      const submitTyped = () => {
+        const custom = text.trim()
+        if (custom === '') {
+          setError('先点一张卡，或打一行字')
+          return
+        }
+        submit([], custom)
+      }
+
       return h(
         'div',
         { className: 'qc-panel', 'data-question-cards': pending.key },
@@ -206,13 +207,8 @@ window.__ModuleLoader__.load({
                 key: option.label,
                 type: 'button',
                 className: 'qc-card',
-                'aria-pressed': choice === option.label,
                 disabled: busy,
-                onClick: () => {
-                  setChoice((current) => (current === option.label ? null : option.label))
-                  setText('')
-                  setError('')
-                },
+                onClick: () => submit([option.label], ''),
               },
               h('img', {
                 className: 'qc-frame',
@@ -247,19 +243,18 @@ window.__ModuleLoader__.load({
             placeholder: '或者直接打字回答…',
             onChange: (event) => {
               setText(event.target.value)
-              if (event.target.value !== '') setChoice(null)
               setError('')
             },
             onKeyDown: (event) => {
               if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
                 event.preventDefault()
-                submit()
+                submitTyped()
               }
             },
           }),
           h(
             'button',
-            { type: 'button', className: 'qc-send', disabled: busy, onClick: submit },
+            { type: 'button', className: 'qc-send', disabled: busy, onClick: submitTyped },
             busy ? '提交中…' : '发送',
           ),
         ),

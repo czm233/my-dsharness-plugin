@@ -144,33 +144,21 @@ assert.equal(byClass('qc-input').length, 1, '应有自由输入框')
 assert.equal(byClass('qc-send').length, 1, '应有发送按钮')
 assert.equal(byClass('qc-send')[0].props.children, '发送')
 assert.ok(byClass('qc-q')[0], '应显示题目原文')
-assert.equal(byClass('qc-card')[0].props['aria-pressed'], false, '初始未选')
-
-// 点第二张卡 → 选中
+// 点卡即提交：不再有「选中 → 再点发送」两步
 byClass('qc-card')[1].props.onClick()
-assert.equal(byClass('qc-card')[1].props['aria-pressed'], true, '点击后第二张应为选中态')
-assert.equal(byClass('qc-card')[0].props['aria-pressed'], false, '其他卡片保持未选')
+await Promise.resolve()
+await Promise.resolve()
+assert.equal(carrier.answers.length, 1, '点一张卡就应直接提交')
+assert.deepEqual(carrier.answers[0], { answers: [{ id: 'q1', selected: ['data 包裹'] }] })
 
-// 再点一次 → 取消选中
-byClass('qc-card')[1].props.onClick()
-assert.equal(byClass('qc-card')[1].props['aria-pressed'], false, '再点一次应取消')
-
-// 空提交 → 不发请求，显示提示
+// 空输入点发送 → 不提交，给提示
+const blank = pendingOf([single])
+currentPending = blank
 stateSlots = []
-tree = render(carrier)
-currentPending = carrier
+tree = render(blank)
 byClass('qc-send')[0].props.onClick()
-assert.equal(carrier.answers.length, 0, '没选也没打字时不应提交')
-assert.ok(byClass('qc-err')[0], '应显示“先选一张卡片”的提示')
-
-// 选卡后提交 → payload 形状
-tree = render(carrier)
-byClass('qc-card')[2].props.onClick()
-byClass('qc-send')[0].props.onClick()
-await Promise.resolve()
-await Promise.resolve()
-assert.equal(carrier.answers.length, 1, '应提交一次')
-assert.deepEqual(carrier.answers[0], { answers: [{ id: 'q1', selected: ['分层嵌套'] }] })
+assert.equal(blank.answers.length, 0, '没打字时不应提交')
+assert.ok(byClass('qc-err')[0], '应提示先点卡或打字')
 
 // 自由输入提交 → custom 生效、selected 为空
 const second = pendingOf([single])
@@ -189,7 +177,6 @@ currentPending = failing
 stateSlots = []
 tree = render(failing)
 byClass('qc-card')[0].props.onClick()
-byClass('qc-send')[0].props.onClick()
 await new Promise((resolve) => setTimeout(resolve, 0))
 await new Promise((resolve) => setTimeout(resolve, 0))
 assert.equal(byClass('qc-send')[0].props.disabled, false, '失败后按钮应可重试')
@@ -201,4 +188,4 @@ assert.ok(events.includes('client-loaded'), '应上报 client-loaded')
 assert.ok(events.includes('slot-registered'), '应上报 slot-registered')
 assert.ok(events.includes('submitted'), '应上报 submitted')
 
-console.log('question-cards sim: 通过（select 边界 / 渲染 / 选中 / 提交 payload / 失败重试 / 探针）')
+console.log('question-cards sim: 通过（select 边界 / 渲染 / 点卡即提交 / 空输入拦截 / 提交 payload / 失败重试 / 探针）')
