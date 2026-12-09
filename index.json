@@ -2930,12 +2930,12 @@
       },
       "versions": [
         {
-          "version": "0.3.0",
-          "publishTimestamp": 1796741290,
+          "version": "0.3.1",
+          "publishTimestamp": 1796797960,
           "source": {
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "commit": "e286178637da1fd8c2bcb21fa0e706436d955b48",
+            "commit": "76f56f04c957779fedb13b3c4ee73723153ad17b",
             "path": "question-cards"
           }
         }
