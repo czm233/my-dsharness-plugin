@@ -223,6 +223,8 @@ async function main() {
   check('card is titled 临时会话', nodes.some((node) => node.props?.className === 'qa_title' && node.children?.includes('ask.title')))
   check('quote no longer carries its own remove button', nodes.every((node) => node.props?.className !== 'qa_qx'))
   check('close lives in the title bar', nodes.some((node) => node.props?.className === 'qa_x'))
+  check('pending quote sits in the composer', nodes.some((node) => node.props?.className === 'qa_pending')
+    && nodes.some((node) => node.props?.className === 'qa_compose'))
   const quoteRow = nodes.find((node) => node.props?.className === 'qa_quote')
   check('context starts folded under the quote row', quoteRow !== undefined
     && !nodes.some((node) => node.props?.className === 'qa_contextText')
@@ -296,7 +298,8 @@ async function main() {
   if (afterTree !== null && typeof afterTree.tag === 'function') afterTree = afterTree.tag(afterTree.props)
   const afterNodes = []
   walk(afterTree, (node) => afterNodes.push(node))
-  check('quote leaves the fixed top once asked', !afterNodes.some((node) => node.props?.className === 'qa_quote'))
+  check('quote leaves the composer once asked', !afterNodes.some((node) => node.props?.className === 'qa_quote')
+    && !afterNodes.some((node) => node.props?.className === 'qa_pending'))
   check('quote lives inside the question bubble', afterNodes.some((node) => typeof node.props?.className === 'string' && node.props.className.includes('qa_uRich'))
     && textOf(afterTree).includes('“引用的原文”'))
   check('busy clears after done', asked.busy === false && asked.error === null)

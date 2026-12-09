@@ -132,8 +132,12 @@ window.__ModuleLoader__.load({
   color:var(--dsw-alias-state-error-primary,#d33);display:flex;gap:8px;align-items:center}
 .qa_retry{flex:none;border:0;background:transparent;color:var(--dsw-alias-state-business-primary,#4d6bfe);
   font-size:11.5px;cursor:pointer;padding:0}
-.qa_compose{flex:none;display:flex;align-items:flex-end;gap:6px;padding:8px 10px 10px;
+.qa_compose{flex:none;display:flex;flex-direction:column;gap:6px;padding:8px 10px 10px;
   border-top:1px solid var(--dsw-alias-border-l1,#0000000d)}
+.qa_composeRow{display:flex;align-items:flex-end;gap:6px}
+.qa_pending{display:flex;flex-direction:column}
+.qa_pending .qa_quote{margin:0}
+.qa_pending .qa_contextText{margin:0}
 .qa_input{flex:1;min-width:0;box-sizing:border-box;resize:none;border:1px solid var(--dsw-alias-border-l2,#0000001a);
   border-radius:9px;padding:6px 8px;font-size:12.5px;line-height:1.5;max-height:120px;overflow:auto;
   background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary);outline:none;font-family:inherit}
@@ -857,14 +861,6 @@ window.__ModuleLoader__.load({
         title: t('ask.close'),
         onClick: () => closeCard(sessionId),
       }, '×')),
-      card.quote.length > 0 && card.thread.length === 0 ? h('div', {
-        className: 'qa_quote',
-        'data-context-open': card.contextOpen ? '' : undefined,
-        title: card.context.length > 0 ? t('ask.context') : undefined,
-        onClick: () => toggleContext(sessionId),
-      },
-      h('span', { className: 'qa_qtext', title: card.quote }, `“${card.quote}”`)) : null,
-      card.thread.length === 0 && card.contextOpen && card.context.length > 0 ? h('div', { className: 'qa_contextText' }, card.context) : null,
       h('div', { className: 'qa_thread', ref: threadRef },
         thread.map((message, index) => {
           if (message.role === 'user' && message.quote !== undefined) {
@@ -887,6 +883,16 @@ window.__ModuleLoader__.load({
         h('span', null, card.error),
         h('button', { type: 'button', className: 'qa_retry', onClick: () => retry(sessionId) }, t('ask.retry'))) : null,
       h('div', { className: 'qa_compose' },
+        card.thread.length === 0 && card.quote.length > 0 ? h('div', { className: 'qa_pending' },
+          h('div', {
+            className: 'qa_quote',
+            'data-context-open': card.contextOpen ? '' : undefined,
+            title: card.context.length > 0 ? t('ask.context') : undefined,
+            onClick: () => toggleContext(sessionId),
+          },
+          h('span', { className: 'qa_qtext', title: card.quote }, `“${card.quote}”`)),
+          card.contextOpen && card.context.length > 0 ? h('div', { className: 'qa_contextText' }, card.context) : null) : null,
+        h('div', { className: 'qa_composeRow' },
         h('textarea', {
           ref: inputRef,
           className: 'qa_input',
@@ -923,7 +929,7 @@ window.__ModuleLoader__.load({
             title: t('ask.send'),
             disabled: card.draft.trim().length === 0,
             onClick: () => send(sessionId),
-          }, '↑')))
+          }, '↑'))))
     }
 
     // ---- settings ----------------------------------------------------------
