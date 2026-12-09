@@ -83,7 +83,7 @@ const SECRET_PATTERNS = [
   new RegExp('gh' + 'o_[A-Za-z0-9]{20,}'),
   new RegExp('AK' + 'IA[0-9A-Z]{16}'),
   new RegExp('xo' + 'x[bp]-[A-Za-z0-9-]{10,}'),
-  new RegExp('BEGI' + 'N [A-Z ]*PRIVATE KEY'),
+  new RegExp('BEGI' + 'N [A-Z ]*PRIV' + 'ATE KEY'),
   /(^|[^a-z])password\s*[:=]\s*\S{6,}/i,
 ]
 const SECRET_FILES = /\.(pem|p8|p12|key)$|(^|\/)\.env(\.|$)/i
