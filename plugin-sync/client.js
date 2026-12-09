@@ -53,7 +53,7 @@ window.__ModuleLoader__.load({
       stateAhead: '超',
       stateExtra: '多',
       stateUnknown: '未知',
-      inList: '在册',
+      inList: '不比较',
     }
     const en = {
       nav: 'Plugin sync',
@@ -78,7 +78,7 @@ window.__ModuleLoader__.load({
       stateAhead: 'ahead',
       stateExtra: 'extra',
       stateUnknown: 'unknown',
-      inList: 'listed',
+      inList: 'not compared',
     }
 
     const CSS = `
