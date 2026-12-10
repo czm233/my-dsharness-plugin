@@ -3182,6 +3182,16 @@
             "commit": "639397cd79be85ecaf74ba16a55e402594587a01",
             "path": "swarm-demo"
           }
+        },
+        {
+          "version": "0.2.1",
+          "publishTimestamp": 1796889714,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "c917e00e664841a62fd24dc066678328c5a101b7",
+            "path": "swarm-demo"
+          }
         }
       ]
     }

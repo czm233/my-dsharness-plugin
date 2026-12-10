@@ -28,7 +28,7 @@
 | turn-queue | 完成队列 | 0.12.5 | ✓ 0.12.5 |
 | ui-subagent-settled | UI·子代理任务收尾 | 0.1.1 | ✓ 0.1.1 |
 | quick-ask | 临时提问 | 0.2.2 | ✓ 0.2.2 |
-| swarm-demo | 施工演示 | 0.2.0 | ✓ 0.2.0 |
+| swarm-demo | 施工演示 | 0.2.1 | ✓ 0.2.1 |
 | plugin-sync | 插件同步 | 0.3.0 | ✓ 0.3.0 |
 | live-summary | 实时总结 | 0.2.3 | ✓ 0.2.3 |
 | vision-bridge | 视觉桥 | 0.7.1 | ✓ 0.7.1 |
