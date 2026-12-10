@@ -683,4 +683,6 @@ Host 一死，客户端所有 RPC 全部静默失败，用户看到的就是「�
 
 **修法（本机，2026-12-10）**：给 `~/.dsh/profiles/desktop/node_modules/dsh-doyourweb/lib/host.js` 加 `boundedWait()`：断开清理 8s、读标签 12s，并且跟随这一轮的 abort signal。补丁本体已入库：[`patches/doyourweb-0.2.9-stop-timeout.patch`](patches/doyourweb-0.2.9-stop-timeout.patch)，重打用 `bash scripts/apply-doyourweb-stop-timeout.sh`（带版本检查与备份，已打过会跳过）。**pnpm 重装或插件升级会覆盖该文件**，升级后重跑一次；长期应提请上游加超时。原始文件备份 `~/.dsh/backups/doyourweb-host.js.bak-20261210-0952-before-stop-timeout`。
 
+**只补前置钩子还不够（2026-12-10 下午复发）**：当天 14:10 同一个插件又卡死一次，但这次日志形态不同——`turn/start` 和 `request/header` 都正常，卡点在 `tool/call`：模型自己调 `browser_read`（`mode:dom`）读 AdFlow 后台，之后既没有 `tool/result` 也没有 `step/end`，19 分钟无任何新事件。原因：补丁只包了 pre-step 的 `webmcp.read` 和断开清理，**工具入口 `browser_read`/`browser_act` 等仍是裸的 `webmcp.read → page.evaluate`**，而 Playwright 的 `evaluate` 没有超时、abort 也插不进去，`checkpoint(signal)` 只在两次等待之间才检查。于是「停止」照样落空。已把补丁扩到七个浏览器工具入口：读/截图/网络/工具清单 30s，操作/上传/站点工具调用 180s，全部传本轮的 signal。**判断卡死位置的方法**：看日志最后一个事件——有 `request/header` 而没 `tool/result` 就是工具调用挂了；连 `request/header` 都没有才是前置钩子挂了。
+
 **内核缺口（未修，需官方）**：取消只有「请求」一档，没有「超时宣判」——超过 N 秒没动静就该由宿主当场判这一轮结束，后台等待自生自灭。见 #41 的规则形态。
