@@ -128,6 +128,8 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
         score: null,
         band: 'normal',
         summary: '',
+        done: '',
+        doing: '',
         evidence: '',
         judging: false,
         judgeStartedAt: 0,
@@ -162,6 +164,8 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
     record.score = null
     record.band = 'normal'
     record.summary = ''
+    record.done = ''
+    record.doing = ''
     record.evidence = ''
     record.failures = 0
   }
@@ -316,7 +320,8 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
       record.score = parsed.score
       record.band = band
       record.summary = parsed.summary
-      record.evidence = parsed.evidence
+      record.done = parsed.done ?? ''
+      record.doing = parsed.doing ?? ''
       record.judgedAt = Date.now()
       record.lastJudgeAt = now
       record.judgements += 1
@@ -403,7 +408,8 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
         band,
         score: record.score,
         summary: record.summary,
-        evidence: record.evidence,
+        done: record.done,
+        doing: record.doing,
         running: record.running,
         turn: record.turn,
         step: record.step,

@@ -20,13 +20,13 @@ function userSays(text) {
 // ---- judge.js -------------------------------------------------------------
 
 assert.deepEqual(
-  parseReply('{"score": 70, "summary": "在改样式", "evidence": "连续改同一个文件"}'),
-  { score: 70, summary: '在改样式', evidence: '连续改同一个文件' },
-  'plain JSON reply parses',
+  parseReply('{"score": 70, "verdict": "看起来正常。", "done": "改完了样式", "doing": "在跑测试"}'),
+  { score: 70, verdict: '看起来正常。', done: '改完了样式', doing: '在跑测试', summary: '看起来正常。' },
+  'plain JSON reply parses into three parts',
 )
 assert.deepEqual(
-  parseReply('好的，结果如下：\n{"score": 12, "summary":"在查", "evidence":""}\n希望有帮助'),
-  { score: 12, summary: '在查', evidence: '' },
+  parseReply('好的，结果如下：\n{"score": 12, "summary":"在查"}\n希望有帮助'),
+  { score: 12, verdict: '在查', done: '', doing: '', summary: '在查' },
   'reply wrapped in prose still parses',
 )
 assert.equal(parseReply('我认为它没问题'), null, 'no JSON means no verdict')
@@ -197,10 +197,12 @@ hung.tick(2_000 + 3_001)
 assert.equal(hung.sessions.get('s10').judging, true, 'the guard waits past its window')
 
 // A verdict must read like a note from a colleague, not like source code.
-const codeNote = parseReply('{"score": 80, "summary": "看起来正常。", "evidence": "const trace = (ev, id, k) => ... Error"}')
-assert.equal(codeNote.evidence, '', 'code in the evidence line is dropped')
-const plainNote = parseReply('{"score": 80, "summary": "看起来正常。", "evidence": "同一文件改了四次"}')
-assert.equal(plainNote.evidence, '同一文件改了四次', 'plain evidence survives')
+const codeNote = parseReply('{"score": 80, "verdict": "看起来正常。", "done": "const trace = (ev, id, k) => ... Error", "doing": "return x"}')
+assert.equal(codeNote.done, '', 'code in the done line is dropped')
+assert.equal(codeNote.doing, '', 'code in the doing line is dropped')
+const plainNote = parseReply('{"score": 80, "verdict": "看起来正常。", "done": "改完了两处样式", "doing": "在核第三个页面"}')
+assert.equal(plainNote.done, '改完了两处样式', 'plain done survives')
+assert.equal(plainNote.doing, '在核第三个页面', 'plain doing survives')
 
 // Whole-turn totals stay visible even when only a window of calls is kept.
 const tallyRun = createInspector({

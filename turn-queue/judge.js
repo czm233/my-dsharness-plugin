@@ -87,19 +87,18 @@ export function buildPrompt(input) {
     '注意：任务本身很复杂、动作很多，不等于低效；只有当你看到"重复、无新信息、方向偏离、只查不做"的具体证据时才压低分数。',
     '没有证据时给高分，不要猜。',
     '',
-    '【summary 怎么写】',
-    '第一句必须是判断，先给结论，再讲理由：',
-    '- 正常：第一句写"看起来正常。"',
-    '- 可疑：第一句写"它有可能开始在绕圈了。"或"它有可能在死循环。"——你只是怀疑，用不确定的说法。',
-    '- 低效：第一句写"它已经钻进死胡同了。"或"它已经在原地打转了。"——用确定的说法。',
-    '然后必须讲清两件事，用大白话，像跟主管汇报手下的员工：',
-    '  1. 它已经做出了什么（改完/写完了什么、跑通了什么；还没有产出就直说"还没有产出"）——依据是上面的【已经写过的东西】和成功完成的动作，不要把正在做的说成做完了；',
-    '  2. 它现在正在做什么。',
-    '最后一句说你凭什么这么判断，以及要不要人介入。',
-    '不要出现代码、函数名、变量名、报错原文或日志片段；也不要逐条复述它做过的动作。',
-    'summary 不超过 110 个字。',
+    '【怎么输出】',
+    '分成四项，每一项一句话，不要合并成一段：',
+    '- verdict：判断。第一句就给结论：',
+    '    正常写"看起来正常。"；可疑写"它有可能开始在绕圈了。"或"它有可能在死循环。"；低效写"它已经钻进死胡同了。"或"它已经在原地打转了。"',
+    '    后面可以补半句你凭的是什么，以及要不要人介入，像跟主管汇报手下的员工。',
+    '- done：它已经做出什么了。依据是【已经写过的东西】和成功完成的动作；还没有产出就写"还没有产出"。不要把正在做的说成做完了。',
+    '- doing：它现在正在做什么。',
+    '- advice 不要单独写，并进 verdict 末尾即可。',
+    '每一项都要用大白话，不要出现代码、函数名、变量名、报错原文或日志片段，也不要逐条复述它做过的动作。',
+    'verdict 不超过 40 个字，done 不超过 40 个字，doing 不超过 30 个字。',
     '只输出这个 JSON：',
-    '{"score": 20, "summary": "它已经钻进死胡同了。同一个样式文件改到第四次，前三次都被下一次改动覆盖回去，用户要的只是行别挤。建议叫停。"}',
+    '{"score": 20, "verdict": "它已经钻进死胡同了。同一个样式改到第四次，建议叫停。", "done": "把登录页的间距改了三版，都被下一次改动覆盖了。", "doing": "正在第五次重试同一个样式文件。"}',
   ].join('\n'))
   return { system: SYSTEM, user: lines.join('\n\n') }
 }
@@ -120,10 +119,14 @@ export function parseReply(text) {
   if (parsed === null || typeof parsed !== 'object') return null
   const score = Number(parsed.score)
   if (!Number.isFinite(score)) return salvageReply(raw)
+  const clean = (value, limit) => (looksLikeCode(value) ? '' : oneLine(value).slice(0, limit))
+  const verdict = clean(parsed.verdict ?? parsed.summary, 120)
   return {
     score: Math.max(0, Math.min(100, Math.round(score))),
-    summary: oneLine(parsed.summary).slice(0, 200),
-    evidence: looksLikeCode(parsed.evidence) ? '' : oneLine(parsed.evidence).slice(0, 200),
+    verdict,
+    done: clean(parsed.done, 120),
+    doing: clean(parsed.doing, 90),
+    summary: verdict,
   }
 }
 
@@ -140,10 +143,13 @@ function salvageReply(raw) {
     const match = new RegExp(`"${key}"\\s*:\\s*"([^"]*)`, 'u').exec(raw)
     return match === null ? '' : oneLine(match[1]).slice(0, 200)
   }
+  const verdict = textOf('verdict') || textOf('summary')
   return {
     score: Math.max(0, Math.min(100, Math.round(score))),
-    summary: textOf('summary'),
-    evidence: textOf('evidence'),
+    verdict,
+    done: textOf('done'),
+    doing: textOf('doing'),
+    summary: verdict,
     truncated: true,
   }
 }

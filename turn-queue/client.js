@@ -32,6 +32,8 @@ window.__ModuleLoader__.load({
         'menu.queue': '加入队列',
         'menu.urgent': '标为紧急',
         'menu.urgentOff': '取消紧急',
+        'inspect.done': '做完',
+        'inspect.doing': '在做',
         'menu.areaUrgent': '整个工作区标为紧急',
         'menu.areaUrgentOff': '取消整个工作区的紧急',
         'count.pending': '待处理',
@@ -67,6 +69,8 @@ window.__ModuleLoader__.load({
         'menu.queue': 'Add to queue',
         'menu.urgent': 'Mark urgent',
         'menu.urgentOff': 'Clear urgent',
+        'inspect.done': 'Done',
+        'inspect.doing': 'Doing',
         'menu.areaUrgent': 'Mark the whole workspace urgent',
         'menu.areaUrgentOff': 'Clear the workspace urgent mark',
         'count.pending': 'Pending',
@@ -378,6 +382,23 @@ window.__ModuleLoader__.load({
         line-height: 17px;
         white-space: normal;
         color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
+      }
+      .tqAlarmLine {
+        display: flex;
+        gap: 6px;
+        font-size: 12px;
+        line-height: 17px;
+        white-space: normal;
+      }
+      .tqAlarmKey {
+        flex: none;
+        color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
+        opacity: 0.75;
+      }
+      .tqAlarmText {
+        flex: 1;
+        min-width: 0;
+        color: var(--dsw-alias-label-primary, inherit);
       }
       .tqSet {
         display: flex;
@@ -1639,6 +1660,12 @@ window.__ModuleLoader__.load({
                 ? h('span', { className: 'tqAlarmScore' }, fill(t('inspect.score'), { n: item.score }))
                 : null),
             item.summary ? h('span', { className: 'tqAlarmSummary' }, item.summary) : null,
+            item.done ? h('span', { className: 'tqAlarmLine' },
+              h('span', { className: 'tqAlarmKey' }, t('inspect.done')),
+              h('span', { className: 'tqAlarmText' }, item.done)) : null,
+            item.doing ? h('span', { className: 'tqAlarmLine' },
+              h('span', { className: 'tqAlarmKey' }, t('inspect.doing')),
+              h('span', { className: 'tqAlarmText' }, item.doing)) : null,
             (() => {
               const parts = []
               if (item.judgedAt > 0) parts.push(fill(t('inspect.judged'), { ago: agoText(item.judgedAt) }))
