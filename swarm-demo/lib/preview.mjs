@@ -15,8 +15,15 @@ import { connect as tlsConnect } from 'node:tls'
 
 const here = dirname(fileURLToPath(import.meta.url))
 let clientSource = ''
+let clientMtime = 0
 function clientJs() {
-  if (!clientSource) clientSource = readFileSync(join(here, '..', 'client', 'swarm.js'), 'utf8')
+  // 每次都看 mtime：改完客户端立刻生效，不用等宿主进程重载
+  const file = join(here, '..', 'client', 'swarm.js')
+  const st = statSync(file)
+  if (st.mtimeMs !== clientMtime) {
+    clientMtime = st.mtimeMs
+    clientSource = readFileSync(file, 'utf8')
+  }
   return clientSource
 }
 
