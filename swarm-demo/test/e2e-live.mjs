@@ -120,9 +120,10 @@ await writeFile(join(dir, 'index.html'), '<h1>project root v2</h1>')
 // 采样：新增块被光标画过去时会出现 badge / caret
 await sleep(3000)
 const rep2 = await (await fetch(`http://127.0.0.1:${process.env.SWARM_CONTROL_PORT}/swarm/reports?sid=${demo.sid}`)).json()
-const bump = rep2.reports.filter(r => r.event === 'bump').pop()
+// DOM 变动可能由文件版本变化触发（bump），也可能由 DOM 监听触发（dom-bump），两者都算」
+const freshMsgs = rep2.reports.filter(r => r.event === 'bump' || r.event === 'dom-bump')
+const maxBadges = Math.max(0, ...freshMsgs.map(r => Number(r.detail?.fresh || 0)))
 const settle2 = rep2.reports.filter(r => r.event === 'settle').pop()
-const maxBadges = Number(bump?.detail?.fresh || 0)
 const sawCaret = Number(settle2?.detail?.drawn || 0) > 0
 
 const after = JSON.parse(await ev(`JSON.stringify({
