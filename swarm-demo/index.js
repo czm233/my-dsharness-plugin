@@ -47,7 +47,7 @@ function startControlServer(port = CONTROL_PORT) {
       res.writeHead(204, {
         'access-control-allow-origin': '*',
         'access-control-allow-headers': '*',
-        'access-control-allow-methods': 'GET,OPTIONS'
+        'access-control-allow-methods': 'GET,POST,OPTIONS'
       })
       res.end()
       return
