@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Swarm build demo",
+    "description": "Rebuilds a front-end page block by block with a swarm of cursors, then repaints only what changed after each edit. Runs in Chrome; closing the tab stops it."
+  }
+}

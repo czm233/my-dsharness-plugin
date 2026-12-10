@@ -1,0 +1,16 @@
+# swarm-demo —— 让 agent 把前端项目的施工过程演示出来。
+#
+# 用户说「用插件给我演示」时，模型调用 swarm_demo 工具：
+# 起静态预览（10431+）→ 打开 Chrome 并带上 ?__swarm=<sid> → 扩展重建页面 →
+# 监听目录改动，版本号 +1，页面轮询到就重载并只补画改动。
+#
+# 控制通道：127.0.0.1:10430
+# 可选配置：
+#   - id: swarm-demo
+#     config:
+#       workspaceRoot: ''   # 默认演示目录，空 = 进程 cwd
+
+- insert:
+    - id: swarm-demo
+      name: '@local/swarm-demo'
+      config: {}
