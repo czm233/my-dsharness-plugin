@@ -3104,6 +3104,16 @@
             "commit": "b15a02bb2106ae06ac5835360674b36096b53d6f",
             "path": "live-summary"
           }
+        },
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1796883530,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "a9e5197d944f76bed555e21228e71c1e2302ee02",
+            "path": "live-summary"
+          }
         }
       ]
     }
