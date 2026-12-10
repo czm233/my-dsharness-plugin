@@ -3067,6 +3067,45 @@
           }
         }
       ]
+    },
+    {
+      "name": "live-summary",
+      "title": {
+        "en": "Live summary",
+        "zh": "实时总结"
+      },
+      "description": {
+        "en": "A small always-on card that says what a long session is doing right now: right-click a session in the sidebar to open it. Every 30 seconds it re-summarises the current task — what is happening now, what this task has finished, and whether anything is stuck. It only reads what happened after the task you last gave it, not the whole transcript; when the session stops and waits for you, the last result stays and shows how long it has been idle. Uses the session's own model by default, and can be pinned to a cheaper model in settings. Closing the card stops everything.",
+        "zh": "长会话里随时看得见它在干什么：在左侧会话列表里右键一个会话开启，会话区右侧沟槽浮出一张小卡片，每 30 秒重新总结一次——现在在做什么、这个任务已经做完什么、有没有卡住。只看你最后布置的那个任务之后的内容，不翻整段聊天记录；会话停下来等你输入时保留最后一次结果，并标出已空闲多久。默认用当前会话的模型，也可以在设置里固定成别的小模型。关闭卡片即完全停止，不在后台花钱。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "live-summary"
+      },
+      "metadata": {
+        "category": "chat",
+        "keywords": [
+          "dsh",
+          "summary",
+          "floating",
+          "card",
+          "session",
+          "progress",
+          "live"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1796881374,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "b15a02bb2106ae06ac5835360674b36096b53d6f",
+            "path": "live-summary"
+          }
+        }
+      ]
     }
   ]
 }
