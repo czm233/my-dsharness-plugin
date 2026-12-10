@@ -9,6 +9,10 @@
  * - POST /api/plugin-sync/push    → run `sync-plugins.mjs push` (writes the
  *                                   manifest from this machine and commits it
  *                                   locally; never pushes to the remote)
+ *
+ * Nothing runs on its own: no timers, no background git, no auto-follow. The
+ * only way anything here executes is a click on a button in the settings page
+ * (or the same CLI command run by hand).
  */
 
 import { execFile } from 'node:child_process'
@@ -128,7 +132,7 @@ async function runApply() {
   for (const item of skipped) lines.push(`- 跳过 ${item.target}（${item.reason}）`)
   if (pnpm.ok) lines.push('依赖已就绪。需要重启 DSH 客户端才会载入这些变化。')
   else lines.push(`登记表已改，但 pnpm install 没成功：${pnpm.output.split('\n').pop()}`)
-  trail('apply', { changed: changed.length, skipped: skipped.length, pnpmOk: pnpm.ok })
+  trace('apply', { changed: changed.length, skipped: skipped.length, pnpmOk: pnpm.ok })
   return { ok: pnpm.ok, changed, skipped, backup, output: lines.join('\n') }
 }
 
@@ -146,61 +150,8 @@ function runPush() {
   })
 }
 
-let autoBusy = false
-
-function gitAsync(args, timeout = 120_000) {
-  return new Promise((resolve) => {
-    execFile('git', args, {
-      cwd: REPO_ROOT,
-      encoding: 'utf8',
-      timeout,
-      env: { ...process.env, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
-    }, (error, stdout, stderr) => {
-      resolve({ ok: !error, out: [stdout, stderr].filter(Boolean).join('\n').trim(), code: error?.code ?? 0 })
-    })
-  })
-}
-
-/**
- * Background follow: when the remote list has moved and this checkout is clean,
- * fast-forward and apply. Never touches a dirty tree and never uninstalls.
- */
-async function autoFollow() {
-  if (autoBusy) return
-  autoBusy = true
-  try {
-    const fetched = await gitAsync(['fetch', 'origin', '--quiet'], 60_000)
-    if (!fetched.ok) { trail('auto-fetch-failed', { error: fetched.out.slice(0, 200) }); return }
-    const behind = await gitAsync(['rev-list', '--count', 'HEAD..origin/main'])
-    const n = Number(behind.out.trim() || 0)
-    if (!behind.ok || n === 0) return
-
-    const dirty = await gitAsync(['status', '--porcelain'])
-    if (!dirty.ok || dirty.out.length > 0) {
-      trail('auto-skipped-dirty', { behind: n })
-      return
-    }
-    const pulled = await gitAsync(['pull', '--ff-only', '--quiet'], 120_000)
-    if (!pulled.ok) { trail('auto-pull-failed', { error: pulled.out.slice(0, 200) }); return }
-    const applied = await runApply()
-    trail('auto-followed', { commits: n, changed: applied?.changed?.length ?? 0, ok: applied?.ok ?? null })
-  } catch (error) {
-    trail('auto-follow-error', { error: String(error?.message ?? error).slice(0, 200) })
-  } finally {
-    autoBusy = false
-  }
-}
-
 export function apply(ctx) {
   if (typeof ctx.inject !== 'function') return
-  ctx.effect(() => {
-    const first = setTimeout(() => { void autoFollow() }, 45_000)
-    const timer = setInterval(() => { void autoFollow() }, 5 * 60_000)
-    return () => {
-      clearTimeout(first)
-      clearInterval(timer)
-    }
-  }, 'plugin-sync: background follow')
 
   ctx.inject(['connection'], (child) => {
     const routes = [

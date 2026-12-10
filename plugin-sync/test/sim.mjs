@@ -7,7 +7,7 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -302,6 +302,19 @@ test('real checkout: repo scan finds the plugin set', () => {
   assert.ok(scanned.some((p) => p.dir === 'plugin-sync'))
   const real = readManifest(REPO_ROOT)
   assert.ok(Array.isArray(real.plugins))
+})
+
+
+// Regression gate (2026-12-10): 后台自动跟随把 host 带崩过（调用未定义的
+// `trail()`），而且用户要求插件永不自作主张。这里直接对源码立规矩：
+// 没有定时器、没有后台 git，日志调用只能用已定义的 `trace()`。
+test('host half never schedules background work', () => {
+  const source = readFileSync(join(REPO_ROOT, 'plugin-sync', 'index.js'), 'utf8')
+  assert.doesNotMatch(source, /setInterval\s*\(/, 'background interval found')
+  assert.doesNotMatch(source, /setTimeout\s*\(/, 'background timeout found')
+  assert.doesNotMatch(source, /autoFollow|autoBusy|gitAsync/, 'background follow code found')
+  assert.doesNotMatch(source, /\btrail\s*\(/, 'undefined helper trail() used')
+  assert.match(source, /function trace\(/, 'trace() helper missing')
 })
 
 test('CLI status exits 0 when the manifest matches this machine', () => {
