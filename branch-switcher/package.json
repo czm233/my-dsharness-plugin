@@ -1,6 +1,6 @@
 {
   "name": "@local/branch-switcher",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -28,5 +28,5 @@
       ]
     }
   },
-  "description": "新会话面板的分支名可点：列出本地分支，选一条就把项目目录切过去。"
+  "description": "新会话面板的分支名可点：选一条分支，就把会话开到该分支的检出目录（没有就建工作树），不在当前目录执行 checkout。"
 }

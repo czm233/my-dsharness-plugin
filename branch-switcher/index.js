@@ -1,12 +1,17 @@
 /**
  * Host half of the branch switcher: reads the Git state of a Session's
- * project directory and checks out a branch there on request.
+ * project directory and resolves the checkout a branch already lives in, or
+ * creates one for a branch that has none.
  *
- * 会话的目录只从 DSH 自己的会话记录里取，客户端传来的只有分支名，
- * 而分支名必须与 `git for-each-ref` 的结果完全一致才会被执行。
+ * 选分支不是切分支：会话的目录里绝不执行 `git checkout`。分支已有检出目录
+ * （主检出或某条工作树）就直接用；没有就为它建一条工作树。客户端拿到的
+ * 永远是一个已存在的绝对路径。
+ *
+ * 工作树落在外置盘（本机规则：内置盘只留主工作区），盘不在时退回仓库内的
+ * `.agents/worktrees`。
  */
 import { execFile } from 'node:child_process'
-import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -14,6 +19,7 @@ export const RPC_PATH = '/api/branch-switcher/rpc'
 const GIT_TIMEOUT_MS = 10000
 const MAX_LOG_BYTES = 512 * 1024
 const MAX_ERROR_CHARS = 300
+const EXTERNAL_WORKTREE_ROOT = '/Volumes/createcat/worktrees'
 
 export function logFile() {
   return path.join(os.homedir(), 'Library', 'Application Support', 'dsh-branch-switcher', 'client-events.jsonl')
@@ -44,41 +50,84 @@ export function git(cwd, args) {
   })
 }
 
+/** Every registered checkout of the repository, as `{ path, branch }`. */
+export async function checkouts(cwd) {
+  const listed = await git(cwd, ['worktree', 'list', '--porcelain'])
+  const found = []
+  let current = null
+  for (const line of listed.out.split('\n')) {
+    if (line.startsWith('worktree ')) {
+      if (current) found.push(current)
+      current = { path: line.slice('worktree '.length).trim(), branch: null }
+    } else if (current && line.startsWith('branch refs/heads/')) {
+      current.branch = line.slice('branch refs/heads/'.length).trim()
+    }
+  }
+  if (current) found.push(current)
+  return found.filter((entry) => entry.path !== '')
+}
+
 /**
  * Read the checkout a directory is on.
- * @returns branch state, or `{ ok: false }` outside a Git checkout.
+ * @returns branch state with each branch's checkout path, or `{ ok: false }` outside Git.
  */
 export async function inspect(cwd) {
   const head = await git(cwd, ['symbolic-ref', '-q', 'HEAD'])
   if (head.code !== 0 && (await git(cwd, ['rev-parse', '--git-dir'])).code !== 0) return { ok: false }
   const current = head.code === 0 ? head.out.trim().replace(/^refs\/heads\//, '') : null
   const commit = (await git(cwd, ['rev-parse', '--short', 'HEAD'])).out.trim()
-  const elsewhere = new Set()
-  for (const line of (await git(cwd, ['worktree', 'list', '--porcelain'])).out.split('\n')) {
-    const hit = /^branch refs\/heads\/(.+)$/.exec(line.trim())
-    if (hit) elsewhere.add(hit[1])
-  }
+  const here = (await git(cwd, ['rev-parse', '--show-toplevel'])).out.trim()
+  const checkedOut = new Map()
+  for (const entry of await checkouts(cwd)) if (entry.branch) checkedOut.set(entry.branch, entry.path)
   const branches = (await git(cwd, ['for-each-ref', '--format=%(refname:short)', 'refs/heads']))
     .out.split('\n').map((name) => name.trim()).filter(Boolean)
-    .map((name) => ({ name, current: name === current, elsewhere: name !== current && elsewhere.has(name) }))
+    .map((name) => {
+      const checkout = checkedOut.get(name) ?? null
+      return { name, current: name === current, checkout, elsewhere: name !== current && checkout !== null }
+    })
   const status = await git(cwd, ['status', '--porcelain'])
   const dirty = status.code === 0 ? status.out.split('\n').filter(Boolean).length : 0
-  return { ok: true, cwd, branch: current, commit, branches, dirty }
+  return { ok: true, cwd: here || cwd, branch: current, commit, branches, dirty }
+}
+
+/** A branch name Git itself confirms is a local branch, safe to hand to `git worktree add`. */
+function validBranchName(branch) {
+  return typeof branch === 'string' && branch !== '' && branch.length <= 260
+    && !branch.startsWith('-') && !branch.startsWith('/') && !/[\s*?[\]\\~^:@\0]/.test(branch)
+    && !branch.endsWith('/') && !branch.endsWith('.lock') && !branch.includes('//') && !branch.includes('..') && !branch.endsWith('.')
+}
+
+/** Directory a worktree of one branch is created at, outside the internal disk when possible. */
+export function worktreePath(repositoryRoot, branch) {
+  const configured = process.env.BRANCH_SWITCHER_WORKTREE_ROOT
+  const pool = configured && configured !== '' && existsSync(configured)
+    ? configured
+    : existsSync(EXTERNAL_WORKTREE_ROOT) ? EXTERNAL_WORKTREE_ROOT : path.join(repositoryRoot, '.agents', 'worktrees')
+  return path.join(pool, path.basename(repositoryRoot), branch.replace(/\//g, '-'))
 }
 
 /**
- * Check out a local branch. The name must be one of the listed local branches.
- * @returns git's own words when the checkout is refused.
+ * Resolve the directory a branch is worked in, creating a worktree when it has none.
+ * The Session's own checkout is never switched.
+ * @returns `{ ok: true, path, branch, created }`, or Git's own words when it refuses.
  */
-export async function checkout(cwd, branch) {
-  // Only a name git confirms is a local branch gets near `git checkout`.
-  const safe = typeof branch === 'string' && branch !== '' && branch.length <= 260 && !branch.startsWith('-') && !branch.startsWith('/') && !/[\s*?[\]\\~^:@\0]/.test(branch) && !branch.endsWith('/') && !branch.endsWith('.lock') && !branch.includes('//') && !branch.includes('..') && !branch.endsWith('.')
-  if (!safe || (await git(cwd, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`])).code !== 0) {
+export async function prepare(cwd, branch) {
+  if (!validBranchName(branch) || (await git(cwd, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`])).code !== 0) {
     return { ok: false, error: 'invalid-branch' }
   }
-  const result = await git(cwd, ['checkout', '--no-guess', branch, '--'])
-  if (result.code !== 0) return { ok: false, error: (result.err || result.out).trim().split('\n').filter(Boolean).join(' ').slice(0, MAX_ERROR_CHARS) }
-  return { ok: true, ...(await inspect(cwd)) }
+  const existing = (await checkouts(cwd)).find((entry) => entry.branch === branch)
+  if (existing) return { ok: true, path: existing.path, branch, created: false }
+  const root = (await git(cwd, ['rev-parse', '--show-toplevel'])).out.trim()
+  if (root === '') return { ok: false, error: 'not-git' }
+  const destination = worktreePath(root, branch)
+  try {
+    mkdirSync(path.dirname(destination), { recursive: true })
+  } catch (error) {
+    return { ok: false, error: String(error?.message ?? error).slice(0, MAX_ERROR_CHARS) }
+  }
+  const added = await git(root, ['worktree', 'add', destination, branch])
+  if (added.code !== 0) return { ok: false, error: (added.err || added.out).trim().split('\n').filter(Boolean).join(' ').slice(0, MAX_ERROR_CHARS) }
+  return { ok: true, path: destination, branch, created: true }
 }
 
 function validSessionId(value) {
@@ -131,11 +180,11 @@ export function apply(ctx) {
               const state = await inspect(cwd)
               return json(state.ok ? state : { ok: false, reason: 'not-git' })
             }
-            if (body.action === 'checkout') {
+            if (body.action === 'switch') {
               if (typeof body.branch !== 'string') return json({ error: 'bad-branch' }, 400)
-              const result = await checkout(cwd, body.branch)
-              logEvent({ event: 'checkout', data: { ok: result.ok, ...(result.ok ? { branch: result.branch } : { error: result.error }) } })
-              return json(result.ok ? { ok: true, branch: result.branch, branches: result.branches } : result)
+              const result = await prepare(cwd, body.branch)
+              logEvent({ event: 'switch', data: { ok: result.ok, branch: body.branch, ...(result.ok ? { path: result.path, created: result.created } : { error: result.error }) } })
+              return json(result)
             }
             return json({ error: 'unknown-action' }, 400)
           } catch {

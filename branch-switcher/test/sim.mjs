@@ -2,7 +2,7 @@
 // Git repositories, then renders the real client.js with a minimal React
 // runtime. Exit code alone decides pass/fail.
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -17,12 +17,16 @@ const check = (name, ok, detail = '') => {
 
 const gitIn = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' } })
 const head = (cwd) => gitIn(cwd, 'rev-parse', '--abbrev-ref', 'HEAD').trim()
+const real = (dir) => realpathSync(dir)
 
 // ---- fixtures -------------------------------------------------------------
 const base = mkdtempSync(path.join(tmpdir(), 'branch-switcher-'))
 const repo = path.join(base, 'repo')
 const other = path.join(base, 'other')
+const pool = path.join(base, 'pool')
+process.env.BRANCH_SWITCHER_WORKTREE_ROOT = pool
 try {
+  execFileSync('mkdir', ['-p', pool])
   execFileSync('git', ['init', '-q', '-b', 'main', repo], { env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } })
   gitIn(repo, 'config', 'user.email', 'test@example.invalid')
   gitIn(repo, 'config', 'user.name', 'test')
@@ -32,6 +36,7 @@ try {
   gitIn(repo, 'commit', '-q', '-m', 'init')
   gitIn(repo, 'branch', 'feature')
   gitIn(repo, 'branch', 'busy')
+  gitIn(repo, 'branch', 'wip/deep')
   gitIn(repo, 'worktree', 'add', '-q', other, 'busy')
   const notGit = path.join(base, 'plain')
   execFileSync('mkdir', ['-p', notGit])
@@ -44,22 +49,32 @@ try {
   let state = await host.inspect(repo)
   check('inspect: ok on a checkout', state.ok === true)
   check('inspect: current branch is main', state.branch === 'main')
-  check('inspect: lists local branches', JSON.stringify(state.branches.map((b) => b.name)) === JSON.stringify(['busy', 'feature', 'main']))
-  check('inspect: marks the branch checked out elsewhere', state.branches.find((b) => b.name === 'busy').elsewhere === true && state.branches.find((b) => b.name === 'feature').elsewhere === false)
+  check('inspect: lists local branches', JSON.stringify(state.branches.map((b) => b.name)) === JSON.stringify(['busy', 'feature', 'main', 'wip/deep']))
+  check('inspect: current branch carries its own checkout path', state.branches.find((b) => b.name === 'main').checkout === real(repo))
+  check('inspect: branch in another worktree carries that path', real(state.branches.find((b) => b.name === 'busy').checkout) === real(other))
+  check('inspect: branch with no checkout says null', state.branches.find((b) => b.name === 'feature').checkout === null && state.branches.find((b) => b.name === 'feature').elsewhere === false)
   check('inspect: clean tree has dirty 0', state.dirty === 0)
   check('inspect: not a repository', (await host.inspect(notGit)).ok === false)
 
-  const ok = await host.checkout(repo, 'feature')
-  check('checkout: switches to feature', ok.ok === true && head(repo) === 'feature' && ok.branch === 'feature')
-  check('checkout: result carries refreshed branches', ok.ok === true && ok.branches.find((b) => b.name === 'feature').current === true)
+  // 已有检出：直接用它，绝不 checkout 会话目录。
+  let result = await host.prepare(repo, 'busy')
+  check('prepare: reuses the worktree already holding the branch', result.ok === true && real(result.path) === real(other) && result.created === false, JSON.stringify(result))
+  check('prepare: the session checkout was not switched', head(repo) === 'main')
 
-  const refused = await host.checkout(repo, 'busy')
-  check('checkout: branch in another worktree is refused and git says why', refused.ok === false && /already (checked out|used by worktree)/.test(refused.error || ''), refused.error)
-  check('checkout: refused checkout left the branch alone', head(repo) === 'feature')
+  result = await host.prepare(repo, 'main')
+  check('prepare: current branch resolves to its own checkout', result.ok === true && real(result.path) === real(repo) && result.created === false && head(repo) === 'main')
+
+  // 没有检出：为它建一条工作树，落在配置的池子里。
+  result = await host.prepare(repo, 'feature')
+  const featureDir = path.join(pool, path.basename(repo), 'feature')
+  check('prepare: creates a worktree for a branch with no checkout', result.ok === true && result.created === true && real(result.path) === real(featureDir), JSON.stringify(result))
+  check('prepare: the new worktree is on that branch', head(featureDir) === 'feature')
+  check('prepare: the project checkout stays where it was', head(repo) === 'main')
+  check('prepare: slashes in a branch name do not become directories', (await host.prepare(repo, 'wip/deep')).path === path.join(pool, path.basename(repo), 'wip-deep') && head(path.join(pool, path.basename(repo), 'wip-deep')) === 'wip/deep')
 
   for (const bad of ['-b', 'main --orphan', '../x', 'a;b', 'x y', 'main@{1}', '', 'nope']) {
-    const result = await host.checkout(repo, bad)
-    check('checkout: rejects ' + JSON.stringify(bad), result.ok === false && head(repo) === 'feature')
+    const refused = await host.prepare(repo, bad)
+    check('prepare: rejects ' + JSON.stringify(bad), refused.ok === false && head(repo) === 'main')
   }
 
   writeFileSync(path.join(repo, 'a.txt'), 'changed\n')
@@ -81,7 +96,7 @@ try {
   const post = async (body) => ({ status: (await call(body)).status, body: await (await call(body)).json() })
 
   let reply = await post({ action: 'status', sessionId: 's-repo' })
-  check('rpc status: 200 and ok', reply.status === 200 && reply.body.ok === true && reply.body.branch === 'feature')
+  check('rpc status: 200 and ok', reply.status === 200 && reply.body.ok === true && reply.body.branch === 'main')
   reply = await post({ action: 'status', sessionId: 's-plain' })
   check('rpc status: not-git', reply.body.ok === false && reply.body.reason === 'not-git')
   reply = await post({ action: 'status', sessionId: 's-missing' })
@@ -90,18 +105,17 @@ try {
   check('rpc: session id with a slash is rejected', reply.status === 400)
   reply = await post({ action: 'nonsense', sessionId: 's-repo' })
   check('rpc: unknown action is rejected', reply.status === 400)
-  reply = await post({ action: 'checkout', sessionId: 's-repo', branch: 'main' })
-  check('rpc checkout: switches the project directory', reply.body.ok === true && head(repo) === 'main')
-  reply = await post({ action: 'checkout', sessionId: 's-repo', branch: 'busy' })
-  check('rpc checkout: refusal reaches the client', reply.body.ok === false && /already (checked out|used by worktree)/.test(reply.body.error))
-  await post({ action: 'log', event: 'checkout', data: { ok: true } })
+  reply = await post({ action: 'switch', sessionId: 's-repo', branch: 'busy' })
+  check('rpc switch: answers with the existing checkout path', reply.body.ok === true && real(reply.body.path) === real(other) && head(repo) === 'main')
+  reply = await post({ action: 'switch', sessionId: 's-repo', branch: 'nope' })
+  check('rpc switch: unknown branch is refused', reply.body.ok === false && reply.body.error === 'invalid-branch')
   const logged = readFileSync(events, 'utf8')
-  check('host: checkout and client events are logged', logged.split('\n').filter((l) => l.includes('"checkout"')).length >= 2)
+  check('host: switch events are logged with their path', logged.split('\n').filter((l) => l.includes('"switch"')).length >= 2 && logged.includes('"created":false'))
 } catch (error) {
   failures.push('threw :: ' + (error && error.stack || error))
   console.log('FAIL threw ::', error && error.stack || error)
 } finally {
-  for (const dir of [other]) if (existsSync(dir)) rmSync(dir, { recursive: true, force: true })
+  delete process.env.BRANCH_SWITCHER_WORKTREE_ROOT
   rmSync(base, { recursive: true, force: true })
 }
 
@@ -109,14 +123,20 @@ try {
 try {
   const slots = []
   const effects = []
+  const entered = []
+  const workspacesCreated = []
+  const workspaces = {
+    create: async ({ path: target }) => { workspacesCreated.push(target); return { workspaceId: 'ws:' + target } },
+  }
+  const uiWorkspace = { startSession: (id, options) => { entered.push({ id, options }) } }
   const scope = { slots: { inject: (_name, fn) => fn(), register: (options, Component) => { slots.push({ name: options.name, options, Component }); return () => {} } } }
-  const slotCtx = { effect: (fn) => fn(), slots: scope.slots }
+  const slotCtx = { effect: (fn) => fn(), slots: scope.slots, get: (name) => (name === 'workspaces' ? workspaces : name === 'uiWorkspace' ? uiWorkspace : undefined) }
   globalThis.window = {
     __ModuleLoader__: { load: (entry) => { globalThis.__entry = entry } },
   }
   let styles = []
   const listeners = {}
-  const make = (tag) => ({ tagName: tag.toUpperCase(), attributes: [], style: {}, children: [], setAttribute() {}, remove() { styles = styles.filter((s) => s !== this) }, getBoundingClientRect: () => ({ top: 90, bottom: 118, left: 600, right: 700 }), click() { this.onClick && this.onClick({ stopPropagation() {}, currentTarget: this }) } })
+  const make = (tag) => ({ tagName: tag.toUpperCase(), attributes: [], style: {}, children: [], setAttribute() {}, remove() { styles = styles.filter((s) => s !== this) }, getBoundingClientRect: () => ({ top: 90, bottom: 118, left: 600, right: 700 }) })
   globalThis.document = {
     head: { appendChild: (node) => styles.push(node) },
     createElement: (tag) => make(tag),
@@ -129,14 +149,15 @@ try {
   }
   globalThis.Element = class Element {}
   globalThis.getComputedStyle = () => ({ display: 'inline-flex' })
+  const calls = []
+  let switchReply = { ok: true, path: '/vol/wt/feature', branch: 'feature', created: false }
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init.body)
     calls.push(body)
-    if (body.action === 'status') return { ok: true, json: async () => ({ ok: true, branch: 'main', commit: 'abc1234', dirty: 0, branches: [{ name: 'feature', current: false }, { name: 'main', current: true }] }) }
-    if (body.action === 'checkout') return { ok: true, json: async () => (body.branch === 'feature' ? { ok: true, branch: 'feature', branches: [{ name: 'feature', current: true }, { name: 'main', current: false }] } : { ok: false, error: "fatal: 'x' is already checked out at '/tmp/x'" }) }
+    if (body.action === 'status') return { ok: true, json: async () => ({ ok: true, branch: 'main', commit: 'abc1234', dirty: 0, branches: [{ name: 'feature', current: false, checkout: null }, { name: 'main', current: true, checkout: '/repo' }] }) }
+    if (body.action === 'switch') return { ok: true, json: async () => switchReply }
     return { ok: true, json: async () => ({ ok: true }) }
   }
-  const calls = []
   const slotState = []
   let cursor = 0
   const effectDeps = []
@@ -162,18 +183,19 @@ try {
   const find = (node, pred) => { if (!node || typeof node !== 'object') return null; if (Array.isArray(node)) { for (const item of node) { const hit = find(item, pred); if (hit) return hit } return null } if (pred(node)) return node; return find(node.children, pred) }
   const textOf = (node) => typeof node === 'string' ? node : !node || typeof node !== 'object' ? '' : Array.isArray(node) ? node.map(textOf).join('') : node.text !== undefined ? String(node.text) : (node.children || []).map(textOf).join('')
 
+  const props = { sessionId: 's1', useInput: (selector) => selector({ draft: '把登录页改成蓝色' }) }
   // Expand the slot wrapper into the component it renders.
-  const run = (Component, props) => { cursor = 0; pending = []; tree = Component(props); let guard = 0; while (tree && typeof tree.type === 'function' && guard++ < 8) tree = tree.type(tree.props); return tree }
+  const run = (Component, input) => { cursor = 0; pending = []; tree = Component(input); let guard = 0; while (tree && typeof tree.type === 'function' && guard++ < 8) tree = tree.type(tree.props); return tree }
   // One render pass: render, run the effects it registered, let their promises settle, render again.
   const flush = async () => {
-    for (let round = 0; round < 6; round += 1) {
+    for (let round = 0; round < 8; round += 1) {
       pending = []
-      run(Component, { sessionId: 's1' })
+      run(Component, props)
       while (effects.length) effects.shift()()
       await new Promise((resolve) => setTimeout(resolve, 0))
       if (pending.length === 0) break
     }
-    return run(Component, { sessionId: 's1' })
+    return run(Component, props)
   }
 
   const hero = slots.find((s) => s.name === 'conversation.hero.options' && s.options.id === 'branch-switcher')
@@ -193,12 +215,25 @@ try {
   check('client: menu lists every local branch', items.map((n) => n.props['data-branch-switcher-item']).join(',') === 'feature,main', items.map((n) => n.props['data-branch-switcher-item']).join(','))
   check('client: open menu is found before it closes', find(tree, (n) => has(n, 'data-branch-switcher-menu')) !== null)
   check('client: menu is anchored under its button', items.length === 2 && tree.children[1].props.style.top === 122 && tree.children[1].props.style.right === 8)
-  const feature = items.find((n) => n.props['data-branch-switcher-item'] === 'feature')
-  feature.props.onClick()
+
+  // 失败：菜单不关，git 的原话留在菜单里。
+  switchReply = { ok: false, error: 'fatal: could not read from remote' }
+  find(tree, (n) => n.props && n.props['data-branch-switcher-item'] === 'feature').props.onClick()
   tree = await flush()
-  const checkoutCall = calls.find((c) => c.action === 'checkout')
-  check('client: picking a branch checks it out', !!checkoutCall && checkoutCall.branch === 'feature' && checkoutCall.sessionId === 's1')
-  check('client: label follows the switch and the menu closes', textOf(tree).includes('feature') && find(tree, (n) => has(n, 'data-branch-switcher-menu')) === null)
+  const errorNode = find(tree, (n) => has(n, 'data-branch-switcher-error'))
+  check('client: a refusal keeps the menu open with git words', !!errorNode && textOf(errorNode).includes('fatal: could not read from remote'))
+  check('client: a refusal does not open a workspace', workspacesCreated.length === 0 && entered.length === 0)
+
+  // 成功：先拿目录，再把会话开成那个目录的工作区。
+  switchReply = { ok: true, path: '/vol/wt/feature', branch: 'feature', created: true }
+  find(tree, (n) => n.props && n.props['data-branch-switcher-item'] === 'feature').props.onClick()
+  tree = await flush()
+  const switchCall = calls.find((c) => c.action === 'switch')
+  check('client: picking a branch asks the host for its directory', !!switchCall && switchCall.branch === 'feature' && switchCall.sessionId === 's1')
+  check('client: the branch directory becomes the session workspace', workspacesCreated.join(',') === '/vol/wt/feature' && entered.length === 1 && entered[0].id === 'ws:/vol/wt/feature', JSON.stringify({ workspacesCreated, entered }))
+  check('client: the typed draft moves to the session in that directory', entered.length === 1 && entered[0].options && entered[0].options.prompt === '把登录页改成蓝色' && entered[0].options.whenDraftExists === 'replace', JSON.stringify(entered))
+  check('client: no checkout request is ever sent', calls.every((c) => c.action !== 'checkout'))
+  check('client: the menu closes after the move', find(tree, (n) => has(n, 'data-branch-switcher-menu')) === null)
   check('client: no dead label left visible in our own tree', find(tree, (n) => has(n, 'data-forge-current-branch')) === null)
 } catch (error) {
   failures.push('client threw :: ' + (error && error.stack || error))

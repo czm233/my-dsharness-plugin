@@ -59,7 +59,6 @@ window.__ModuleLoader__.load({
       });
     }
 
-    const SVG = 'http://www.w3.org/2000/svg';
     function BranchIcon() {
       return h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', style: { flex: 'none' } },
         h('circle', { cx: 4.5, cy: 3.5, r: 1.6 }),
@@ -80,7 +79,15 @@ window.__ModuleLoader__.load({
     };
     const label = { overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 };
 
-    function BranchSwitcher({ sessionId }) {
+    function errorText(error) {
+      const code = typeof error === 'string' ? error : '';
+      if (code === 'invalid-branch') return '本地没有这个分支';
+      if (code === 'not-git') return '这个目录不是 Git 仓库';
+      if (code === 'workspace-unavailable') return '无法打开工作区';
+      return typeof error === 'string' && error !== '' ? error : '切换失败';
+    }
+
+    function BranchSwitcher({ sessionId, openIn, input }) {
       const [state, setState] = React.useState(null);
       const [open, setOpen] = React.useState(false);
       const [anchor, setAnchor] = React.useState(null);
@@ -103,18 +110,21 @@ window.__ModuleLoader__.load({
       if (!state || !state.ok) return null;
       const name = state.branch || (state.commit ? state.commit : 'HEAD');
 
+      // 选分支 = 让这个会话在那个分支的检出目录里开：分支已有工作树就用它，
+      // 没有就由宿主为它建一条。目录里不做 checkout，本会话的文件不会被动。
       const pick = (branch) => {
-        setOpen(false);
         if (branch === state.branch || busy) return;
         setBusy(true);
         setError('');
-        rpc({ action: 'checkout', sessionId, branch })
+        rpc({ action: 'switch', sessionId, branch })
           .then((result) => {
-            if (result.ok) setState((previous) => ({ ...(previous || {}), branch: result.branch, branches: result.branches }));
-            else setError(typeof result.error === 'string' ? result.error : 'git checkout failed');
+            if (!result.ok) throw new Error(errorText(result.error));
+            return openIn(result.path, input && typeof input.draft === 'string' ? input.draft : '').catch((cause) => {
+              throw new Error(cause && cause.message ? cause.message : String(cause));
+            });
           })
-          .catch(() => setError('git checkout failed'))
-          .finally(() => setBusy(false));
+          .then(() => { setBusy(false); setOpen(false); })
+          .catch((cause) => { setBusy(false); setError(cause && cause.message ? cause.message : String(cause)); });
       };
 
       const menu = open ? h('div', {
@@ -126,17 +136,18 @@ window.__ModuleLoader__.load({
           boxShadow: 'var(--dsw-shadow-floating, 0 8px 24px rgba(0,0,0,.18))', padding: 4, fontFamily: 'inherit',
         },
       }, [
-        error ? h('div', { key: 'error', style: { color: 'var(--dsw-alias-state-error-primary, #d54941)', fontSize: 12, lineHeight: '18px', padding: '6px 8px', overflowWrap: 'anywhere' } }, error) : null,
+        // 失败时菜单不关，把 git 的原话显示在这里；关掉的菜单会把报错一起带走。
+        error ? h('div', { key: 'error', 'data-branch-switcher-error': '', style: { color: 'var(--dsw-alias-state-error-primary, #d54941)', fontSize: 12, lineHeight: '18px', padding: '6px 8px', overflowWrap: 'anywhere' } }, error) : null,
         state.branches.length === 0 ? h('div', { key: 'empty', style: { color: 'var(--dsw-alias-label-tertiary, #999)', padding: '6px 8px', fontSize: 12 } }, 'HEAD') : null,
         ...state.branches.map((branch) => h('div', {
           key: branch.name, role: 'menuitem', 'data-branch-switcher-item': branch.name, 'data-current': branch.current ? '' : undefined,
-          title: branch.name,
+          title: branch.checkout || branch.name,
           style: {
             display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 6, cursor: branch.current || busy ? 'default' : 'pointer',
             fontSize: 13, lineHeight: '18px', background: 'transparent', border: 'none', whiteSpace: 'nowrap', fontFamily: 'inherit',
             color: branch.current ? 'var(--dsw-alias-state-business-primary, #247bbf)' : 'var(--dsw-alias-label-primary, inherit)',
           },
-          onMouseEnter: (event) => { if (!branch.current) event.currentTarget.style.background = 'var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.06))'; },
+          onMouseEnter: (event) => { if (!branch.current && !busy) event.currentTarget.style.background = 'var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.06))'; },
           onMouseLeave: (event) => { event.currentTarget.style.background = 'transparent'; },
           onClick: () => pick(branch.name),
         }, [
@@ -207,8 +218,25 @@ window.__ModuleLoader__.load({
               inject: (sessionId) => ({ sessionId }),
             },
             (props) => {
+              // 草稿是每个会话各自的内存状态：换到另一条分支的目录等于换一个会话，
+              // 已经打好的文字要跟着过去，否则选分支会把提示词吃掉。
+              // 这个 hook 每次都调用，sessionId 缺失时只是不渲染。
+              const readInput = typeof props.useInput === 'function' ? props.useInput : () => undefined;
+              const input = readInput((snapshot) => snapshot);
               if (!props.sessionId) return null;
-              return h(BranchSwitcher, { sessionId: props.sessionId });
+              return h(BranchSwitcher, {
+                sessionId: props.sessionId,
+                input,
+                openIn: async (target, draft) => {
+                  const workspaces = typeof ctx.get === 'function' ? ctx.get('workspaces') : undefined;
+                  const ui = typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : undefined;
+                  if (!workspaces || typeof workspaces.create !== 'function') throw new Error('workspace-unavailable');
+                  if (!ui || typeof ui.startSession !== 'function') throw new Error('workspace-unavailable');
+                  const workspace = await workspaces.create({ path: target });
+                  if (!workspace || !workspace.workspaceId) throw new Error('workspace-unavailable');
+                  ui.startSession(workspace.workspaceId, draft === '' ? undefined : { prompt: draft, whenDraftExists: 'replace' });
+                },
+              });
             },
           ),
         );

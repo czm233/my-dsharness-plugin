@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Patch · Branch switch",
-    "description": "The branch name in the new-session panel was a dead label: the core offers no way to switch branches, so a Session can only edit whichever branch the project directory already had. This patch turns the branch name into a menu that lists local branches and checks out the chosen one in the project directory, showing git's own reason when it cannot. Uninstall once the core can switch branches itself."
+    "description": "The branch name in the new-session panel was a dead label: the core offers no way to say which branch a Session is about. This patch turns it into a menu that lists local branches and, for the chosen one, finds the checkout that already holds it (creating a worktree when there is none) and opens the Session in that directory, carrying the typed draft along. Choosing a branch never checks out inside the current directory, so the files you are editing are left alone. Uninstall once the core can pick a branch directory itself."
   }
 }
