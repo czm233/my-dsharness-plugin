@@ -523,7 +523,7 @@
     queue = items.slice().sort((a, b) => a.y - b.y || a.x - b.x);
     const queued = queue.length;
     drawnCount = 0;
-    deadline = Date.now() + 9000;
+    deadline = Date.now() + 20000;
     settled = false;
     report('first-open', { items: items.length, queued, hidden: document.hidden });
     if (!document.hidden) pump(); else drainStatic();
@@ -541,7 +541,7 @@
     reveal();
     queue = items.slice().sort((a, b) => a.y - b.y || a.x - b.x);
     drawnCount = 0;
-    deadline = Date.now() + 14000;
+    deadline = Date.now() + 20000;
     settled = false;
     pump();
   }
