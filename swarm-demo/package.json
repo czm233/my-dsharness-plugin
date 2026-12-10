@@ -1,6 +1,6 @@
 {
   "name": "@local/swarm-demo",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "让 agent 边做，页面边建：注入式施工客户端，改文件只补画新增块，不装扩展、不刷新。",

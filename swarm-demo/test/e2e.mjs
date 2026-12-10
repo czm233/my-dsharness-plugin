@@ -95,7 +95,8 @@ for (const s of sessions.values()) { s.watcher?.close(); s.server?.close() }
 chrome.kill('SIGKILL')
 await rm(dir, { recursive: true, force: true })
 
-const ok = first.injected === true
+const ok = !demo.url.includes('?')
+  && first.injected === true
   && first.mode === 'static'
   && first.badges === 0          // 首帧不重放整页
   && first.rects >= 2 && first.texts >= 6 && first.cursors === 5

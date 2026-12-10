@@ -82,6 +82,25 @@ function openChrome(url) {
   child.unref()
 }
 
+/* 演示收工时关掉自己开的那个标签。只匹配完整 URL、只往前扫着关，不碰别的标签。 */
+function closeTabs(urls) {
+  const list = urls.filter(Boolean)
+  if (!list.length) return
+  const quoted = list.map(u => JSON.stringify(u)).join(', ')
+  const script = `
+tell application "Google Chrome"
+  set targets to {${quoted}}
+  repeat with w in windows
+    repeat with n from (count of tabs of w) to 1 by -1
+      if targets contains (URL of tab n of w) then close tab n of w
+    end repeat
+  end repeat
+end tell`
+  const child = spawn('osascript', ['-e', script], { detached: true, stdio: 'ignore' })
+  child.on('error', () => { /* 没装 Chrome / 没开就算了 */ })
+  child.unref()
+}
+
 function watchDir(session) {
   let timer = null
   let lastBump = 0
@@ -102,12 +121,29 @@ function watchDir(session) {
   return watcher
 }
 
+function findSession(watchRoot, url, mode) {
+  for (const s of sessions.values()) {
+    if (s.mode !== mode) continue
+    if (s.dir !== watchRoot) continue
+    if (mode === 'live' && s.url !== url) continue
+    return s
+  }
+  return null
+}
+
 async function startDemo({ dir, url, open = true }, logger) {
   const watchRoot = dir ? resolve(dir) : ''
   if (watchRoot && !existsSync(watchRoot)) {
     throw new Error(`${LOG} 找不到目录: ${watchRoot}`)
   }
   const mode = url && url.length > 0 ? 'live' : 'static'
+  // 同一个项目重复调用就复用同一个演示页，不再新开端口和标签
+  const existing = findSession(watchRoot, url, mode)
+  if (existing) {
+    if (open && !existing.opened) { openChrome(existing.demoUrl); existing.opened = true }
+    logger?.info?.(`${LOG} 复用演示页: ${existing.demoUrl}`)
+    return { sid: existing.sid, url: existing.demoUrl, mode, reused: true }
+  }
   if (mode === 'static' && !(watchRoot && existsSync(resolve(watchRoot, 'index.html')))) {
     throw new Error(`${LOG} 目录里没有 index.html: ${watchRoot}（不是静态页面，请直接给 dev server 的 url）`)
   }
@@ -119,17 +155,17 @@ async function startDemo({ dir, url, open = true }, logger) {
     ? await serveProxy(url, port, { config })
     : await serveDir(watchRoot, port, { config })
 
+  const demoUrl = `http://127.0.0.1:${port}/`
   const session = {
     sid, dir: watchRoot, url: mode === 'live' ? url : '', mode,
-    server, port, version: 1, hits: 0, watcher: null
+    server, port, demoUrl, opened: !!open, version: 1, hits: 0, watcher: null
   }
   sessions.set(sid, session)
   if (watchRoot) session.watcher = watchDir(session)
 
-  const demoUrl = `http://127.0.0.1:${port}/`
   if (open) openChrome(demoUrl)
   logger?.info?.(`${LOG} 演示已开: ${demoUrl}（${mode}）`)
-  return { sid, url: demoUrl, mode }
+  return { sid, url: demoUrl, mode, reused: false }
 }
 
 const TOOL_DESCRIPTION = [
@@ -207,11 +243,14 @@ export function apply(ctx, config = {}) {
     if (typeof ctx.effect === 'function' && typeof dispose === 'function') {
       ctx.effect(() => () => {
         try { dispose() } catch { /* ignore */ }
+        const opened = []
         for (const s of sessions.values()) {
           try { s.watcher?.close() } catch { /* ignore */ }
           try { s.server?.close() } catch { /* ignore */ }
+          if (s.opened && s.demoUrl) opened.push(s.demoUrl)
         }
         sessions.clear()
+        closeTabs(opened)
         try { control.server?.close() } catch { /* ignore */ }
         control = { server: null, port: 0 }
         controlReady = null

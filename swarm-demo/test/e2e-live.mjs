@@ -62,7 +62,7 @@ await new Promise(r => app.listen(APP_PORT, '127.0.0.1', r))
 const dir = await mkdtemp(join(tmpdir(), 'swarm-live-'))
 await writeFile(join(dir, 'index.html'), '<h1>project root</h1>')
 
-await startControlServer()
+const ctlServer = await startControlServer()
 const demo = await startDemo({ url: `http://127.0.0.1:${APP_PORT}/`, dir, open: false })
 
 const chrome = spawn(CHROME, [
@@ -133,6 +133,16 @@ const after = JSON.parse(await ev(`JSON.stringify({
 })`))
 console.log('after', after, { maxBadges, sawCaret })
 
+// 演示服务关掉后，页面要自己收工，别留一个死掉的施工层
+ctlServer.close()
+await sleep(7200)
+const teardown = JSON.parse(await ev(`JSON.stringify({
+  hud: document.querySelectorAll('.sw-hud').length,
+  stage: document.querySelectorAll('[data-swarm-ui]').length,
+  hidden: getComputedStyle(document.body).opacity
+})`))
+console.log('teardown', teardown)
+
 for (const s of sessions.values()) { s.watcher?.close(); s.server?.close() }
 app.close()
 chrome.kill('SIGKILL')
@@ -144,6 +154,9 @@ const ok = noReplay
   && after.rects === first.rects + 1  // 只多了一张卡片的底
   && after.texts === first.texts + 2  // 标题 + 说明
   && wsState.msg === 'hello'           // WebSocket / HMR 通道透传成功
+  && !demo.url.includes('?')          // 打开的地址是干净的 ip:端口
+  && teardown.stage === 0             // 演示结束后页面自己还原
+  && teardown.hidden === '1'
   && maxBadges > 0                    // 新块真的被光标画过
   && sawCaret                         // 新文字真的被打出来
 console.log(ok ? 'E2E-LIVE PASS' : 'E2E-LIVE FAIL')

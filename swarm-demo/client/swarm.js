@@ -534,6 +534,24 @@
   let version = null;
   let stopped = false;
   let pending = null;
+  let failures = 0;
+
+  /* 演示收工（插件卸载 / DSH 重启 / 标签换了新会话）：把页面还原，别留一个死掉的施工层 */
+  function finish(note) {
+    if (stopped) return;
+    stopped = true;
+    try { bootStyle.remove() } catch { /* ignore */ }
+    document.documentElement.classList.remove('__swarm-pending', '__swarm-build', '__swarm-live');
+    stage.remove();
+    hud.remove();
+    const tip = document.createElement('div');
+    tip.setAttribute('data-swarm-ui', '1');
+    tip.textContent = note;
+    tip.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483002;'
+      + 'background:rgba(16,20,24,.92);color:#fff;font:600 13px/1 -apple-system,Arial;padding:10px 14px;border-radius:10px';
+    document.body.appendChild(tip);
+    setTimeout(() => tip.remove(), 3200);
+  }
 
   async function liveBump() {
     if (pending) return;
@@ -559,7 +577,8 @@
     try {
       const r = await fetch(`${CTL}/swarm/state?sid=${encodeURIComponent(sid)}`, { cache: 'no-store' });
       const s = await r.json();
-      if (s && s.active === false) { stopped = true; return }
+      if (s && s.active === false) { finish('演示已结束，这个页面可以关掉了'); return }
+      failures = 0;
       if (typeof s.version === 'number') {
         if (version === null) version = s.version;
         else if (s.version > version) {
@@ -573,7 +592,10 @@
           liveBump();
         }
       }
-    } catch { /* 插件没起来时静默重试 */ }
+    } catch {
+      failures += 1;
+      if (failures >= 6) { finish('演示已结束（连不上演示服务），页面已还原'); return }
+    }
     setTimeout(poll, MODE === 'static' ? 700 : 500);
   }
 

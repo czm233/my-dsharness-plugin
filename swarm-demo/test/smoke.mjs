@@ -9,7 +9,8 @@ const dir = await mkdtemp(join(tmpdir(), 'swarm-smoke-'))
 await writeFile(join(dir, 'index.html'), '<!doctype html><title>t</title><h1>hello</h1><p>world</p>')
 await startControlServer()
 const r = await startDemo({ dir, open: false })
-console.log('demo url', r.demoUrl)
+const again = await startDemo({ dir, open: false })
+console.log('demo url', r.url)
 
 const state = async () => (await fetch(`http://127.0.0.1:${CONTROL_PORT}/swarm/state?sid=${r.sid}`)).json()
 const s1 = await state()
@@ -24,7 +25,10 @@ console.log('state2', s2)
 const page = await fetch(r.url)
 console.log('preview http', page.status, (await page.text()).includes('hello'))
 
-const ok = s1.active === true && s1.version === 1 && s2.version >= 2 && page.status === 200
+const cleanUrl = !String(r.url).includes('?') && !String(r.url).includes('__swarm')
+const reusedOk = again.sid === r.sid && again.url === r.url && again.reused === true
+const ok = s1.active === true && s1.version === 1 && s2.version >= 2 && page.status === 200 && cleanUrl && reusedOk
+console.log('cleanUrl', cleanUrl, 'reused', reusedOk)
 for (const s of sessions.values()) { s.watcher?.close(); s.server?.close() }
 await rm(dir, { recursive: true, force: true })
 console.log(ok ? 'SMOKE PASS' : 'SMOKE FAIL')
