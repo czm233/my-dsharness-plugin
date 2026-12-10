@@ -689,6 +689,38 @@
       try { live ? sessionStorage.setItem(LIVE_KEY, '1') : sessionStorage.removeItem(LIVE_KEY) } catch { /* ignore */ }
     };
 
+    // 页面自己的交互（点按钮、开抽屉）也不改文件：盯着 DOM，变了就补画新增的那块
+    let domTimer = null;
+    let domPending = false;
+    function checkDom() {
+      if (stopped || !lastItems) return;
+      if (document.hidden) { domPending = true; return }
+      if (queue.length || cursors.some(c => c.busy)) { domPending = true; clearTimeout(domTimer); domTimer = setTimeout(checkDom, 900); return }
+      domPending = false;
+      const items = capture();
+      const byKey = new Map(items.map(it => [it.key, it]));
+      for (const it of items) it.parent = it.parent ? byKey.get(it.parent.key) || null : null;
+      const n = applyDiff(lastItems, items);
+      lastItems = items;
+      sizeStage();
+      saveSnap(items);
+      if (n) report('dom-bump', { fresh: n, items: items.length });
+    }
+    const mo = new MutationObserver(list => {
+      if (stopped) return;
+      let relevant = false;
+      for (const m of list) {
+        const t = m.target && m.target.nodeType === 1 ? m.target : m.target && m.target.parentElement;
+        if (t && t.closest && t.closest('[data-swarm-ui]')) continue;
+        relevant = true;
+        break;
+      }
+      if (!relevant) return;
+      clearTimeout(domTimer);
+      domTimer = setTimeout(checkDom, 420);
+    });
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+
     // 路由切换（#/xxx）不会触发文件变更，但页面整块换了：重画一遍，别让施工层停在上一页
     window.addEventListener('hashchange', () => {
       if (stopped) return;
