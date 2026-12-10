@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Patch · Branch switch",
-    "description": "The branch name in the new-session panel was a dead label: the core offers no way to say which branch a Session is about. This patch turns it into a menu that lists local branches and, for the chosen one, finds the checkout that already holds it (creating a worktree when there is none) and opens the Session in that directory, carrying the typed draft along. Choosing a branch never checks out inside the current directory, so the files you are editing are left alone. Uninstall once the core can pick a branch directory itself."
+    "description": "The branch name in the new-session panel was a dead label: the core offers no way to say which branch a Session is about. This patch turns it into a menu that lists local branches and, for the chosen one, finds the checkout that already holds it (creating a worktree when there is none) and points this Session's working directory at it. The Session, its project, its workspace and the typed draft all stay; the current directory is never checked out. Uninstall once the core can pick a branch directory itself."
   }
 }

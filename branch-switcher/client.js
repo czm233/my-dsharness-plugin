@@ -87,7 +87,7 @@ window.__ModuleLoader__.load({
       return typeof error === 'string' && error !== '' ? error : '切换失败';
     }
 
-    function BranchSwitcher({ sessionId, openIn, input }) {
+    function BranchSwitcher({ sessionId }) {
       const [state, setState] = React.useState(null);
       const [open, setOpen] = React.useState(false);
       const [anchor, setAnchor] = React.useState(null);
@@ -110,8 +110,8 @@ window.__ModuleLoader__.load({
       if (!state || !state.ok) return null;
       const name = state.branch || (state.commit ? state.commit : 'HEAD');
 
-      // 选分支 = 让这个会话在那个分支的检出目录里开：分支已有工作树就用它，
-      // 没有就由宿主为它建一条。目录里不做 checkout，本会话的文件不会被动。
+      // 选分支 = 让这个会话在那个分支的检出目录里工作：分支已有工作树就用它，
+      // 没有就由宿主为它建一条。会话、工作区、草稿都不动，当前目录也不 checkout。
       const pick = (branch) => {
         if (branch === state.branch || busy) return;
         setBusy(true);
@@ -119,11 +119,11 @@ window.__ModuleLoader__.load({
         rpc({ action: 'switch', sessionId, branch })
           .then((result) => {
             if (!result.ok) throw new Error(errorText(result.error));
-            return openIn(result.path, input && typeof input.draft === 'string' ? input.draft : '').catch((cause) => {
-              throw new Error(cause && cause.message ? cause.message : String(cause));
-            });
+            setState((previous) => ({ ...(previous || {}), branch: result.branch }));
+            load();
+            setBusy(false);
+            setOpen(false);
           })
-          .then(() => { setBusy(false); setOpen(false); })
           .catch((cause) => { setBusy(false); setError(cause && cause.message ? cause.message : String(cause)); });
       };
 
@@ -218,25 +218,8 @@ window.__ModuleLoader__.load({
               inject: (sessionId) => ({ sessionId }),
             },
             (props) => {
-              // 草稿是每个会话各自的内存状态：换到另一条分支的目录等于换一个会话，
-              // 已经打好的文字要跟着过去，否则选分支会把提示词吃掉。
-              // 这个 hook 每次都调用，sessionId 缺失时只是不渲染。
-              const readInput = typeof props.useInput === 'function' ? props.useInput : () => undefined;
-              const input = readInput((snapshot) => snapshot);
               if (!props.sessionId) return null;
-              return h(BranchSwitcher, {
-                sessionId: props.sessionId,
-                input,
-                openIn: async (target, draft) => {
-                  const workspaces = typeof ctx.get === 'function' ? ctx.get('workspaces') : undefined;
-                  const ui = typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : undefined;
-                  if (!workspaces || typeof workspaces.create !== 'function') throw new Error('workspace-unavailable');
-                  if (!ui || typeof ui.startSession !== 'function') throw new Error('workspace-unavailable');
-                  const workspace = await workspaces.create({ path: target });
-                  if (!workspace || !workspace.workspaceId) throw new Error('workspace-unavailable');
-                  ui.startSession(workspace.workspaceId, draft === '' ? undefined : { prompt: draft, whenDraftExists: 'replace' });
-                },
-              });
+              return h(BranchSwitcher, { sessionId: props.sessionId });
             },
           ),
         );

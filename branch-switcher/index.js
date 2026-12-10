@@ -134,8 +134,31 @@ function validSessionId(value) {
   return typeof value === 'string' && value !== '' && value.length <= 128 && !value.includes('/')
 }
 
-/** Project path recorded for a session, '' when the store cannot tell. */
+/** The live Session behind an id, when the store still has it. */
+function liveSession(ctx, sessionId) {
+  try {
+    const sessions = typeof ctx.get === 'function' ? ctx.get('sessions') : undefined
+    const session = sessions && typeof sessions.get === 'function' ? sessions.get(sessionId) : undefined
+    return session && typeof session.append === 'function' ? session : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Directory a session currently works in: the live working-directory
+ * projection first (it is what the model and the tools use), the stored
+ * record second.
+ */
 async function sessionCwd(ctx, sessionId) {
+  try {
+    const session = liveSession(ctx, sessionId)
+    const owner = session === undefined ? undefined : ctx.get('workingDirectory')
+    const projected = owner && typeof owner.get === 'function' ? owner.get(session) : undefined
+    if (typeof projected === 'string' && projected.startsWith('/') && !projected.includes('\0')) return projected
+  } catch {
+    /* 投影读不到就退回记录 */
+  }
   try {
     const query = typeof ctx.get === 'function' ? ctx.get('sessionQuery') : undefined
     const snapshot = query && typeof query.readSession === 'function' ? await query.readSession(sessionId) : null
@@ -145,6 +168,30 @@ async function sessionCwd(ctx, sessionId) {
     /* 查不到就当没有 */
   }
   return ''
+}
+
+/**
+ * Point the session at another directory without touching the workspace list,
+ * the session list, or any other checkout.
+ *
+ * 已经开跑的会话走官方的 workingDirectory.set（与内置 cd 工具同一条路）；
+ * 还没发第一条消息的会话没有 agent，只能把同一条 durable 事件写进会话日志——
+ * 第一次组装系统提示时 workingDirectory 读到的就是这个目录。
+ */
+async function setSessionDirectory(ctx, sessionId, target) {
+  const session = liveSession(ctx, sessionId)
+  if (session === undefined) return { ok: false, error: 'no-session' }
+  const owner = ctx.get('workingDirectory')
+  const current = owner && typeof owner.get === 'function' ? owner.get(session) : undefined
+  if (current === target) return { ok: true, moved: false }
+  const agents = typeof ctx.get === 'function' ? ctx.get('agents') : undefined
+  const agent = agents && typeof agents.get === 'function' ? agents.get(sessionId) : undefined
+  if (agent !== undefined && owner && typeof owner.set === 'function') {
+    await owner.set(agent, target)
+    return { ok: true, moved: true }
+  }
+  session.append('working-directory/change', { cwd: target })
+  return { ok: true, moved: true }
 }
 
 function json(body, status = 200) {
@@ -183,8 +230,13 @@ export function apply(ctx) {
             if (body.action === 'switch') {
               if (typeof body.branch !== 'string') return json({ error: 'bad-branch' }, 400)
               const result = await prepare(cwd, body.branch)
-              logEvent({ event: 'switch', data: { ok: result.ok, branch: body.branch, ...(result.ok ? { path: result.path, created: result.created } : { error: result.error }) } })
-              return json(result)
+              if (!result.ok) {
+                logEvent({ event: 'switch', data: { ok: false, branch: body.branch, error: result.error } })
+                return json(result)
+              }
+              const moved = await setSessionDirectory(ctx, body.sessionId, result.path)
+              logEvent({ event: 'switch', data: { ok: moved.ok, branch: body.branch, path: result.path, created: result.created, moved: moved.ok ? moved.moved : false, ...(moved.ok ? {} : { error: moved.error }) } })
+              return json(moved.ok ? result : moved)
             }
             return json({ error: 'unknown-action' }, 400)
           } catch {
