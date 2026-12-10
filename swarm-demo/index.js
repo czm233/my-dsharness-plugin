@@ -199,10 +199,13 @@ async function startDemo({ dir, url, open = true }, logger) {
 
   const sid = `s${Date.now().toString(36)}${++seq}`
   const port = await pickPort()
-  const config = { sid, ctl: `http://127.0.0.1:${control.port}`, mode }
+  // 控制通道走演示页自己的同源地址：不跨端口、不受跨域限制，
+  // 页面换标签/换窗口都不会因为「记着旧端口」而失联。
+  const ctlUrl = `http://127.0.0.1:${control.port}`
+  const config = { sid, ctl: '', mode }
   const server = mode === 'live'
-    ? await serveProxy(url, port, { config })
-    : await serveDir(watchRoot, port, { config })
+    ? await serveProxy(url, port, { config, ctl: ctlUrl })
+    : await serveDir(watchRoot, port, { config, ctl: ctlUrl })
 
   const demoUrl = `http://127.0.0.1:${port}/`
   const session = {

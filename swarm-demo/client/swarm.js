@@ -11,7 +11,8 @@
   const cfg = window.__SWARM;
   if (!cfg || !cfg.sid) return;
   const sid = cfg.sid;
-  const CTL = String(cfg.ctl || 'http://127.0.0.1:10430').replace(/\/$/, '');
+  // 空串 = 同源（推荐）：状态走演示页自己的地址，不怕端口变、不受跨域限制
+  const CTL = String(cfg.ctl == null ? '' : cfg.ctl).replace(/\/$/, '');
   const MODE = cfg.mode === 'static' ? 'static' : 'live';
 
   const SNAP_KEY = '__swarm_snap__' + location.pathname;

@@ -70,6 +70,35 @@ export function inject(html, config) {
   return html + tag
 }
 
+// 演示页上的 /swarm/* 一律转发给控制服务：同源、无跨域、端口永远对得上
+function forwardToCtl(req, res, ctl, url, opts) {
+  if (!ctl) {
+    res.writeHead(503, { 'content-type': 'application/json' })
+    return res.end('{"active":false}')
+  }
+  const u = new URL(ctl)
+  const rq = httpRequest({
+    hostname: u.hostname, port: u.port, method: req.method,
+    path: url.pathname + url.search,
+    headers: { ...req.headers, host: u.host, origin: ctl }
+  }, upstream => {
+    if (opts?.noCache !== false) res.setHeader('cache-control', 'no-store')
+    res.writeHead(upstream.statusCode || 502, {
+      'content-type': upstream.headers['content-type'] || 'application/json',
+      'access-control-allow-origin': '*',
+      'cache-control': 'no-store'
+    })
+    upstream.pipe(res)
+  })
+  rq.on('error', () => {
+    try {
+      res.writeHead(502, { 'content-type': 'application/json', 'access-control-allow-origin': '*' })
+      res.end('{"active":false}')
+    } catch { /* ignore */ }
+  })
+  req.pipe(rq)
+}
+
 function sendClient(res) {
   res.writeHead(200, {
     'content-type': 'text/javascript; charset=utf-8',
@@ -85,6 +114,7 @@ export function serveDir(dir, port, opts = {}) {
     try {
       const url = new URL(req.url, 'http://127.0.0.1')
       if (url.pathname === '/__swarm.js') return sendClient(res)
+      if (url.pathname.startsWith('/swarm/')) return forwardToCtl(req, res, opts.ctl, url)
       let rel = decodeURIComponent(url.pathname)
       if (rel.endsWith('/')) rel += 'index.html'
       const file = normalize(join(root, rel))
@@ -132,6 +162,7 @@ export function serveProxy(targetUrl, port, opts = {}) {
   const server = createServer((req, res) => {
     const url = new URL(req.url || '/', 'http://127.0.0.1')
     if (url.pathname === '/__swarm.js') return sendClient(res)
+    if (url.pathname.startsWith('/swarm/')) return forwardToCtl(req, res, opts.ctl, url)
 
     const headers = { ...req.headers, host: target.host }
     delete headers['accept-encoding']
