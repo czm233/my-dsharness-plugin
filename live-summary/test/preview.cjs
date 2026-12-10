@@ -22,6 +22,7 @@ function html(node) {
   if (typeof node === 'string' || typeof node === 'number') return esc(node)
   if (Array.isArray(node)) return node.map(html).join('')
   if (typeof node.tag === 'function') return html(node.tag(node.props))
+  if (node.tag === 'fragment') return html(node.children)
   const tag = typeof node.tag === 'string' ? node.tag : 'div'
   const props = node.props || {}
   const attrs = []
@@ -72,6 +73,7 @@ async function main() {
     useMemo: (fn) => fn(),
     useCallback: (fn) => fn,
     useSyncExternalStore: (_subscribe, get) => get(),
+    Fragment: 'fragment',
   }
   let captured = null
   const timers = []
@@ -142,7 +144,7 @@ async function main() {
 --dsw-alias-label-quaternary:${tokens.quaternary};--dsw-alias-bg-layer-2:${tokens.bg};
 --dsw-alias-border-l3:${tokens.border};--dsw-alias-border-l2:${tokens.borderL2};--dsw-alias-border-l1:${tokens.borderL1};
 --dsw-alias-fill-tsp-secondary:${tokens.fill};--dsw-font-xs-13:13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
-*{box-sizing:border-box}body{margin:0;width:392px;height:${idle ? 360 : 400}px;background:${tokens.page};
+*{box-sizing:border-box}body{margin:0;width:404px;height:${idle ? 360 : 420}px;background:${tokens.page};
 display:flex;align-items:flex-start;justify-content:flex-end;padding:14px;
 font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
 ${css}
@@ -151,8 +153,8 @@ ${css}
 
   const htmlPath = path.join(os.tmpdir(), 'live-summary-preview.html')
   fs.writeFileSync(htmlPath, page, 'utf8')
-  const width = 392
-  const height = idle ? 360 : 400
+  const width = 404
+  const height = idle ? 360 : 420
   execFileSync(CHROME, [
     '--headless=new', '--disable-gpu', '--hide-scrollbars',
     `--window-size=${width},${height}`, '--force-device-scale-factor=2',

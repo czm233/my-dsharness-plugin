@@ -16,7 +16,7 @@ window.__ModuleLoader__.load({
     const SETTINGS_URL = '/api/live-summary/settings'
     const LOG_URL = '/api/live-summary/log'
 
-    const WIDTH = 336
+    const WIDTH = 348
     const GAP = 16
     const POLL_MS = 1500
 
@@ -71,39 +71,58 @@ window.__ModuleLoader__.load({
 
     const CSS = `
 .ls_card{position:absolute;z-index:3;display:flex;flex-direction:column;box-sizing:border-box;
-  width:${WIDTH}px;max-height:calc(100% - 24px);border-radius:14px;overflow:hidden;
+  width:${WIDTH}px;max-height:calc(100% - 24px);border-radius:16px;overflow:hidden;
   border:1px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-2,#fff);
-  box-shadow:0 16px 40px rgba(0,0,0,.18);pointer-events:auto;color:var(--dsw-alias-label-primary);
+  box-shadow:0 20px 48px rgba(0,0,0,.16),0 2px 6px rgba(0,0,0,.05);pointer-events:auto;
+  color:var(--dsw-alias-label-primary);
   font:var(--dsw-font-xs-13,13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif)}
-.ls_head{flex:none;height:38px;display:flex;align-items:center;gap:8px;padding:0 6px 0 14px;
+.ls_head{flex:none;height:40px;display:flex;align-items:center;gap:8px;padding:0 6px 0 14px;
   border-bottom:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));
   cursor:grab;user-select:none;-webkit-user-select:none}
 .ls_head[data-dragging]{cursor:grabbing}
-.ls_title{flex:1;min-width:0;font-size:12.5px;font-weight:600;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ls_title{flex:1;min-width:0;font-size:13.5px;font-weight:600;line-height:1.4;letter-spacing:.01em;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ls_actions{flex:none;display:flex;align-items:center;gap:2px}
-.ls_btn{width:28px;height:28px;border:0;border-radius:8px;background:transparent;padding:0;margin:0;
-  display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary);cursor:pointer}
+.ls_btn{width:28px;height:28px;border:0;border-radius:9px;background:transparent;padding:0;margin:0;
+  display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary);cursor:pointer;
+  transition:background .12s ease,color .12s ease}
 .ls_btn:hover{background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.06));color:var(--dsw-alias-label-primary)}
 .ls_btn[data-spin] svg{animation:ls_spin .9s linear infinite}
 @keyframes ls_spin{to{transform:rotate(360deg)}}
-.ls_body{flex:1;min-height:0;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:13px}
-.ls_sec{display:flex;flex-direction:column;gap:3px}
-.ls_label{font-size:11px;font-weight:600;line-height:1.4;color:var(--dsw-alias-label-tertiary)}
-.ls_text{font-size:12.5px;line-height:1.6;color:var(--dsw-alias-label-primary);white-space:pre-wrap;word-break:break-word}
-.ls_sec[data-sec=now] .ls_text{font-size:13px}
-.ls_list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:3px}
-.ls_item{position:relative;padding-left:12px;font-size:12.5px;line-height:1.6;word-break:break-word}
-.ls_item::before{content:'';position:absolute;left:2px;top:.62em;width:4px;height:4px;border-radius:50%;
-  background:var(--dsw-alias-label-quaternary,#c2c6cf)}
+.ls_body{flex:1;min-height:0;overflow:auto;padding:13px 15px 13px;display:flex;flex-direction:column;gap:15px}
+.ls_sec.ls_row{flex-direction:row;align-items:center;gap:9px}
+.ls_now{display:flex;flex-direction:column;gap:5px;padding:12px 13px 13px;border-radius:12px;
+  background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.045));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-business-primary,#4d6bfe) 10%, transparent);
+  background:color-mix(in srgb, var(--dsw-alias-state-business-primary,#4d6bfe) 8%, transparent)}
+.ls_sec{display:flex;flex-direction:column;gap:5px}
+.ls_label{font-size:10.5px;font-weight:600;line-height:1.4;letter-spacing:.06em;
+  color:var(--dsw-alias-label-tertiary)}
+.ls_text{font-size:13px;line-height:1.68;color:var(--dsw-alias-label-primary);white-space:pre-wrap;word-break:break-word}
+.ls_list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px}
+.ls_item{position:relative;padding-left:17px;font-size:12.5px;line-height:1.6;word-break:break-word;
+  color:var(--dsw-alias-label-secondary)}
+.ls_item::before{content:'';position:absolute;left:2px;top:.5em;width:8px;height:5px;
+  border-left:1.8px solid var(--dsw-alias-label-tertiary,#81858c);
+  border-bottom:1.8px solid var(--dsw-alias-label-tertiary,#81858c);
+  transform:rotate(-45deg)}
 .ls_none{font-size:12.5px;line-height:1.6;color:var(--dsw-alias-label-tertiary)}
 .ls_err{font-size:11.5px;line-height:1.5;color:#d24b4b;word-break:break-word}
 .ls_foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;
-  padding:7px 14px;border-top:1px solid var(--dsw-alias-border-l1,#0000000d);
+  padding:8px 14px;border-top:1px solid var(--dsw-alias-border-l1,#0000000d);
   font-size:11px;line-height:1.4;color:var(--dsw-alias-label-tertiary)}
-.ls_state{display:flex;align-items:center;gap:5px;min-width:0}
-.ls_dot{flex:none;width:6px;height:6px;border-radius:50%;background:#22c55e}
+.ls_state{display:flex;align-items:center;gap:6px;min-width:0}
+.ls_dot{position:relative;flex:none;width:7px;height:7px;border-radius:50%;background:#22c55e}
 .ls_dot[data-running]{background:var(--dsw-alias-state-business-primary,#4d6bfe)}
+.ls_dot[data-running]::after{content:'';position:absolute;inset:-3px;border-radius:50%;
+  border:1.5px solid var(--dsw-alias-state-business-primary,#4d6bfe);opacity:.35;
+  animation:ls_pulse 1.8s ease-out infinite}
+@keyframes ls_pulse{0%{transform:scale(.55);opacity:.45}70%{transform:scale(1.25);opacity:0}100%{opacity:0}}
 .ls_time{flex:none;font-variant-numeric:tabular-nums}
+.ls_track{position:absolute;left:0;right:0;bottom:0;height:3px;overflow:hidden;
+  background:var(--dsw-alias-border-l1,rgba(0,0,0,.05))}
+.ls_bar{display:block;height:100%;background:var(--dsw-alias-state-business-primary,#4d6bfe);
+  opacity:.8;transition:width .3s linear}
 .ls_set{display:flex;flex-direction:column;gap:10px;padding:2px 0}
 .ls_setRow{display:flex;align-items:center;gap:10px}
 .ls_setLabel{flex:none;width:64px;font-size:12px;color:var(--dsw-alias-label-secondary)}
@@ -453,28 +472,36 @@ window.__ModuleLoader__.load({
       const countdown = running && !loading && nextAt > 0
         ? t('foot.next').replace('{n}', String(nextIn))
         : null
+      const intervalSec = Math.max(1, Math.round((Number(view?.interval) || 30000) / 1000))
+      const progress = running && !loading && nextAt > 0
+        ? Math.min(100, Math.max(0, (nextIn / intervalSec) * 100))
+        : null
       const done = Array.isArray(view?.done) ? view.done : []
       const block = typeof view?.block === 'string' ? view.block : ''
 
       const body = view === null
         ? h('div', { className: 'ls_sec' }, h('div', { className: 'ls_none' }, t('state.starting')))
         : h(React.Fragment, null,
-          h('div', { className: 'ls_sec', 'data-sec': 'now' },
+          h('div', { className: 'ls_now', 'data-sec': 'now' },
             h('span', { className: 'ls_label' }, t('section.now')),
             view.now.length > 0
               ? h('div', { className: 'ls_text' }, view.now)
               : h('div', { className: 'ls_none' }, t('none'))),
-          h('div', { className: 'ls_sec', 'data-sec': 'done' },
-            h('span', { className: 'ls_label' }, t('section.done')),
-            done.length === 0
-              ? h('div', { className: 'ls_none' }, t('none'))
-              : h('ul', { className: 'ls_list' },
+          done.length === 0
+            ? h('div', { className: 'ls_sec ls_row', 'data-sec': 'done' },
+              h('span', { className: 'ls_label' }, t('section.done')),
+              h('span', { className: 'ls_none' }, t('none')))
+            : h('div', { className: 'ls_sec', 'data-sec': 'done' },
+              h('span', { className: 'ls_label' }, t('section.done')),
+              h('ul', { className: 'ls_list' },
                 done.map((item, index) => h('li', { key: `d${index}`, className: 'ls_item' }, item)))),
-          h('div', { className: 'ls_sec', 'data-sec': 'block' },
-            h('span', { className: 'ls_label' }, t('section.block')),
-            block.length === 0
-              ? h('div', { className: 'ls_none' }, t('none'))
-              : h('div', { className: 'ls_text' }, block)),
+          block.length === 0
+            ? h('div', { className: 'ls_sec ls_row', 'data-sec': 'block' },
+              h('span', { className: 'ls_label' }, t('section.block')),
+              h('span', { className: 'ls_none' }, t('none')))
+            : h('div', { className: 'ls_sec', 'data-sec': 'block' },
+              h('span', { className: 'ls_label' }, t('section.block')),
+              h('div', { className: 'ls_text' }, block)),
           error !== null
             ? h('div', { className: 'ls_err', title: String(error) }, t('state.failed').replace('{msg}', String(error).slice(0, 80)))
             : null)
@@ -530,7 +557,10 @@ window.__ModuleLoader__.load({
           h('span', { className: 'ls_state' },
             h('span', { className: 'ls_dot', 'data-running': running ? '' : undefined }),
             h('span', null, status)),
-          countdown === null ? null : h('span', { className: 'ls_time' }, countdown)))
+          countdown === null ? null : h('span', { className: 'ls_time' }, countdown)),
+      progress === null
+        ? null
+        : h('span', { className: 'ls_track' }, h('span', { className: 'ls_bar', style: { width: `${Math.round(progress)}%` } })))
     }
 
     function LiveSummarySettings({ ctx, t, catalog }) {
