@@ -145,6 +145,9 @@ export function serveDir(dir, port, opts = {}) {
 
 function stripHeaders(headers) {
   const out = { ...headers }
+  // HTML 绝不能进缓存：里面带着本次会话的 sid，用缓存里那份就会连到已经没了的会话
+  delete out['etag']
+  delete out['last-modified']
   delete out['content-security-policy']
   delete out['content-security-policy-report-only']
   delete out['content-encoding']
@@ -166,6 +169,8 @@ export function serveProxy(targetUrl, port, opts = {}) {
 
     const headers = { ...req.headers, host: target.host }
     delete headers['accept-encoding']
+    delete headers['if-none-match']
+    delete headers['if-modified-since']
 
     const upstream = req_({
       protocol: target.protocol,
@@ -181,7 +186,11 @@ export function serveProxy(targetUrl, port, opts = {}) {
         up.on('data', c => chunks.push(c))
         up.on('end', () => {
           const body = inject(Buffer.concat(chunks).toString('utf8'), opts.config)
-          res.writeHead(up.statusCode || 200, { ...stripHeaders(up.headers), 'content-type': type })
+          res.writeHead(up.statusCode || 200, {
+            ...stripHeaders(up.headers),
+            'content-type': type,
+            'cache-control': 'no-store, no-cache, must-revalidate'
+          })
           res.end(body)
         })
         up.on('error', () => { try { res.destroy() } catch { /* ignore */ } })
