@@ -103,8 +103,9 @@ function startControlServer(port = CONTROL_PORT) {
 }
 
 function openChrome(url) {
-  // open -a 在这台机器上不生效（Chrome 已由上别处启动时不接 URL 打开事件），
-  // 直接让 Chrome 自己开一个标签页并切过去；失败再退回 open。
+  // 开标签页这件事在不同启动方式下表现不同（open -a 可能完全不接 URL 打开事件；
+  // 直接从宿主进程发 AppleEvent 可能缺少自动化授权）。这里走 /bin/sh 起 osascript，
+  // 与终端里手动执行等价，并把失败原因落到日志里，便于自查。
   const script = [
     'tell application "Google Chrome"',
     '  if (count of windows) = 0 then make new window',
@@ -115,11 +116,16 @@ function openChrome(url) {
     '  activate',
     'end tell'
   ].join('\n')
-  const child = spawn('osascript', ['-e', script], { detached: true, stdio: 'ignore' })
-  child.on('error', () => {
-    spawn('open', ['-a', 'Google Chrome', url], { detached: true, stdio: 'ignore' }).unref()
-  })
-  child.unref()
+  const logFile = joinPath(tmpdir(), 'swarm-demo-open.log')
+  const cmd = `osascript -e ${shellQuote(script)} 2>>${shellQuote(logFile)} || open -a "Google Chrome" ${shellQuote(url)} 2>>${shellQuote(logFile)}`
+  try {
+    const child = spawn('/bin/sh', ['-c', cmd], { detached: true, stdio: 'ignore' })
+    child.unref()
+  } catch { /* ignore */ }
+}
+
+function shellQuote(v) {
+  return `'${String(v).replace(/'/g, `'\\''`)}'`
 }
 
 /* 演示收工时关掉自己开的那个标签。只匹配完整 URL、只往前扫着关，不碰别的标签。 */
