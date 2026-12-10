@@ -555,7 +555,8 @@
 
   // 把一批块重新演一遍（只这几块，不动其他内容）
   function animateSubset(list) {
-    if (!list || !list.length || document.hidden) return;
+    if (!list || !list.length) return;
+    if (document.hidden) { deferredFresh = list.concat(deferredFresh); return; }
     for (const it of list) {
       const n = nodes.get(it.key);
       if (n) { n.remove(); nodes.delete(it.key) }
@@ -563,7 +564,8 @@
     }
     queue = list.slice().sort((a, b) => a.y - b.y || a.x - b.x);
     drawnCount = 0;
-    deadline = Date.now() + Math.max(8000, list.length * 420);
+    serial = true; // 补演的也是增量：一个个画
+    deadline = Date.now() + Math.max(8000, list.length * 800);
     settled = false;
     pump();
   }
