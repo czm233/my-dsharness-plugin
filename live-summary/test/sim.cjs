@@ -170,12 +170,17 @@ async function main() {
   const liveTree = renderCard()
   const liveText = textOf(liveTree)
   check('three sections render', ['现在在做什么', '已完成', '卡点'].every((key) => liveText.includes(key)))
-  check('task line sits in the header', (() => {
+  check('title bar holds only the title', (() => {
     const nodes = []
     walk(liveTree, (node) => nodes.push(node))
-    const task = nodes.find((node) => node.props?.className === 'ls_task')
     const head = nodes.find((node) => node.props?.className === 'ls_head')
-    return task !== undefined && task.children?.[0] === '把浮窗接上真实摘要' && head !== undefined
+    return head !== undefined && head.children?.length === 2
+  })())
+  check('the task no longer shows in the title bar', !liveText.includes('把浮窗接上真实摘要'))
+  check('a working session marks its dot', (() => {
+    const nodes = []
+    walk(liveTree, (node) => nodes.push(node))
+    return nodes.some((node) => node.props?.className === 'ls_dot' && node.props['data-running'] === '')
   })())
   check('done items render', liveText.includes('读完事件格式'))
   check('empty block shows 暂无', liveText.includes('暂无'))

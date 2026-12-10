@@ -75,15 +75,12 @@ window.__ModuleLoader__.load({
   border:1px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-2,#fff);
   box-shadow:0 16px 40px rgba(0,0,0,.18);pointer-events:auto;color:var(--dsw-alias-label-primary);
   font:var(--dsw-font-xs-13,13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif)}
-.ls_head{flex:none;display:flex;align-items:flex-start;gap:8px;padding:10px 6px 9px 14px;
+.ls_head{flex:none;height:38px;display:flex;align-items:center;gap:8px;padding:0 6px 0 14px;
   border-bottom:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));
   cursor:grab;user-select:none;-webkit-user-select:none}
 .ls_head[data-dragging]{cursor:grabbing}
-.ls_titles{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.ls_title{font-size:12.5px;font-weight:600;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ls_task{font-size:11.5px;line-height:1.4;color:var(--dsw-alias-label-tertiary);
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ls_actions{flex:none;display:flex;align-items:center;gap:2px;margin-top:-4px}
+.ls_title{flex:1;min-width:0;font-size:12.5px;font-weight:600;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ls_actions{flex:none;display:flex;align-items:center;gap:2px}
 .ls_btn{width:28px;height:28px;border:0;border-radius:8px;background:transparent;padding:0;margin:0;
   display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary);cursor:pointer}
 .ls_btn:hover{background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.06));color:var(--dsw-alias-label-primary)}
@@ -105,7 +102,7 @@ window.__ModuleLoader__.load({
   font-size:11px;line-height:1.4;color:var(--dsw-alias-label-tertiary)}
 .ls_state{display:flex;align-items:center;gap:5px;min-width:0}
 .ls_dot{flex:none;width:6px;height:6px;border-radius:50%;background:#22c55e}
-.ls_dot[data-idle]{background:var(--dsw-alias-label-quaternary,#c2c6cf)}
+.ls_dot[data-running]{background:var(--dsw-alias-state-business-primary,#4d6bfe)}
 .ls_time{flex:none;font-variant-numeric:tabular-nums}
 .ls_set{display:flex;flex-direction:column;gap:10px;padding:2px 0}
 .ls_setRow{display:flex;align-items:center;gap:10px}
@@ -456,7 +453,6 @@ window.__ModuleLoader__.load({
       const countdown = running && !loading && nextAt > 0
         ? t('foot.next').replace('{n}', String(nextIn))
         : null
-      const taskText = view?.task ?? ''
       const done = Array.isArray(view?.done) ? view.done : []
       const block = typeof view?.block === 'string' ? view.block : ''
 
@@ -504,9 +500,7 @@ window.__ModuleLoader__.load({
         onPointerUp: onHeaderPointerUp,
         onPointerCancel: onHeaderPointerUp,
       },
-      h('div', { className: 'ls_titles' },
-        h('span', { className: 'ls_title' }, t('card.title')),
-        taskText.length > 0 ? h('span', { className: 'ls_task', title: taskText }, taskText) : null),
+      h('span', { className: 'ls_title' }, t('card.title')),
       h('div', { className: 'ls_actions' },
         h('button', {
           type: 'button',
@@ -534,7 +528,7 @@ window.__ModuleLoader__.load({
         ? null
         : h('div', { className: 'ls_foot' },
           h('span', { className: 'ls_state' },
-            h('span', { className: 'ls_dot', 'data-idle': running ? undefined : '' }),
+            h('span', { className: 'ls_dot', 'data-running': running ? '' : undefined }),
             h('span', null, status)),
           countdown === null ? null : h('span', { className: 'ls_time' }, countdown)))
     }
