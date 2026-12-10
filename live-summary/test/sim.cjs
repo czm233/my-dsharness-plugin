@@ -114,10 +114,17 @@ async function main() {
   const mod = captured.factory((id) => (id === 'react' ? React : {}))
   check('exports apply', typeof mod.apply === 'function')
 
+  const dict = {
+    'menu.open': '实时总结', 'card.title': '实时总结', 'section.now': '现在在做什么', 'section.done': '已完成',
+    'section.block': '卡点', 'state.running': '运行中', 'state.loading': '更新中…', 'state.idle': '已空闲 {n} 分钟',
+    'none': '暂无', refresh: '立刻更新', close: '关闭', 'foot.next': '{n} 秒后更新',
+    'foot.lastUpdate': '上次更新 {time}', openFailed: '打不开',
+  }
   const locale = {
     register() {},
-    bind: () => (key) => key,
+    bind: () => (key) => dict[key] ?? key,
   }
+  const t = (key) => dict[key] ?? key
   const menuRegistrations = []
   const openedSessions = []
   const ctx = {
@@ -151,12 +158,12 @@ async function main() {
   const menu = menuRegistrations.find((entry) => entry.id === 'live-summary.summary')
   check('session row menu registered', menu !== undefined && menu.target === 'session')
   const items = menu === undefined ? [] : menu.resolve({ sessionId: 's1' })
-  check('menu item is 实时总结', items.length === 1 && items[0].label === 'menu.open')
+  check('menu item is 实时总结', items.length === 1 && items[0].label === '实时总结')
   check('menu stays empty without a session id', menu !== undefined && menu.resolve({}).length === 0)
 
   const cardSlot = slots.find((slot) => slot.entry.id === '@local/live-summary/card')
   const renderCard = () => {
-    let tree = cardSlot.component({ t: (key) => key })
+    let tree = cardSlot.component({ t })
     while (tree !== null && typeof tree.tag === 'function') tree = tree.tag(tree.props)
     return tree
   }
@@ -172,19 +179,22 @@ async function main() {
   walk(tree, (node) => nodes.push(node))
   const text = textOf(tree)
   check('card renders', nodes.some((node) => node.props?.className === 'ls_card'))
-  check('three section labels', ['section.now', 'section.done', 'section.block'].every((key) => text.includes(key)))
+  check('three section labels', ['现在在做什么', '已完成', '卡点'].every((key) => text.includes(key)))
   check('task line sits under the title', nodes.some((node) => node.props?.className === 'ls_task' && node.props.title.includes('浮窗')))
   check('done items are a list', nodes.filter((node) => node.props?.className === 'ls_item').length === 3)
-  check('empty block shows 暂无', text.includes('none'))
-  check('footer says running', text.includes('state.running'))
-  check('footer has a clock', nodes.some((node) => node.props?.className === 'ls_time' && /\d{2}:\d{2}:\d{2}/.test(textOf(node))))
+  check('empty block shows 暂无', text.includes('暂无'))
+  check('footer says running', text.includes('运行中'))
+  check('footer counts down to the next update', nodes.some((node) => node.props?.className === 'ls_time' && /秒后更新/.test(textOf(node))))
+  check('countdown tooltip keeps the last stamp', nodes.some((node) => node.props?.className === 'ls_time' && /上次更新 \d{2}:\d{2}:\d{2}/.test(String(node.props.title))))
+  check('header is separated from the body', styles[0].textContent.includes('border-bottom:1px solid var(--dsw-alias-border-l2'))
 
   // Refresh: loading flips the footer, then the clock is re-stamped.
   const oldStamp = state.cards.get('s1').updatedAt
-  nodes.find((node) => node.props?.['aria-label'] === 'refresh').props.onClick()
+  nodes.find((node) => node.props?.['aria-label'] === '立刻更新').props.onClick()
   check('refresh marks the card busy', mod.__test.cardOf('s1').loading === true)
   const loadingTree = renderCard()
-  check('busy footer says 更新中…', textOf(loadingTree).includes('state.loading'))
+  check('busy footer says 更新中…', textOf(loadingTree).includes('更新中…'))
+  check('countdown hides while updating', !/秒后更新/.test(textOf(loadingTree)))
   check('busy button spins', (() => {
     const list = []
     walk(loadingTree, (node) => list.push(node))
@@ -204,7 +214,8 @@ async function main() {
   card.running = false
   card.updatedAt = Date.now() - 3 * 60_000
   const idleTree = renderCard()
-  check('idle footer shows the idle time', textOf(idleTree).includes('state.idle'))
+  check('idle footer shows the idle time', /已空闲 3 分钟/.test(textOf(idleTree)))
+  check('idle has no countdown', !/秒后更新/.test(textOf(idleTree)))
   check('idle dot goes grey', (() => {
     const list = []
     walk(idleTree, (node) => list.push(node))
@@ -215,7 +226,7 @@ async function main() {
   const closeButton = (() => {
     const list = []
     walk(idleTree, (node) => list.push(node))
-    return list.find((node) => node.props?.['aria-label'] === 'close')
+    return list.find((node) => node.props?.['aria-label'] === '关闭')
   })()
   closeButton.props.onClick()
   check('close drops the card', mod.__test.cardOf('s1') === null)

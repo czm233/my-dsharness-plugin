@@ -26,6 +26,7 @@ window.__ModuleLoader__.load({
     const WIDTH = 336
     const GAP = 16
     const REFRESH_MS = 700
+    const REFRESH_EVERY = 30_000
 
     const zh = {
       'menu.open': '实时总结',
@@ -38,7 +39,8 @@ window.__ModuleLoader__.load({
       'state.idle': '已空闲 {n} 分钟',
       'none': '暂无',
       'refresh': '立刻更新',
-      'foot.updated': '更新',
+      'foot.next': '{n} 秒后更新',
+      'foot.lastUpdate': '上次更新 {time}',
       'close': '关闭',
       'openFailed': '这个会话打不开（已归档的会话不能总结）',
     }
@@ -53,7 +55,8 @@ window.__ModuleLoader__.load({
       'state.idle': 'Idle {n} min',
       'none': 'None',
       'refresh': 'Update now',
-      'foot.updated': 'updated',
+      'foot.next': '{n}s to update',
+      'foot.lastUpdate': 'Updated {time}',
       'close': 'Close',
       'openFailed': 'This session cannot be opened (archived sessions cannot be summarised)',
     }
@@ -64,20 +67,21 @@ window.__ModuleLoader__.load({
   border:1px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-2,#fff);
   box-shadow:0 16px 40px rgba(0,0,0,.18);pointer-events:auto;color:var(--dsw-alias-label-primary);
   font:var(--dsw-font-xs-13,13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif)}
-.ls_head{flex:none;display:flex;align-items:flex-start;gap:8px;padding:11px 8px 7px 14px;
+.ls_head{flex:none;display:flex;align-items:flex-start;gap:8px;padding:10px 6px 9px 14px;
+  border-bottom:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));
   cursor:grab;user-select:none;-webkit-user-select:none}
 .ls_head[data-dragging]{cursor:grabbing}
 .ls_titles{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .ls_title{font-size:12.5px;font-weight:600;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ls_task{font-size:11.5px;line-height:1.4;color:var(--dsw-alias-label-tertiary);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ls_actions{flex:none;display:flex;align-items:center;gap:2px;margin-top:-5px}
+.ls_actions{flex:none;display:flex;align-items:center;gap:2px;margin-top:-4px}
 .ls_btn{width:28px;height:28px;border:0;border-radius:8px;background:transparent;padding:0;margin:0;
   display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary);cursor:pointer}
 .ls_btn:hover{background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.06));color:var(--dsw-alias-label-primary)}
 .ls_btn[data-spin] svg{animation:ls_spin .9s linear infinite}
 @keyframes ls_spin{to{transform:rotate(360deg)}}
-.ls_body{flex:1;min-height:0;overflow:auto;padding:2px 14px 12px;display:flex;flex-direction:column;gap:13px}
+.ls_body{flex:1;min-height:0;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:13px}
 .ls_sec{display:flex;flex-direction:column;gap:3px}
 .ls_label{font-size:11px;font-weight:600;line-height:1.4;color:var(--dsw-alias-label-tertiary)}
 .ls_text{font-size:12.5px;line-height:1.6;color:var(--dsw-alias-label-primary);white-space:pre-wrap;word-break:break-word}
@@ -314,6 +318,16 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
+      useEffect(() => {
+        if (sessionId === null) return
+        const timer = window.setInterval(() => {
+          const current = cardOf(sessionId)
+          if (current === null || current.running !== true || current.loading) return
+          if (Date.now() - current.updatedAt >= REFRESH_EVERY) refreshCard(sessionId)
+        }, 1000)
+        return () => { window.clearInterval(timer) }
+      }, [sessionId])
+
       if (sessionId === null || card === null) return null
       const band = bandOf(sessionId)
       if (band === null) return null
@@ -351,6 +365,7 @@ window.__ModuleLoader__.load({
 
       const idleMinutes = Math.max(0, Math.floor((Date.now() - card.updatedAt) / 60000))
       const idle = card.running !== true
+      const nextIn = Math.max(0, Math.ceil((card.updatedAt + REFRESH_EVERY - Date.now()) / 1000))
       const status = card.loading
         ? tr('state.loading')
         : (idle ? tr('state.idle').replace('{n}', String(idleMinutes)) : tr('state.running'))
@@ -414,7 +429,12 @@ window.__ModuleLoader__.load({
         h('span', { className: 'ls_state' },
           h('span', { className: 'ls_dot', 'data-idle': idle ? '' : undefined }),
           h('span', null, status)),
-        h('span', { className: 'ls_time' }, `${clockText(card.updatedAt)} ${tr('foot.updated')}`)))
+        card.running === true && card.loading !== true
+          ? h('span', {
+            className: 'ls_time',
+            title: tr('foot.lastUpdate').replace('{time}', clockText(card.updatedAt)),
+          }, tr('foot.next').replace('{n}', String(nextIn)))
+          : null))
     }
 
     // ---- diagnostics -------------------------------------------------------

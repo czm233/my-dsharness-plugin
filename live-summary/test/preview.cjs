@@ -118,6 +118,7 @@ async function main() {
   mod.apply(ctx)
   const cardSlot = slots.find((slot) => slot.entry.id === '@local/live-summary/card')
   mod.__test.openSessionCard(ctx, 's1', () => {})
+  if (!idle) mod.__test.cardOf('s1').updatedAt = Date.now() - 8000
   if (idle) {
     const card = mod.__test.cardOf('s1')
     card.running = false
@@ -127,21 +128,22 @@ async function main() {
   let tree = cardSlot.component({ t: (key) => ({
     'menu.open': '实时总结', 'card.title': '实时总结', 'section.now': '现在在做什么', 'section.done': '已完成',
     'section.block': '卡点', 'state.running': '运行中', 'state.loading': '更新中…', 'state.idle': '已空闲 {n} 分钟',
-    'none': '暂无', refresh: '立刻更新', close: '关闭', 'foot.updated': '更新', openFailed: '打不开',
+    'none': '暂无', refresh: '立刻更新', close: '关闭', 'foot.next': '{n} 秒后更新',
+    'foot.lastUpdate': '上次更新 {time}', openFailed: '打不开',
   }[key] ?? key) })
   while (tree !== null && typeof tree.tag === 'function') tree = tree.tag(tree.props)
 
   const tokens = dark
-    ? { primary: '#f5f6f7', tertiary: '#a3a7ad', quaternary: '#6b6f76', bg: '#2c2c2e', border: 'rgba(255,255,255,.16)', borderL1: 'rgba(255,255,255,.08)', fill: 'rgba(255,255,255,.08)', page: '#1b1b1d' }
-    : { primary: '#0f1115', tertiary: '#81858c', quaternary: '#adb2b8', bg: '#ffffff', border: 'rgba(0,0,0,.12)', borderL1: 'rgba(0,0,0,.05)', fill: 'rgba(0,0,0,.06)', page: '#f2f3f5' }
+    ? { primary: '#f5f6f7', tertiary: '#a3a7ad', quaternary: '#6b6f76', bg: '#2c2c2e', border: 'rgba(255,255,255,.16)', borderL1: 'rgba(255,255,255,.06)', borderL2: 'rgba(255,255,255,.14)', fill: 'rgba(255,255,255,.08)', page: '#1b1b1d' }
+    : { primary: '#0f1115', tertiary: '#81858c', quaternary: '#adb2b8', bg: '#ffffff', border: 'rgba(0,0,0,.12)', borderL1: 'rgba(0,0,0,.04)', borderL2: 'rgba(0,0,0,.1)', fill: 'rgba(0,0,0,.06)', page: '#f2f3f5' }
 
   const css = styles[0]?.textContent ?? ''
   const page = `<!doctype html><html><head><meta charset="utf-8"><style>
 :root{--dsw-alias-label-primary:${tokens.primary};--dsw-alias-label-tertiary:${tokens.tertiary};
 --dsw-alias-label-quaternary:${tokens.quaternary};--dsw-alias-bg-layer-2:${tokens.bg};
---dsw-alias-border-l3:${tokens.border};--dsw-alias-border-l1:${tokens.borderL1};
+--dsw-alias-border-l3:${tokens.border};--dsw-alias-border-l2:${tokens.borderL2};--dsw-alias-border-l1:${tokens.borderL1};
 --dsw-alias-fill-tsp-secondary:${tokens.fill};--dsw-font-xs-13:13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
-*{box-sizing:border-box}body{margin:0;width:392px;height:${idle ? 330 : 380}px;background:${tokens.page};
+*{box-sizing:border-box}body{margin:0;width:392px;height:${idle ? 360 : 400}px;background:${tokens.page};
 display:flex;align-items:flex-start;justify-content:flex-end;padding:14px;
 font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
 ${css}
@@ -151,7 +153,7 @@ ${css}
   const htmlPath = path.join(os.tmpdir(), 'live-summary-preview.html')
   fs.writeFileSync(htmlPath, page, 'utf8')
   const width = 392
-  const height = idle ? 330 : 380
+  const height = idle ? 360 : 400
   execFileSync(CHROME, [
     '--headless=new', '--disable-gpu', '--hide-scrollbars',
     `--window-size=${width},${height}`, '--force-device-scale-factor=2',
