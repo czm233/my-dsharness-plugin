@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Swarm Build",
+  "version": "0.1.0",
+  "description": "把本地页面用光标蜂群的施工动画重建出来，只画改动过的部分。",
+  "content_scripts": [
+    {
+      "matches": ["http://127.0.0.1/*", "http://localhost/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"]
+}
