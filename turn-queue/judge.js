@@ -43,7 +43,7 @@ const SYSTEM = [
  */
 export function buildPrompt(input) {
   const lines = []
-  lines.push(`【用户让它做的事】\n${clip(oneLine(input.goal), 600) || '（没有捕获到用户消息）'}`)
+  lines.push(`【用户让它做的事】\n${clip(oneLine(input.goal), 2000) || '（没有捕获到用户消息）'}`)
   lines.push(`【已经跑了】${input.minutes} 分钟，第 ${input.steps} 步`)
   if (Array.isArray(input.calls) && input.calls.length > 0) {
     lines.push('【最近的动作】')

@@ -27,6 +27,8 @@ export const DEFAULTS = {
 }
 
 const MAX_SESSIONS = 200
+/** How much of the user's instruction the judge gets; clipping it hid the requirement. */
+const GOAL_LIMIT = 2000
 
 function isChildSession(header) {
   return !!header && (header.origin === 'subagent' || (header.parentSession !== undefined && header.parentSession !== null))
@@ -215,12 +217,14 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
         return
       }
       if (type === 'user/message') {
-        const source = data?.message?.source
-        // Synthetic context messages (time, reminders) are not the user's goal.
+        // A user message carries `content`/`source` directly; only assistant
+        // messages are wrapped in `data.message`. Synthetic context (time,
+        // reminders, skill catalogs) must never overwrite what the user asked.
+        const source = data?.source
         if (source === undefined || source?.kind === 'user') {
-          const content = Array.isArray(data?.message?.content) ? data.message.content : []
+          const content = Array.isArray(data?.content) ? data.content : []
           const text = content.filter(block => block?.type === 'text').map(block => block.text).join(' ')
-          if (oneLine(text).length > 0) record.goal = clip(oneLine(text), 600)
+          if (oneLine(text).length > 0) record.goal = clip(oneLine(text), GOAL_LIMIT)
         }
         return
       }

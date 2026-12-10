@@ -13,8 +13,10 @@ function session(id, extra = {}) {
   return { header: { id, ...extra }, id }
 }
 
-function userSays(text) {
-  return { type: 'user/message', data: { message: { source: { kind: 'user' }, content: [{ type: 'text', text }] } } }
+// Real shape: user/message carries content/source directly (assistant messages
+// are the ones wrapped in `message`).
+function userSays(text, kind = 'user') {
+  return { type: 'user/message', data: { source: { kind }, content: [{ type: 'text', text }] } }
 }
 
 // ---- judge.js -------------------------------------------------------------
@@ -59,8 +61,9 @@ assert.equal(prompt.system.includes('JSON'), true, 'system prompt demands JSON')
 // ---- scheduling -----------------------------------------------------------
 
 const replies = []
+let lastPrompt = null
 const inspector = createInspector({
-  complete: async () => replies.shift() ?? '{"score": 0, "summary": "", "evidence": ""}',
+  complete: async (prompt) => { lastPrompt = prompt; return replies.shift() ?? '{"score": 0, "summary": "", "evidence": ""}' },
   settings: { startAfterMs: 60_000, intervalMs: 60_000, lowBelow: 25, suspectBelow: 55, lingerMs: 300_000 },
 })
 
@@ -68,6 +71,7 @@ const a = session('s1')
 const t0 = 1_000_000
 inspector.onEvent(a, { type: 'turn/start', data: { turn: 1 } }, t0)
 inspector.onEvent(a, userSays('把登录页的错误提示修掉'), t0 + 1_000)
+inspector.onEvent(a, userSays('现在是上午', 'time-context'), t0 + 1_100)
 inspector.onEvent(a, { type: 'tool/call', data: { callId: 'c1', name: 'read', arguments: '{"file_path":"/src/login.ts"}' } }, t0 + 2_000)
 inspector.onEvent(a, { type: 'tool/result', data: { message: { toolCallId: 'c1', content: [{ type: 'text', text: 'export const login' }] } } }, t0 + 3_000)
 inspector.onEvent(a, { type: 'assistant/message', data: { message: { content: [{ type: 'reasoning', text: '先看登录入口' }] } } }, t0 + 4_000)
@@ -77,6 +81,8 @@ assert.equal(inspector.tick(t0 + 30_000), 0, 'a turn younger than startAfterMs i
 replies.push('{"score": 80, "summary": "在读登录代码", "evidence": "读了 login.ts"}')
 assert.equal(inspector.tick(t0 + 61_000), 1, 'a turn past startAfterMs is judged')
 await settle()
+assert.equal(lastPrompt !== null && lastPrompt.user.includes('把登录页的错误提示修掉'), true, 'the judge is told what the user asked')
+assert.equal(lastPrompt !== null && lastPrompt.user.includes('现在是上午'), false, 'synthetic context never overwrites the instruction')
 const quiet = inspector.snapshot(t0 + 62_000)
 assert.equal(quiet.sessions.length, 1, 'a judged session stays visible so the counter proves the sweep runs')
 assert.equal(quiet.sessions[0].band, 'normal', 'a healthy session is reported as normal')
@@ -85,9 +91,12 @@ assert.equal(quiet.running.length, 1, 'the snapshot reports running sessions for
 assert.equal(quiet.running[0].id, 's1', 'the running entry names the session')
 assert.equal(typeof quiet.running[0].minutes, 'number', 'the running entry carries the run length')
 
+const longInstruction = `长指令开头。${'细'.repeat(1500)}`
+inspector.onEvent(a, userSays(longInstruction), t0 + 100_000)
 replies.push('{"score": 12, "summary": "反复改同一个 CSS", "evidence": "第 4 次改 login.css"}')
 assert.equal(inspector.tick(t0 + 125_000), 1, 'the next interval judges again')
 await settle()
+assert.equal(lastPrompt !== null && lastPrompt.user.includes(longInstruction), true, 'a long instruction is not clipped away')
 const loud = inspector.snapshot(t0 + 126_000)
 assert.equal(loud.sessions.length, 1, 'a low session surfaces')
 assert.equal(loud.sessions[0].band, 'low')
