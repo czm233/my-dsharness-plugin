@@ -149,6 +149,9 @@ async function main() {
     { type: 'turn/start', data: { turn: 1 } },
     { type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '第一段提问' }] } },
     { type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'time-context' }, content: [{ type: 'text', text: '现在是上午' }] } },
+    { type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'goal' }, content: [{ type: 'text', text: '目标：查清门禁' }] } },
+    { type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'goal' }, content: [{ type: 'text', text: '目标：查清门禁' }] } },
+    { type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'schedule' }, content: [{ type: 'text', text: '提醒批次' }] } },
     { type: 'assistant/message', surfaceOp: 'append', data: { message: { role: 'assistant', content: [{ type: 'reasoning', text: '内心戏' }, { type: 'text', text: '第一段回答' }] } } },
     { type: 'assistant/message', surfaceOp: { op: 'replace', startSeq: 1, endSeq: 2 }, data: { message: { role: 'assistant', content: [{ type: 'text', text: '被遮蔽的副本' }] } } },
   ]
@@ -165,6 +168,8 @@ async function main() {
   const scopedSystem = withQuery.streamed.at(-1).messages[0].content[0].text
   check('transcript carries the title', scopedSystem.includes('会话标题：门禁排查'))
   check('transcript keeps both turns', scopedSystem.includes('第一段提问') && scopedSystem.includes('第一段回答'))
+  check('transcript keeps the goal prompt once', scopedSystem.split('任务：\n目标：查清门禁').length === 2)
+  check('transcript skips schedule batches', !scopedSystem.includes('提醒批次'))
   check('transcript skips synthetic context', !scopedSystem.includes('现在是上午'))
   check('transcript skips reasoning', !scopedSystem.includes('内心戏'))
   check('transcript skips model-only replacements', !scopedSystem.includes('被遮蔽的副本'))

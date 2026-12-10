@@ -111,6 +111,15 @@ function visibleText(content) {
 }
 
 /**
+ * `user` turns are the whole message; `goal` rounds carry the task the user set,
+ * so a clipped copy is kept. Every other `source.kind` (instructions, runtime
+ * context, skill catalogs, tool notices, schedule reminder batches) is injected
+ * machinery that repeats verbatim and would drown the transcript.
+ */
+const TASK_SOURCE = 'goal'
+const TASK_CLIP = 400
+
+/**
  * Fold one committed session log into plain dialogue text.
  *
  * Append-origin surface events are the human transcript: replacement copies are
@@ -118,8 +127,9 @@ function visibleText(content) {
  * user messages count — synthetic context notices and system reminders are not
  * part of what the user saw.
  */
-function foldTranscript(events) {
+export function foldTranscript(events) {
   const lines = []
+  const tasks = new Set()
   let title = ''
   for (const event of events) {
     if (event?.type === 'session/title' && typeof event.data?.title === 'string') {
@@ -128,9 +138,17 @@ function foldTranscript(events) {
     }
     if (event?.surfaceOp !== 'append') continue
     if (event.type === 'user/message') {
-      if (event.data?.source?.kind !== 'user') continue
+      const kind = event.data?.source?.kind
       const text = visibleText(event.data.content)
-      if (text.length > 0) lines.push(`用户：\n${text}`)
+      if (text.length === 0) continue
+      if (kind === 'user') {
+        lines.push(`用户：\n${text}`)
+      } else if (kind === TASK_SOURCE) {
+        const task = text.length <= TASK_CLIP ? text : `${text.slice(0, TASK_CLIP)}…`
+        if (tasks.has(task)) continue
+        tasks.add(task)
+        lines.push(`任务：\n${task}`)
+      }
     } else if (event.type === 'assistant/message') {
       const text = visibleText(event.data?.message?.content)
       if (text.length > 0) lines.push(`助手：\n${text}`)
