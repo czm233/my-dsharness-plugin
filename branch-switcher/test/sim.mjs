@@ -23,10 +23,7 @@ const real = (dir) => realpathSync(dir)
 const base = mkdtempSync(path.join(tmpdir(), 'branch-switcher-'))
 const repo = path.join(base, 'repo')
 const other = path.join(base, 'other')
-const pool = path.join(base, 'pool')
-process.env.BRANCH_SWITCHER_WORKTREE_ROOT = pool
 try {
-  execFileSync('mkdir', ['-p', pool])
   execFileSync('git', ['init', '-q', '-b', 'main', repo], { env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } })
   gitIn(repo, 'config', 'user.email', 'test@example.invalid')
   gitIn(repo, 'config', 'user.name', 'test')
@@ -36,73 +33,29 @@ try {
   gitIn(repo, 'commit', '-q', '-m', 'init')
   gitIn(repo, 'branch', 'feature')
   gitIn(repo, 'branch', 'busy')
-  gitIn(repo, 'branch', 'wip/deep')
   gitIn(repo, 'worktree', 'add', '-q', other, 'busy')
   const notGit = path.join(base, 'plain')
   execFileSync('mkdir', ['-p', notGit])
 
-  // ---- host half ----------------------------------------------------------
+  // ---- host half: read only -------------------------------------------------
   const host = await import(pathToFileURL(path.join(root, 'index.js')).href)
   const events = host.logFile()
-  if (existsSync(events)) rmSync(events)
+  if (existsSync(events)) rmSync(events, { force: true })
 
   let state = await host.inspect(repo)
   check('inspect: ok on a checkout', state.ok === true)
   check('inspect: current branch is main', state.branch === 'main')
-  check('inspect: lists local branches', JSON.stringify(state.branches.map((b) => b.name)) === JSON.stringify(['busy', 'feature', 'main', 'wip/deep']))
+  check('inspect: lists local branches', JSON.stringify(state.branches.map((b) => b.name)) === JSON.stringify(['busy', 'feature', 'main']))
   check('inspect: current branch carries its own checkout path', state.branches.find((b) => b.name === 'main').checkout === real(repo))
   check('inspect: branch in another worktree carries that path', real(state.branches.find((b) => b.name === 'busy').checkout) === real(other))
-  check('inspect: branch with no checkout says null', state.branches.find((b) => b.name === 'feature').checkout === null && state.branches.find((b) => b.name === 'feature').elsewhere === false)
-  check('inspect: clean tree has dirty 0', state.dirty === 0)
+  check('inspect: branch with no checkout says null', state.branches.find((b) => b.name === 'feature').checkout === null)
   check('inspect: not a repository', (await host.inspect(notGit)).ok === false)
-
-  // 已有检出：直接用它，绝不 checkout 会话目录。
-  let result = await host.prepare(repo, 'busy')
-  check('prepare: reuses the worktree already holding the branch', result.ok === true && real(result.path) === real(other) && result.created === false, JSON.stringify(result))
-  check('prepare: the session checkout was not switched', head(repo) === 'main')
-
-  result = await host.prepare(repo, 'main')
-  check('prepare: current branch resolves to its own checkout', result.ok === true && real(result.path) === real(repo) && result.created === false && head(repo) === 'main')
-
-  // 没有检出：为它建一条工作树，落在配置的池子里。
-  result = await host.prepare(repo, 'feature')
-  const featureDir = path.join(pool, path.basename(repo), 'feature')
-  check('prepare: creates a worktree for a branch with no checkout', result.ok === true && result.created === true && real(result.path) === real(featureDir), JSON.stringify(result))
-  check('prepare: the new worktree is on that branch', head(featureDir) === 'feature')
-  check('prepare: the project checkout stays where it was', head(repo) === 'main')
-  check('prepare: slashes in a branch name do not become directories', (await host.prepare(repo, 'wip/deep')).path === path.join(pool, path.basename(repo), 'wip-deep') && head(path.join(pool, path.basename(repo), 'wip-deep')) === 'wip/deep')
-
-  for (const bad of ['-b', 'main --orphan', '../x', 'a;b', 'x y', 'main@{1}', '', 'nope']) {
-    const refused = await host.prepare(repo, bad)
-    check('prepare: rejects ' + JSON.stringify(bad), refused.ok === false && head(repo) === 'main')
-  }
-
-  writeFileSync(path.join(repo, 'a.txt'), 'changed\n')
-  state = await host.inspect(repo)
-  check('inspect: dirty tree counted', state.dirty === 1)
-  gitIn(repo, 'checkout', '-q', '--', 'a.txt')
+  check('inspect: reading branches changes nothing on disk', head(repo) === 'main' && head(other) === 'busy' && existsSync(path.join(repo, '.git', 'HEAD')))
 
   // ---- RPC through apply() with a fake cordis context ---------------------
-  // 一个会话一个目录：workingDirectory 的投影就是真相，append 会改它（和真实内核一样）。
-  const sessionDir = { 's-repo': repo, 's-plain': notGit, 's-missing': '' }
-  const appended = []
-  const sessions = {
-    get: (id) => (sessionDir[id] ? {
-      id,
-      append: (type, data) => {
-        appended.push({ id, type, data })
-        if (type === 'working-directory/change') sessionDir[id] = data.cwd
-      },
-    } : undefined),
-  }
-  const services = {
-    sessions,
-    workingDirectory: { get: (session) => sessionDir[session.id] },
-    agents: { get: () => undefined },
-    sessionQuery: { readSession: async (id) => (sessionDir[id] ? { cwd: sessionDir[id] } : null) },
-  }
+  const cwdBySession = { 's-repo': repo, 's-plain': notGit, 's-missing': '' }
   const ctx = {
-    get: (name) => services[name],
+    get: () => ({ readSession: async (id) => (cwdBySession[id] ? { cwd: cwdBySession[id] } : null) }),
     inject: (_names, fn) => fn(ctx),
     effect: (fn) => fn(),
   }
@@ -114,6 +67,7 @@ try {
 
   let reply = await post({ action: 'status', sessionId: 's-repo' })
   check('rpc status: 200 and ok', reply.status === 200 && reply.body.ok === true && reply.body.branch === 'main')
+  check('rpc status: branch list reaches the client', reply.body.branches.map((b) => b.name).join(',') === 'busy,feature,main')
   reply = await post({ action: 'status', sessionId: 's-plain' })
   check('rpc status: not-git', reply.body.ok === false && reply.body.reason === 'not-git')
   reply = await post({ action: 'status', sessionId: 's-missing' })
@@ -123,23 +77,13 @@ try {
   reply = await post({ action: 'nonsense', sessionId: 's-repo' })
   check('rpc: unknown action is rejected', reply.status === 400)
   reply = await post({ action: 'switch', sessionId: 's-repo', branch: 'busy' })
-  check('rpc switch: answers with the existing checkout path', reply.body.ok === true && real(reply.body.path) === real(other) && head(repo) === 'main')
-  check('rpc switch: the session directory moves without touching the checkout', appended.length === 1 && appended[0].type === 'working-directory/change' && real(appended[0].data.cwd) === real(other) && head(repo) === 'main')
-  reply = await post({ action: 'status', sessionId: 's-repo' })
-  check('rpc status: reports the branch of the directory the session was moved to', reply.body.ok === true && reply.body.branch === 'busy')
-  check('rpc switch: no workspace is created and no session moves away', Object.keys(services).includes('sessions') === true && appended.every((e) => e.id === 's-repo'))
-  reply = await post({ action: 'switch', sessionId: 's-repo', branch: 'nope' })
-  check('rpc switch: unknown branch is refused', reply.body.ok === false && reply.body.error === 'invalid-branch')
-  const before = appended.length
-  reply = await post({ action: 'switch', sessionId: 's-repo', branch: 'busy' })
-  check('rpc switch: re-picking the current directory is a no-op', reply.body.ok === true && appended.length === before && head(repo) === 'main')
-  const logged = readFileSync(events, 'utf8')
-  check('host: switch events are logged with their path', logged.split('\n').filter((l) => l.includes('"switch"')).length >= 2 && logged.includes('"created":false'))
+  check('rpc: no action can move the checkout any more', reply.status === 400 && head(repo) === 'main')
+  await post({ action: 'log', event: 'probe', data: { ours: true } })
+  check('host: client diagnostics are appended', readFileSync(events, 'utf8').includes('"probe"'))
 } catch (error) {
   failures.push('threw :: ' + (error && error.stack || error))
   console.log('FAIL threw ::', error && error.stack || error)
 } finally {
-  delete process.env.BRANCH_SWITCHER_WORKTREE_ROOT
   rmSync(base, { recursive: true, force: true })
 }
 
@@ -168,16 +112,10 @@ try {
   globalThis.Element = class Element {}
   globalThis.getComputedStyle = () => ({ display: 'inline-flex' })
   const calls = []
-  let statusBranch = 'main'
-  let switchReply = { ok: true, path: '/vol/wt/feature', branch: 'feature', created: false }
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init.body)
     calls.push(body)
-    if (body.action === 'status') return { ok: true, json: async () => ({ ok: true, branch: statusBranch, commit: 'abc1234', dirty: 0, branches: [{ name: 'feature', current: statusBranch === 'feature', checkout: null }, { name: 'main', current: statusBranch === 'main', checkout: '/repo' }] }) }
-    if (body.action === 'switch') {
-      if (switchReply.ok) statusBranch = switchReply.branch
-      return { ok: true, json: async () => switchReply }
-    }
+    if (body.action === 'status') return { ok: true, json: async () => ({ ok: true, branch: 'main', commit: 'abc1234', branches: [{ name: 'feature', current: false, checkout: null }, { name: 'main', current: true, checkout: '/repo' }] }) }
     return { ok: true, json: async () => ({ ok: true }) }
   }
   const slotState = []
@@ -205,7 +143,13 @@ try {
   const find = (node, pred) => { if (!node || typeof node !== 'object') return null; if (Array.isArray(node)) { for (const item of node) { const hit = find(item, pred); if (hit) return hit } return null } if (pred(node)) return node; return find(node.children, pred) }
   const textOf = (node) => typeof node === 'string' ? node : !node || typeof node !== 'object' ? '' : Array.isArray(node) ? node.map(textOf).join('') : node.text !== undefined ? String(node.text) : (node.children || []).map(textOf).join('')
 
-  const props = { sessionId: 's1' }
+  const drafts = []
+  let props = {
+    sessionId: 's1',
+    draft: '把登录页改成蓝色',
+    inputActions: { setDraft: (text) => { drafts.push(text); props = { ...props, draft: text } } },
+    useInput: (selector) => selector({ draft: props.draft }),
+  }
   // Expand the slot wrapper into the component it renders.
   const run = (Component, input) => { cursor = 0; pending = []; tree = Component(input); let guard = 0; while (tree && typeof tree.type === 'function' && guard++ < 8) tree = tree.type(tree.props); return tree }
   // One render pass: render, run the effects it registered, let their promises settle, render again.
@@ -235,26 +179,21 @@ try {
   const items = []
   ;(function walk(node, out) { if (!node || typeof node !== 'object') return; if (Array.isArray(node)) return node.forEach((n) => walk(n, out)); if (has(node, 'data-branch-switcher-item')) out.push(node); walk(node.children, out) })(tree, items)
   check('client: menu lists every local branch', items.map((n) => n.props['data-branch-switcher-item']).join(',') === 'feature,main', items.map((n) => n.props['data-branch-switcher-item']).join(','))
-  check('client: open menu is found before it closes', find(tree, (n) => has(n, 'data-branch-switcher-menu')) !== null)
   check('client: menu is anchored under its button', items.length === 2 && tree.children[1].props.style.top === 122 && tree.children[1].props.style.right === 8)
 
-  // 失败：菜单不关，git 的原话留在菜单里。
-  switchReply = { ok: false, error: 'fatal: could not read from remote' }
   find(tree, (n) => n.props && n.props['data-branch-switcher-item'] === 'feature').props.onClick()
   tree = await flush()
-  const errorNode = find(tree, (n) => has(n, 'data-branch-switcher-error'))
-  check('client: a refusal keeps the menu open with git words', !!errorNode && textOf(errorNode).includes('fatal: could not read from remote'))
-  check('client: a refusal sends no switch through', calls.filter((c) => c.action === 'switch').length === 1)
+  check('client: picking a branch writes one sentence in front of the draft', drafts.length === 1 && drafts[0] === '我接下来要改的分支是 feature。\n把登录页改成蓝色', JSON.stringify(drafts))
+  check('client: the label follows the pick', textOf(tree).includes('feature'))
+  check('client: the menu closes after the pick', find(tree, (n) => has(n, 'data-branch-switcher-menu')) === null)
+  check('client: nothing but a draft write is sent to the host', calls.every((c) => c.action === 'status' || c.action === 'log'))
 
-  // 成功：先拿目录，再把会话开成那个目录的工作区。
-  switchReply = { ok: true, path: '/vol/wt/feature', branch: 'feature', created: true }
-  find(tree, (n) => n.props && n.props['data-branch-switcher-item'] === 'feature').props.onClick()
+  // Picking another branch replaces the old sentence instead of stacking it.
+  find(tree, (n) => has(n, 'data-branch-switcher-button')).props.onClick({ stopPropagation() {}, currentTarget: { getBoundingClientRect: () => ({ top: 90, bottom: 118, left: 600, right: 700 }) } })
   tree = await flush()
-  const switchCall = calls.find((c) => c.action === 'switch')
-  check('client: picking a branch asks the host for its directory', !!switchCall && switchCall.branch === 'feature' && switchCall.sessionId === 's1')
-  check('client: the label follows the session into that directory', textOf(tree).includes('feature'))
-  check('client: no checkout request is ever sent', calls.every((c) => c.action !== 'checkout'))
-  check('client: the menu closes after the move', find(tree, (n) => has(n, 'data-branch-switcher-menu')) === null)
+  find(tree, (n) => n.props && n.props['data-branch-switcher-item'] === 'main').props.onClick()
+  tree = await flush()
+  check('client: a second pick replaces the sentence', drafts[1] === '我接下来要改的分支是 main。\n把登录页改成蓝色', JSON.stringify(drafts[1]))
   check('client: no dead label left visible in our own tree', find(tree, (n) => has(n, 'data-forge-current-branch')) === null)
 } catch (error) {
   failures.push('client threw :: ' + (error && error.stack || error))
