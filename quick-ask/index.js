@@ -39,9 +39,10 @@ const SYSTEM_PROMPT = [
 ].join('\n')
 
 const SESSION_PROMPT = [
-  '你是一个即问即答的助手。用户正在查看一个会话，并就这个会话的内容向你提问。',
-  '系统会给出这个会话的完整记录（用户与助手的对话文字），不要假设记录之外还有别的上下文。',
-  '只回答用户的问题，回答要短、直接、可读；用户使用什么语言就用什么语言回答。',
+  '你是一个即问即答的助手。用户正在盯一个还在跑的会话，想先弄清情况，再决定要不要补资料或纠偏。',
+  '系统会给出：用户发过的每条消息（可能是很早以前的），以及这个会话当前这一回合从开始到现在的过程——它的回复、思考摘要、工具调用与结果。',
+  '更早回合的回复不会给出，那是已经汇报过的内容；不要假装看过。',
+  '回答要短、直接、可读，基于给出的内容说，不要猜；用户使用什么语言就用什么语言回答。',
   '可以用 Markdown，但不要写开场白、不要复述记录、不要附加无关建议。',
 ].join('\n')
 
@@ -110,60 +111,154 @@ function visibleText(content) {
   return parts.join('\n\n').trim()
 }
 
-/**
- * `user` turns are the whole message; `goal` rounds carry the task the user set,
- * so a clipped copy is kept. Every other `source.kind` (instructions, runtime
- * context, skill catalogs, tool notices, schedule reminder batches) is injected
- * machinery that repeats verbatim and would drown the transcript.
- */
+/** One message's worth of text, capped so a single paste cannot eat the budget. */
+const MAX_USER_MESSAGE = 4000
+const MAX_ASSISTANT = 6000
+const MAX_THINKING = 400
+const MAX_CALL_DETAIL = 150
+const MAX_CALL_RESULT = 200
+/** `goal` rounds carry the task the user set, so a clipped copy is kept. */
 const TASK_SOURCE = 'goal'
 const TASK_CLIP = 400
 
+function oneLine(text) {
+  return String(text ?? '').replace(/\s+/gu, ' ').trim()
+}
+
+function clipTo(text, max) {
+  return text.length <= max ? text : `${text.slice(0, max)}…`
+}
+
+/** Reasoning blocks of one assistant message, joined into one line. */
+function reasoningOf(message) {
+  const content = Array.isArray(message?.content) ? message.content : []
+  const parts = []
+  for (const block of content) {
+    if (block?.type === 'reasoning' && typeof block.text === 'string') parts.push(block.text)
+  }
+  return oneLine(parts.join('\n'))
+}
+
+/** The one useful line of a tool call: the command or the path it touched. */
+function describeCall(name, argumentsText) {
+  let args
+  try { args = JSON.parse(argumentsText) } catch { args = undefined }
+  if (args === null || typeof args !== 'object') return clipTo(oneLine(argumentsText), MAX_CALL_DETAIL)
+  if (typeof args.command === 'string') return clipTo(oneLine(args.command), MAX_CALL_DETAIL)
+  const file = args.file_path ?? args.path ?? args.filePath
+  if (typeof file === 'string') return clipTo(oneLine(file), MAX_CALL_DETAIL)
+  if (typeof args.pattern === 'string') return clipTo(oneLine(args.pattern), 100)
+  return clipTo(oneLine(JSON.stringify(args)), 120)
+}
+
+function renderEntry(entry) {
+  if (entry.kind === 'user') return `用户：\n${entry.text}`
+  if (entry.kind === 'task') return `任务：\n${entry.text}`
+  if (entry.kind === 'assistant') return `助手：\n${entry.text}`
+  if (entry.kind === 'thinking') return `思考：${entry.text}`
+  if (entry.result.length === 0) return `工具：${entry.name} ${entry.detail}${entry.error ? '\n结果：（失败）' : ''}`
+  return `工具：${entry.name} ${entry.detail}\n结果：${entry.result}${entry.error ? '（失败）' : ''}`
+}
+
 /**
- * Fold one committed session log into plain dialogue text.
+ * Fold one committed session log into the excerpt the card sends.
  *
- * Append-origin surface events are the human transcript: replacement copies are
- * model-only (`/compact`, shadowed resends), so they are skipped. Only human
- * user messages count — synthetic context notices and system reminders are not
- * part of what the user saw.
+ * The user's own messages are kept from the whole session: "did I already tell
+ * it this" is exactly what the card is for. For the agent, only the current
+ * turn counts — from the last human message to now — because earlier turns were
+ * already reported and answered. Append-origin surface events are the human
+ * transcript; replacement copies are model-only (`/compact`, shadowed resends).
  */
 export function foldTranscript(events) {
-  const lines = []
-  const tasks = new Set()
+  const turns = []
+  const current = []
+  const calls = new Map()
+  let goal = null
+  let goalPrompt = ''
   let title = ''
+
   for (const event of events) {
-    if (event?.type === 'session/title' && typeof event.data?.title === 'string') {
-      title = event.data.title.trim()
+    const data = event?.data
+    if (event?.type === 'session/title' && typeof data?.title === 'string') {
+      title = data.title.trim()
       continue
     }
-    if (event?.surfaceOp !== 'append') continue
-    if (event.type === 'user/message') {
-      const kind = event.data?.source?.kind
-      const text = visibleText(event.data.content)
-      if (text.length === 0) continue
-      if (kind === 'user') {
-        lines.push(`用户：\n${text}`)
-      } else if (kind === TASK_SOURCE) {
-        const task = text.length <= TASK_CLIP ? text : `${text.slice(0, TASK_CLIP)}…`
-        if (tasks.has(task)) continue
-        tasks.add(task)
-        lines.push(`任务：\n${task}`)
+    if (event?.type === 'goal/change') {
+      const objective = data?.goal?.objective
+      if (typeof objective === 'string' && objective.trim().length > 0) {
+        goal = { objective: objective.trim(), phase: typeof data.goal.phase === 'string' ? data.goal.phase : '' }
       }
-    } else if (event.type === 'assistant/message') {
-      const text = visibleText(event.data?.message?.content)
-      if (text.length > 0) lines.push(`助手：\n${text}`)
+      continue
+    }
+    if (event?.type === 'user/message') {
+      const text = visibleText(data?.content)
+      if (text.length === 0) continue
+      const kind = data?.source?.kind
+      if (kind === 'user') {
+        const message = { kind: 'user', text: clipTo(text, MAX_USER_MESSAGE) }
+        turns.push(message)
+        current.length = 0
+        calls.clear()
+        current.push(message)
+      } else if (kind === TASK_SOURCE) {
+        // Fallback for logs without goal/change: the continuation prompt names
+        // the task too.
+        goalPrompt = clipTo(text, TASK_CLIP)
+      }
+      continue
+    }
+    // `tool/call` is a log record, not a surface event: it never carries surfaceOp.
+    if (event?.type !== 'tool/call' && event?.surfaceOp !== 'append') continue
+    if (event?.type === 'assistant/message') {
+      const message = data?.message
+      const thinking = reasoningOf(message)
+      if (thinking.length > 0) current.push({ kind: 'thinking', text: clipTo(thinking, MAX_THINKING) })
+      const text = visibleText(message?.content)
+      if (text.length > 0) current.push({ kind: 'assistant', text: clipTo(text, MAX_ASSISTANT) })
+    } else if (event?.type === 'tool/call') {
+      const name = typeof data?.name === 'string' && data.name.length > 0 ? data.name : 'tool'
+      const entry = { kind: 'tool', name, detail: describeCall(name, data?.arguments), result: '', error: false }
+      current.push(entry)
+      if (typeof data?.callId === 'string' && data.callId.length > 0) calls.set(data.callId, entry)
+    } else if (event?.type === 'tool/result') {
+      const message = data?.message
+      const callId = typeof message?.toolCallId === 'string' ? message.toolCallId
+        : typeof data?.callId === 'string' ? data.callId : ''
+      const entry = calls.get(callId)
+      if (entry === undefined) continue
+      entry.result = clipTo(oneLine(visibleText(message?.content)), MAX_CALL_RESULT)
+      entry.error = message?.isError === true
     }
   }
-  let body = lines.join('\n\n')
-  let clipped = false
-  if (body.length > MAX_TRANSCRIPT) {
-    body = body.slice(body.length - MAX_TRANSCRIPT)
-    const cut = body.indexOf('\n\n')
-    if (cut > 0) body = body.slice(cut + 2)
-    clipped = true
-  }
+
+  // A finished goal is history; the user's own messages carry what happened next.
+  const task = goal === null
+    ? goalPrompt
+    : (goal.phase === 'complete' ? '' : clipTo(goal.objective, TASK_CLIP))
+  const prior = turns.slice(0, -1).map(renderEntry)
+  const headParts = task.length === 0 ? prior : [`任务：\n${task}`, ...prior]
+  const parts = [...headParts, ...current.map(renderEntry)]
+  if (parts.length === 0) return ''
   const head = title.length === 0 ? '' : `会话标题：${title.slice(0, 200)}\n\n`
-  return `${clipped ? '（会话过长，已省略较早的记录）\n\n' : ''}${head}${body}`.trim()
+  const dropped = new Set()
+  const size = () => head.length + parts.reduce((sum, part, index) => (dropped.has(index) ? sum : sum + part.length + 2), 0)
+  let clipped = false
+  // Older steps of this turn go first; the message that started it stays.
+  let index = headParts.length + 1
+  while (size() > MAX_TRANSCRIPT && index < parts.length - 1) {
+    dropped.add(index)
+    clipped = true
+    index += 1
+  }
+  // Then the oldest of the user's own earlier messages.
+  index = task.length === 0 ? 0 : 1
+  while (size() > MAX_TRANSCRIPT && index < headParts.length) {
+    dropped.add(index)
+    clipped = true
+    index += 1
+  }
+  const body = parts.filter((_, position) => !dropped.has(position)).join('\n\n')
+  return `${clipped ? '（较早的内容已省略）\n\n' : ''}${head}${body}`.trim()
 }
 
 /** Read one session's whole transcript without making it live. */

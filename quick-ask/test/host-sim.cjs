@@ -149,11 +149,19 @@ async function main() {
     { type: 'turn/start', data: { turn: 1 } },
     { type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '第一段提问' }] } },
     { type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'time-context' }, content: [{ type: 'text', text: '现在是上午' }] } },
+    { type: 'assistant/message', surfaceOp: 'append', data: { message: { role: 'assistant', content: [{ type: 'reasoning', text: '上一轮的内心戏' }, { type: 'text', text: '第一段回答' }] } } },
+    { type: 'tool/call', data: { callId: 'old', name: 'bash', arguments: '{"command":"ls"}' } },
+    { type: 'turn/end', data: { turn: 1 } },
+    { type: 'turn/start', data: { turn: 2 } },
+    { type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '第二段提问' }] } },
     { type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'goal' }, content: [{ type: 'text', text: '目标：查清门禁' }] } },
     { type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'goal' }, content: [{ type: 'text', text: '目标：查清门禁' }] } },
     { type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'schedule' }, content: [{ type: 'text', text: '提醒批次' }] } },
-    { type: 'assistant/message', surfaceOp: 'append', data: { message: { role: 'assistant', content: [{ type: 'reasoning', text: '内心戏' }, { type: 'text', text: '第一段回答' }] } } },
+    { type: 'assistant/message', surfaceOp: 'append', data: { message: { role: 'assistant', content: [{ type: 'reasoning', text: '本轮的内心戏' }, { type: 'text', text: '第二段回答' }] } } },
+    { type: 'tool/call', data: { callId: 'c1', name: 'bash', arguments: '{"command":"npm test"}' } },
+    { type: 'tool/result', surfaceOp: 'append', data: { message: { toolCallId: 'c1', content: [{ type: 'text', text: '测试失败' }], isError: true } } },
     { type: 'assistant/message', surfaceOp: { op: 'replace', startSeq: 1, endSeq: 2 }, data: { message: { role: 'assistant', content: [{ type: 'text', text: '被遮蔽的副本' }] } } },
+    { type: 'goal/change', data: { operation: 'create', goal: { objective: '查清门禁有没有被绕过', phase: 'active' } } },
   ]
   const withQuery = makeContext({ sessionQuery: { async readSession(id) { return { events: id === 's1' ? transcriptEvents : [] } } } })
   mod.apply(withQuery.ctx)
@@ -167,12 +175,40 @@ async function main() {
   await scoped.text()
   const scopedSystem = withQuery.streamed.at(-1).messages[0].content[0].text
   check('transcript carries the title', scopedSystem.includes('会话标题：门禁排查'))
-  check('transcript keeps both turns', scopedSystem.includes('第一段提问') && scopedSystem.includes('第一段回答'))
-  check('transcript keeps the goal prompt once', scopedSystem.split('任务：\n目标：查清门禁').length === 2)
-  check('transcript skips schedule batches', !scopedSystem.includes('提醒批次'))
-  check('transcript skips synthetic context', !scopedSystem.includes('现在是上午'))
-  check('transcript skips reasoning', !scopedSystem.includes('内心戏'))
-  check('transcript skips model-only replacements', !scopedSystem.includes('被遮蔽的副本'))
+  check('transcript keeps every user message', scopedSystem.includes('第一段提问') && scopedSystem.includes('第二段提问'))
+  check('transcript drops earlier turns for the agent',
+    !scopedSystem.includes('第一段回答') && !scopedSystem.includes('上一轮的内心戏') && !scopedSystem.includes('bash ls'))
+  check('transcript keeps the current turn', scopedSystem.includes('第二段回答'))
+  check('transcript keeps the current reasoning', scopedSystem.includes('思考：本轮的内心戏'))
+  check('transcript keeps the tool call and its result',
+    scopedSystem.includes('工具：bash npm test') && scopedSystem.includes('结果：测试失败（失败）'))
+  check('transcript keeps the live goal as the task header', scopedSystem.includes('任务：\n查清门禁有没有被绕过'))
+  check('transcript does not repeat the goal prompt', !scopedSystem.includes('目标：查清门禁'))
+  check('transcript skips synthetic context',
+    !scopedSystem.includes('现在是上午') && !scopedSystem.includes('提醒批次') && !scopedSystem.includes('被遮蔽的副本'))
+
+  const earlyUser = Array.from({ length: 40 }, (_, index) => ({ type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'user' }, content: [{ type: 'text', text: `叮嘱${index}：不要动数据库` }] } }))
+  const crowded = [...earlyUser, ...Array.from({ length: 40 }, (_, index) => ({ type: 'assistant/message', surfaceOp: 'append', data: { message: { role: 'assistant', content: [{ type: 'text', text: `第${index}步：${'乙'.repeat(2000)}` }] } } }))]
+  const crowdedQuery = makeContext({ sessionQuery: { async readSession() { return { events: crowded } } } })
+  mod.apply(crowdedQuery.ctx)
+  const crowdedAsk = await callRoute(crowdedQuery.routes, '/api/quick-ask/ask', 'POST', {
+    sessionId: 's1', scope: 'session', messages: [{ role: 'user', text: '我刚才叮嘱过什么' }],
+  })
+  check('crowded session still answers', crowdedAsk.status === 200, String(crowdedAsk.status))
+  await crowdedAsk.text()
+  const crowdedSystem = crowdedQuery.streamed.at(-1).messages[0].content[0].text
+  check('crowded session is clipped', crowdedSystem.length <= 60500 && crowdedSystem.includes('较早的内容已省略'))
+  check('crowded session keeps the user instructions', crowdedSystem.includes('叮嘱0：不要动数据库'))
+  check('crowded session keeps the newest steps', crowdedSystem.includes('第39步：'))
+
+  const finishedGoal = [...transcriptEvents, { type: 'goal/change', data: { operation: 'complete', goal: { objective: '查清门禁有没有被绕过', phase: 'complete' } } }]
+  const doneQuery = makeContext({ sessionQuery: { async readSession() { return { events: finishedGoal } } } })
+  mod.apply(doneQuery.ctx)
+  const doneAsk = await callRoute(doneQuery.routes, '/api/quick-ask/ask', 'POST', {
+    sessionId: 's1', scope: 'session', messages: [{ role: 'user', text: '还在跑吗' }],
+  })
+  await doneAsk.text()
+  check('a finished goal is not shown as the live task', !doneQuery.streamed.at(-1).messages[0].content[0].text.includes('查清门禁有没有被绕过'))
 
   const longEvents = []
   for (let index = 0; index < 80; index += 1) {
@@ -186,7 +222,7 @@ async function main() {
   check('long transcript still answers', longScoped.status === 200, String(longScoped.status))
   await longScoped.text()
   const longSystem = longQuery.streamed.at(-1).messages[0].content[0].text
-  check('long transcript is clipped', longSystem.length < 70000 && longSystem.includes('已省略较早的记录'))
+  check('long transcript is clipped', longSystem.length < 60500 && longSystem.includes('较早的内容已省略'))
   check('clipped transcript keeps the newest turn', longSystem.includes('79:'))
 
   const missingId = await callRoute(withQuery.routes, '/api/quick-ask/ask', 'POST', {
