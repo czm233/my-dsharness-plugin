@@ -406,15 +406,20 @@
     smoothScrollTo(target, 480);
   }
 
-  let hideTimer = null;
-  function showCursors(on) {
-    clearTimeout(hideTimer);
-    for (const c of cursors) c.el.style.opacity = on ? '1' : '0';
-    if (!on) return;
-    hideTimer = setTimeout(() => {
-      if (queue.length || cursors.some(c => c.busy)) return;
-      for (const c of cursors) c.el.style.opacity = '0';
-    }, 1400);
+  // 光标常驻：用户要的是「一直在干活」的持续信号——空闲也不许消失，
+  // 停手时让它们慢慢游走，表示还在这个页面上待命。
+  let idleTimer = null;
+  let driftIdx = 0;
+  function showCursors() {
+    for (const c of cursors) c.el.style.opacity = '1';
+    if (idleTimer) return;
+    idleTimer = setInterval(() => {
+      if (stopped || queue.length || cursors.some(c => c.busy)) return;
+      const c = cursors[driftIdx++ % cursors.length];
+      const w = window.innerWidth || 1280;
+      const h = window.innerHeight || 800;
+      moveTo(c, Math.round(w * 0.5 + Math.random() * w * 0.34), Math.round(h * 0.5 + Math.random() * h * 0.3), 1200);
+    }, 2400);
   }
 
   let deadline = 0;
@@ -429,7 +434,7 @@
 
   function pump() {
     if (stopped) return;
-    showCursors(true);
+    showCursors();
     while (true) {
       if (deadline && queue.length && Date.now() > deadline) { drainStatic(); return }
       const c = cursors.find(x => !x.busy);
@@ -588,6 +593,7 @@
 
   /* 演示收工（插件卸载 / DSH 重启 / 标签换了新会话）：把页面还原，别留一个死掉的施工层 */
   function finish(note) {
+    if (idleTimer) { clearInterval(idleTimer); idleTimer = null; }
     if (stopped) return;
     stopped = true;
     try { bootStyle.remove() } catch { /* ignore */ }
