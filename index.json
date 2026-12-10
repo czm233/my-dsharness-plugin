@@ -2918,8 +2918,8 @@
         "zh": "补丁·分支切换"
       },
       "description": {
-        "en": "The branch name in the new-session panel was a dead label: the core offers no way to say which branch a Session is about. This patch turns it into a menu that lists local branches and, for the chosen one, finds the checkout that already holds it (creating a worktree when there is none) and opens the Session in that directory, carrying the typed draft along. Choosing a branch never checks out inside the current directory. Remove once the core can pick a branch directory itself.",
-        "zh": "新会话面板里的分支名原本只是灰字，内核没有提供「这个会话针对哪个分支」的入口。本补丁把分支名变成可点的菜单：列出本地分支，选一条就找到它已在的检出目录（没有就为它建一条工作树），并把会话开在那个目录里，已写好的提示词跟着过去；选分支不会在当前目录执行 checkout。内核自己能选择分支目录后应卸载。"
+        "zh": "新会话面板里的分支名原本只是灰字，内核没有提供「这个会话针对哪个分支」的入口。本补丁把分支名变成可点的菜单：列出本地分支，选一条就找到它已在的检出目录（没有就为它建一条工作树），并把这个会话的工作目录指过去——会话本身、所属项目、工作区和已打的草稿都不动，当前目录也不执行 checkout。内核自己能选择分支目录后应卸载。",
+        "en": "The branch name in the new-session panel was a dead label: the core offers no way to say which branch a Session is about. This patch turns it into a menu that lists local branches and, for the chosen one, finds the checkout that already holds it (creating a worktree when there is none) and points this Session's working directory at it. The Session, its project, its workspace and the typed draft all stay. Uninstall once the core can pick a branch directory itself."
       },
       "repository": {
         "url": "https://github.com/czm233/my-dsharness-plugin",
@@ -2948,12 +2948,12 @@
           }
         },
         {
-          "version": "0.2.0",
-          "publishTimestamp": 1796865746,
+          "version": "0.3.0",
+          "publishTimestamp": 1796866782,
           "source": {
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "commit": "2891e68",
+            "commit": "c1f3fb0",
             "path": "branch-switcher"
           }
         }
