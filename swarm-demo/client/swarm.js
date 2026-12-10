@@ -412,11 +412,11 @@
   let idleTimer = null;
   let driftIdx = 0;
   function showCursors() {
-    for (const c of cursors) c.el.style.opacity = '1';
+    for (let i = 0; i < cursors.length; i++) cursors[i].el.style.opacity = (serial && i > 0) ? '0' : '1';
     if (idleTimer) return;
     idleTimer = setInterval(() => {
       if (stopped || queue.length || cursors.some(c => c.busy)) return;
-      const c = cursors[driftIdx++ % cursors.length];
+      const c = serial ? cursors[0] : cursors[driftIdx++ % cursors.length];
       const w = window.innerWidth || 1280;
       const h = window.innerHeight || 800;
       moveTo(c, Math.round(w * 0.5 + Math.random() * w * 0.34), Math.round(h * 0.5 + Math.random() * h * 0.3), 1200);
@@ -438,8 +438,8 @@
     showCursors();
     while (true) {
       if (deadline && queue.length && Date.now() > deadline) { drainStatic(); return }
-      const c = cursors.find(x => !x.busy);
-      if (!c) return;
+      const c = serial ? cursors[0] : cursors.find(x => !x.busy);
+      if (!c || c.busy) return;
       const i = nextTask();
       if (i < 0) {
         if (!queue.length && !cursors.some(c => c.busy)) settle();
@@ -454,6 +454,7 @@
         c.busy = false;
         pump();
       });
+      if (serial) return; // 一个个来：这块画完再画下一块
     }
   }
 
@@ -520,7 +521,8 @@
     }
     queue = fresh.sort((a, b) => a.y - b.y || a.x - b.x);
     const queued = queue.length;
-    deadline = Date.now() + Math.max(6000, queued * 450);
+    serial = true; // 增量改动一个个画，不并发
+    deadline = Date.now() + Math.max(8000, queued * 800);
     settled = false;
     pump();
     return queued;
@@ -543,6 +545,7 @@
     queue = items.slice().sort((a, b) => a.y - b.y || a.x - b.x);
     const queued = queue.length;
     drawnCount = 0;
+    serial = false;
     deadline = Date.now() + 20000;
     settled = false;
     report('first-open', { items: items.length, queued, hidden: document.hidden });
@@ -592,6 +595,7 @@
     reveal();
     queue = items.slice().sort((a, b) => a.y - b.y || a.x - b.x);
     drawnCount = 0;
+    serial = false;
     deadline = Date.now() + 20000;
     settled = false;
     pump();
@@ -643,6 +647,7 @@
   let missedInBackground = false;
   let deferredFresh = [];
   let pending = null;
+  let serial = false;
   let failures = 0;
 
   /* 演示收工（插件卸载 / DSH 重启 / 标签换了新会话）：把页面还原，别留一个死掉的施工层 */
