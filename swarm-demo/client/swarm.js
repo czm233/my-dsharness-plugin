@@ -588,6 +588,7 @@
 
   let version = null;
   let stopped = false;
+  let missedInBackground = false;
   let pending = null;
   let failures = 0;
 
@@ -626,6 +627,7 @@
       sizeStage();
       saveSnap(items);
       if (n) reveal();
+      if (document.hidden) missedInBackground = true;
       report('bump', { version, fresh: n, items: items.length, hidden: document.hidden });
     }, 60);
   }
@@ -689,6 +691,8 @@
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) return;
       if (queue.length) pump();
+      // 后台期间发生的改动只在看不见的时候摆上去了：切回来重演一遍，别让人错过施工
+      if (missedInBackground) { missedInBackground = false; replay(); }
       // 后台被浏览器冻结过：切回来立刻查一次版本，把落下的变化补上
       checkOnce();
     });
