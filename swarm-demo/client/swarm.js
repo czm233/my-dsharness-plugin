@@ -497,7 +497,7 @@
 
     // 不再“整块直出”：给一个时间预算，预算内演，剩下的直接摆上去
     if (!fresh.length) { settle(); return 0 }
-    if (document.hidden) { paintAllStatic(fresh); settle(); return 0 }
+    if (document.hidden) { paintAllStatic(fresh); settle(); missedInBackground = true; return 0 }
     queue = fresh.sort((a, b) => a.y - b.y || a.x - b.x);
     const queued = queue.length;
     deadline = Date.now() + 5000;
@@ -526,7 +526,7 @@
     deadline = Date.now() + 20000;
     settled = false;
     report('first-open', { items: items.length, queued, hidden: document.hidden });
-    if (!document.hidden) pump(); else drainStatic();
+    if (!document.hidden) pump(); else { drainStatic(); missedInBackground = true; }
   }
 
   function replay() {
