@@ -497,7 +497,13 @@
 
     // 不再“整块直出”：给一个时间预算，预算内演，剩下的直接摆上去
     if (!fresh.length) { settle(); return 0 }
-    if (document.hidden) { paintAllStatic(fresh); settle(); missedInBackground = true; return 0 }
+    if (document.hidden) {
+      paintAllStatic(fresh);
+      settle();
+      missedInBackground = false;
+      deferredFresh = fresh.slice();
+      return 0;
+    }
     queue = fresh.sort((a, b) => a.y - b.y || a.x - b.x);
     const queued = queue.length;
     deadline = Date.now() + 5000;
@@ -526,7 +532,23 @@
     deadline = Date.now() + 20000;
     settled = false;
     report('first-open', { items: items.length, queued, hidden: document.hidden });
-    if (!document.hidden) pump(); else { drainStatic(); missedInBackground = true; }
+    if (!document.hidden) pump();
+    else { const all = queue.slice(); drainStatic(); missedInBackground = false; deferredFresh = all; }
+  }
+
+  // 把一批块重新演一遍（只这几块，不动其他内容）
+  function animateSubset(list) {
+    if (!list || !list.length || document.hidden) return;
+    for (const it of list) {
+      const n = nodes.get(it.key);
+      if (n) { n.remove(); nodes.delete(it.key) }
+      doneKeys.delete(it.key);
+    }
+    queue = list.slice().sort((a, b) => a.y - b.y || a.x - b.x);
+    drawnCount = 0;
+    deadline = Date.now() + Math.max(8000, list.length * 420);
+    settled = false;
+    pump();
   }
 
   // 只补差异：绝不整页重放（整页重放会把用户正在看的过程打断）
@@ -605,6 +627,7 @@
   let version = null;
   let stopped = false;
   let missedInBackground = false;
+  let deferredFresh = [];
   let pending = null;
   let failures = 0;
 
@@ -747,7 +770,8 @@
       if (document.hidden) return;
       if (queue.length) pump();
       // 后台期间发生的改动只在看不见的时候摆上去了：切回来重演一遍，别让人错过施工
-      if (missedInBackground) { missedInBackground = false; diffNow('return'); }
+      if (deferredFresh.length) { const l = deferredFresh; deferredFresh = []; setTimeout(() => animateSubset(l), 220); }
+      else if (missedInBackground) { missedInBackground = false; diffNow('return'); }
       // 后台被浏览器冻结过：切回来立刻查一次版本，把落下的变化补上
       checkOnce();
     });
