@@ -1,10 +1,11 @@
-# dsh-doyourweb 0.2.9「停止必达」超时补丁
-# 作用：给浏览器标签的清理与读取加上限，并让读取跟随取消信号；
-# 起因：标签所属浏览器会话失效时，agent 的前置钩子会永久挂住，回合停在第一次模型请求之前。
-# 重新打：bash scripts/apply-doyourweb-stop-timeout.sh（插件升级/重装后需要）
+# dsh-doyourweb 0.2.9「停止必达」补丁
+# 1) 标签所属浏览器会话已失效时立刻报错，不再进入任何等待（fail fast）。
+# 2) 断开清理最多等 8s、读标签最多 12s，且两者都跟随本轮的取消信号。
+# 起因：旧标签的等待永不返回，agent 前置钩子挂死，回合停在第一次模型请求之前，停止按钮无从落地。
+# 重打：bash scripts/apply-doyourweb-stop-timeout.sh（插件升级/重装后需要）
 
---- a/lib/host.js	2026-12-10 10:00:24
-+++ b/lib/host.js	2026-12-10 10:00:24
+--- a/lib/host.js	2026-12-10 10:12:09
++++ b/lib/host.js	2026-12-10 10:12:09
 @@ -1066,7 +1066,7 @@
      return { profile, tab: tab2, tabId };
    }
@@ -65,11 +66,16 @@
      this.snapshotChars = snapshotChars;
      this.maxSnapshots = Math.max(1, Math.min(32, maxSnapshots));
      this.artifactDir = artifactDir;
-@@ -6027,7 +6057,7 @@
+@@ -6027,7 +6057,12 @@
          payload.tabs = await Promise.all(entry.refs.slice(0, count).map(async (ref) => {
            signal?.throwIfAborted();
            try {
 -            return await webmcp.read(ref, { limit }, signal);
++            bridge.resolve(ref);
++          } catch (error) {
++            return { tab: ref, error: clip(error.message, 160) };
++          }
++          try {
 +            return await boundedWait(webmcp.read(ref, { limit }, signal), 12e3, "读取浏览器标签超时（标签可能已失效，重新用 @ 选一次）", signal);
            } catch (error) {
              if (signal?.aborted) throw error;
