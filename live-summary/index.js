@@ -111,6 +111,7 @@ export function apply(ctx) {
       running: false,
       loading: false,
       seeded: false,
+      seedRetryAt: 0,
       error: null,
       data: null,
       task: '',
@@ -208,6 +209,7 @@ export function apply(ctx) {
       record.nextAt = Date.now() + 1500
       trace('seed', { id: record.id, running: folded.running, lines: folded.lines.length })
     } catch (error) {
+      record.seedRetryAt = Date.now() + RETRY
       trace('seed-failed', { id: record.id, error: String(error?.message ?? error) })
     }
   }
@@ -276,7 +278,10 @@ export function apply(ctx) {
   const timer = setInterval(() => {
     const now = Date.now()
     for (const record of records.values()) {
-      if (!record.seeded) { void seed(record); continue }
+      if (!record.seeded) {
+        if (now >= record.seedRetryAt) void seed(record)
+        continue
+      }
       if (record.running && record.lastEventAt > 0 && now - record.lastEventAt > SILENCE) {
         record.running = false
         record.nextAt = 0

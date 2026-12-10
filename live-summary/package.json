@@ -1,6 +1,6 @@
 {
   "name": "@local/live-summary",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "实时总结：从左栏会话右键开启，浮窗每 30 秒汇总「现在在做什么 / 已完成 / 卡点」，只看最后一个任务之后的过程。",

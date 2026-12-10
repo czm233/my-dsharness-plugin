@@ -289,6 +289,16 @@ window.__ModuleLoader__.load({
       return false
     }
 
+    function activeSessionId() {
+      for (const element of document.querySelectorAll(CONV)) {
+        const id = element.getAttribute('data-conversation-session')
+        if (id === null || id.length === 0) continue
+        const rect = element.getBoundingClientRect()
+        if (rect.width > 0 && rect.height > 0) return id
+      }
+      return null
+    }
+
     function visibleCardSession(cards) {
       for (const element of document.querySelectorAll(CONV)) {
         const id = element.getAttribute('data-conversation-session')
@@ -315,6 +325,36 @@ window.__ModuleLoader__.load({
       },
       h('path', { d: 'M4 4l8 8' }),
       h('path', { d: 'M12 4l-8 8' }))
+    }
+
+    function RestoreWatcher({ ctx }) {
+      useEffect(() => {
+        let alive = true
+        let last = ''
+        const check = async () => {
+          const id = activeSessionId()
+          if (id === null || id === last) return
+          last = id
+          if (cardOf(id) !== null) return
+          const model = resolveSessionModel(ctx, id)
+          const query = new URLSearchParams({ session: id })
+          if (model !== null) {
+            query.set('provider', model.provider)
+            query.set('model', model.model)
+          }
+          try {
+            const response = await fetch(`${STATE_URL}?${query.toString()}`, { headers: { accept: 'application/json' } })
+            if (!response.ok) return
+            const data = await response.json()
+            if (!alive || data?.enabled !== true) return
+            if (cardOf(id) === null) putCard(id, { state: data, pollError: null })
+          } catch { /* offline */ }
+        }
+        void check()
+        const timer = window.setInterval(() => { void check() }, 1200)
+        return () => { alive = false; window.clearInterval(timer) }
+      }, [])
+      return null
     }
 
     function LiveSummaryCard({ ctx, t }) {
@@ -589,6 +629,14 @@ window.__ModuleLoader__.load({
           document.head.appendChild(style)
           return () => { style.remove() }
         }, 'live-summary: stylesheet')
+
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay',
+          id: '@local/live-summary/restore',
+          order: 891,
+          locale: NS,
+          inject: () => ({}),
+        }, (props) => h(RestoreWatcher, { ctx })))
 
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay',
