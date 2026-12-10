@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Swarm build demo",
-    "description": "Rebuilds a front-end page block by block with a swarm of cursors, then repaints only what changed after each edit. Runs in Chrome; closing the tab stops it."
+    "description": "Live construction demo: as the agent edits code, only the newly added blocks get drawn by a swarm of cursors, with no page refresh and no browser extension. Works for static pages and Vite/Next."
   }
 }

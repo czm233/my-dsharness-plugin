@@ -1,11 +1,24 @@
 /**
- * 预览服务：把一个目录按静态站点跑起来，端口从 10431 起挑。
- * 只服务当前演示的项目，进程内起、进程内停。
+ * 预览 + 注入：把施工客户端塞进页面里，不装扩展、不改项目代码。
+ *
+ * - serveDir：把一个目录当静态站点跑起来，HTML 响应里注入客户端。
+ * - serveProxy：反代一个已在跑的地址（Vite / Next / 远端站点），同样注入客户端，
+ *   顺手把 WebSocket 透传过去，HMR 才不会被拦。
  */
-import { createServer } from 'node:http'
-import { createReadStream, existsSync, statSync } from 'node:fs'
-import { extname, join, normalize, resolve } from 'node:path'
-import { createServer as createTcpServer } from 'node:net'
+import { createServer, request as httpRequest } from 'node:http'
+import { request as httpsRequest } from 'node:https'
+import { createReadStream, readFileSync, existsSync, statSync } from 'node:fs'
+import { extname, join, normalize, resolve, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createServer as createTcpServer, connect } from 'node:net'
+import { connect as tlsConnect } from 'node:tls'
+
+const here = dirname(fileURLToPath(import.meta.url))
+let clientSource = ''
+function clientJs() {
+  if (!clientSource) clientSource = readFileSync(join(here, '..', 'client', 'swarm.js'), 'utf8')
+  return clientSource
+}
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -43,11 +56,28 @@ export async function pickPort(range = [10431, 10439]) {
   throw new Error(`[swarm-demo] 没有空闲端口（${range[0]}-${range[1]}）`)
 }
 
-export function serveDir(dir, port) {
+export function inject(html, config) {
+  const tag = `<script>window.__SWARM=${JSON.stringify(config).replace(/</g, '\\u003c')}</script>`
+    + '<script src="/__swarm.js"></script>'
+  if (/<\/body\s*>/i.test(html)) return html.replace(/<\/body\s*>/i, `${tag}</body>`)
+  return html + tag
+}
+
+function sendClient(res) {
+  res.writeHead(200, {
+    'content-type': 'text/javascript; charset=utf-8',
+    'cache-control': 'no-store',
+    'access-control-allow-origin': '*'
+  })
+  res.end(clientJs())
+}
+
+export function serveDir(dir, port, opts = {}) {
   const root = resolve(dir)
   const server = createServer((req, res) => {
     try {
       const url = new URL(req.url, 'http://127.0.0.1')
+      if (url.pathname === '/__swarm.js') return sendClient(res)
       let rel = decodeURIComponent(url.pathname)
       if (rel.endsWith('/')) rel += 'index.html'
       const file = normalize(join(root, rel))
@@ -57,15 +87,106 @@ export function serveDir(dir, port) {
         res.end('not found')
         return
       }
-      res.writeHead(200, {
-        'content-type': TYPES[extname(file).toLowerCase()] || 'application/octet-stream',
-        'cache-control': 'no-store'
-      })
+      const type = TYPES[extname(file).toLowerCase()] || 'application/octet-stream'
+      if (type.startsWith('text/html') && opts.config) {
+        const body = inject(readFileSync(file, 'utf8'), opts.config)
+        res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' })
+        res.end(body)
+        return
+      }
+      res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' })
       createReadStream(file).pipe(res)
     } catch (err) {
       res.writeHead(500); res.end(String(err))
     }
   })
+  return new Promise((ok, fail) => {
+    server.once('error', fail)
+    server.listen(port, '127.0.0.1', () => ok(server))
+  })
+}
+
+function stripHeaders(headers) {
+  const out = { ...headers }
+  delete out['content-security-policy']
+  delete out['content-security-policy-report-only']
+  delete out['content-encoding']
+  delete out['content-length']
+  delete out['transfer-encoding']
+  return out
+}
+
+export function serveProxy(targetUrl, port, opts = {}) {
+  const target = new URL(targetUrl)
+  const isHttps = target.protocol === 'https:'
+  const req_ = isHttps ? httpsRequest : httpRequest
+
+  const basePath = target.pathname.replace(/\/$/, '')
+  const server = createServer((req, res) => {
+    const url = new URL(req.url || '/', 'http://127.0.0.1')
+    if (url.pathname === '/__swarm.js') return sendClient(res)
+
+    const headers = { ...req.headers, host: target.host }
+    delete headers['accept-encoding']
+
+    const upstream = req_({
+      protocol: target.protocol,
+      hostname: target.hostname,
+      port: target.port || (isHttps ? 443 : 80),
+      method: req.method,
+      path: basePath + req.url,
+      headers
+    }, up => {
+      const type = String(up.headers['content-type'] || '')
+      if (type.startsWith('text/html') && opts.config) {
+        const chunks = []
+        up.on('data', c => chunks.push(c))
+        up.on('end', () => {
+          const body = inject(Buffer.concat(chunks).toString('utf8'), opts.config)
+          res.writeHead(up.statusCode || 200, { ...stripHeaders(up.headers), 'content-type': type })
+          res.end(body)
+        })
+        up.on('error', () => { try { res.destroy() } catch { /* ignore */ } })
+        return
+      }
+      const head = { ...up.headers }
+      if (head.location) {
+        try {
+          const loc = new URL(head.location, target)
+          if (loc.host === target.host) head.location = loc.pathname + loc.search + loc.hash
+        } catch { /* 相对地址原样 */ }
+      }
+      res.writeHead(up.statusCode || 200, head)
+      up.pipe(res)
+    })
+
+    upstream.on('error', err => {
+      if (!res.headersSent) {
+        res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' })
+      }
+      res.end(`proxy error: ${err.message}`)
+    })
+    req.pipe(upstream)
+  })
+
+  server.on('upgrade', (req, socket, head) => {
+    const headers = { ...req.headers, host: target.host }
+    const dial = isHttps ? tlsConnect : connect
+    const dialOpts = isHttps
+      ? { host: target.hostname, port: Number(target.port || 443), servername: target.hostname }
+      : { host: target.hostname, port: Number(target.port || 80) }
+    const up = dial(dialOpts, () => {
+      const lines = [`${req.method} ${basePath}${req.url} HTTP/1.1`]
+      for (const [k, v] of Object.entries(headers)) lines.push(`${k}: ${v}`)
+      up.write(lines.join('\r\n') + '\r\n\r\n')
+      if (head && head.length) up.write(head)
+      up.pipe(socket)
+      socket.pipe(up)
+    })
+    up.on('error', () => { try { socket.destroy() } catch { /* ignore */ } })
+    socket.on('error', () => { try { up.destroy() } catch { /* ignore */ } })
+  })
+
   return new Promise((ok, fail) => {
     server.once('error', fail)
     server.listen(port, '127.0.0.1', () => ok(server))

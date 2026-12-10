@@ -1,18 +1,26 @@
-/* Swarm Build —— 页面内施工动效。
- * 只在 URL 带 __swarm 参数时启用；由 DSH 的 swarm-demo 插件打开页面时附带。
+/* Swarm Build —— 页面内施工动效（由 swarm-demo 插件注入，不依赖浏览器扩展）。
+ *
+ * 两种模式：
+ *   live   页面自己会更新（dev server / HMR）。文件一改，版本号 +1，客户端重新抓一遍 DOM，
+ *          只把新增的块用光标画出来；全程不刷新页面。
+ *   static 纯静态目录。版本号 +1 后只能刷新页面，但刷新后先把旧快照静默铺好，只演新增的那块。
+ *
+ * 第一次打开不重放整页（否则要等好几分钟才看到东西）；想整页重演点右下角「重播」。
  */
 (() => {
-  const params = new URLSearchParams(location.search);
-  const sid = params.get('__swarm');
-  if (!sid) return;
+  const cfg = window.__SWARM;
+  if (!cfg || !cfg.sid) return;
+  const sid = cfg.sid;
+  const CTL = String(cfg.ctl || 'http://127.0.0.1:10430').replace(/\/$/, '');
+  const MODE = cfg.mode === 'static' ? 'static' : 'live';
 
-  const CTL = (params.get('ctl') || 'http://127.0.0.1:10430').replace(/\/$/, '');
   const SNAP_KEY = '__swarm_snap__' + location.pathname;
-  const VER_KEY = '__swarm_ver__';
+  const VER_KEY = '__swarm_ver__' + sid;
+  const PENDING_KEY = '__swarm_pending__';
+  const LIVE_KEY = '__swarm_liveoff__';
 
   const SKIP = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'TITLE', 'HEAD', 'NOSCRIPT', 'TEMPLATE']);
 
-  /* 先藏住页面，避免真实内容闪一帧 */
   document.documentElement.classList.add('__swarm-pending');
   const bootStyle = document.createElement('style');
   bootStyle.textContent = 'html.__swarm-pending body{opacity:0!important}'
@@ -64,13 +72,19 @@
     return `${it.kind}:${Math.round(it.x)}:${Math.round(it.y)}:${Math.round(it.w)}:${Math.round(it.h)}`;
   }
 
+  /* 位置无关的身份：用来认出「只是被挤下去了」的老元素，别把它们当成新块重画 */
+  function ident(it) {
+    const body = it.kind === 'rect' ? `${it.bg}|${it.border}|${it.radius}` : it.text;
+    return `${it.kind}|${Math.round(it.w)}|${Math.round(it.h)}|${body}`;
+  }
+
   function capture() {
     const items = [];
     const walk = (el, parent) => {
       if (SKIP.has(el.tagName)) return;
       if (el.hasAttribute && el.hasAttribute('data-swarm-ui')) return;
       const cs = getComputedStyle(el);
-      if (cs.display === 'none') return;
+      if (cs.display === 'none' || cs.visibility === 'hidden') return;
       const r = el.getBoundingClientRect();
       if (r.width < 1.5 || r.height < 1.5) return;
 
@@ -81,7 +95,8 @@
       const hasBorder = parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none';
       const hasShadow = cs.boxShadow !== 'none' && cs.boxShadow !== '';
       const hasRadius = parseFloat(cs.borderTopLeftRadius) > 0;
-      const hasImage = cs.backgroundImage !== 'none';
+      const img = el.tagName === 'IMG' && el.currentSrc ? el.currentSrc : '';
+      const hasImage = cs.backgroundImage !== 'none' || !!img;
 
       let node = parent;
       if ((hasBg || hasBorder || hasShadow || hasRadius || hasImage) && el !== document.body) {
@@ -90,29 +105,74 @@
           bg, border: hasBorder ? `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}` : '',
           radius: hasRadius ? `${cs.borderTopLeftRadius} ${cs.borderTopRightRadius} ${cs.borderBottomRightRadius} ${cs.borderBottomLeftRadius}` : '',
           shadow: hasShadow ? cs.boxShadow : '',
-          image: hasImage ? cs.backgroundImage : '',
+          image: img ? `url("${img.replace(/"/g, '\\"')}")` : (hasImage ? cs.backgroundImage : ''),
           opacity: cs.opacity
         };
         it.key = sig(it);
+        it.id = ident(it);
         items.push(it); node = it;
       }
 
-      const txt = textOf(el);
+      let txt = textOf(el);
+      let muted = false;
+      if (!txt && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) {
+        txt = String(el.value || '').trim();
+        if (!txt) { txt = String(el.getAttribute('placeholder') || '').trim(); muted = !!txt; }
+      }
+      const wsMode = cs.whiteSpace;
+      if (wsMode === 'normal' || wsMode === 'nowrap') txt = txt.replace(/\s+/g, ' ').trim();
       if (txt) {
         const tb = textBox(el);
+        const px = v => parseFloat(v || 0) || 0;
+        const onlyText = el.children.length === 0;
+        const clamp = parseInt(cs.webkitLineClamp, 10) || 0;
+        // 文字按它自己实际占的位置摆，而且必须被元素盒子裁掉：
+        // 列表里那种单行省略的长正文，range 量出来的高度会有几百像素，不裁就会盖住下面整片
+        const eb = { left: r.left + window.scrollX, top: r.top + window.scrollY, right: r.right + window.scrollX, bottom: r.bottom + window.scrollY };
+        const clipped = !!tb && (tb.right > eb.right - 0.5 || tb.bottom > eb.bottom - 0.5);
+        const lineH = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 14) * 1.45;
+        // 原来只占一行的文字不能让它二次换行，否则末尾几个字会被裁掉
+        const singleLine = el.clientHeight > 0
+          ? el.clientHeight <= lineH * 1.6
+          : (!!tb && (tb.bottom - tb.top) <= lineH * 1.6);
+        let bx, by, bw, bh;
+        if (cs.display === 'inline' && tb) {
+          // 行内元素没有自己的盒子（clientWidth=0），只能用文字自己的矩形
+          bx = tb.left + window.scrollX;
+          by = tb.top + window.scrollY;
+          bw = Math.max(4, tb.right - tb.left);
+          bh = Math.max(4, tb.bottom - tb.top);
+        } else if (onlyText || clamp > 1) {
+          // 整块都是文字（段落/标题）：直接用元素的排版盒子，换行才和原来一致
+          bx = eb.left + px(cs.borderLeftWidth) + px(cs.paddingLeft);
+          by = eb.top + px(cs.borderTopWidth) + px(cs.paddingTop);
+          bw = Math.max(4, el.clientWidth - px(cs.paddingLeft) - px(cs.paddingRight) + 2);
+          bh = Math.max(4, el.clientHeight - px(cs.paddingTop) - px(cs.paddingBottom));
+        } else {
+          bx = tb ? Math.max(tb.left + window.scrollX, eb.left) : eb.left + px(cs.borderLeftWidth) + px(cs.paddingLeft);
+          by = tb ? Math.max(tb.top + window.scrollY, eb.top) : eb.top + px(cs.borderTopWidth) + px(cs.paddingTop);
+          bw = tb ? Math.max(4, Math.min(tb.right + window.scrollX, eb.right) - bx) : r.width;
+          bh = tb ? Math.max(4, Math.min(tb.bottom + window.scrollY, eb.bottom) - by) : r.height;
+        }
         const it = {
           kind: 'text',
-          x: tb ? tb.left + window.scrollX : x,
-          y: y + parseFloat(cs.paddingTop || 0),
-          w: tb ? (tb.right - tb.left) + 8 : r.width,
-          h: r.height - parseFloat(cs.paddingTop || 0),
+          x: bx,
+          y: by,
+          w: bw,
+          h: bh,
           text: txt,
           fontFamily: cs.fontFamily, fontSize: cs.fontSize, fontWeight: cs.fontWeight,
           fontStyle: cs.fontStyle, lineHeight: cs.lineHeight,
           color: cs.color, align: cs.textAlign, spacing: cs.letterSpacing,
-          transform: cs.textTransform
+          transform: cs.textTransform,
+          nowrap: wsMode === 'nowrap' || singleLine,
+          ellipsis: cs.textOverflow === 'ellipsis' || clipped,
+          underline: (cs.textDecorationLine || cs.textDecoration || '').includes('underline'),
+          muted,
+          clamp: clamp > 1 ? clamp : 0
         };
         it.key = sig(it);
+        it.id = ident(it);
         items.push(it); node = it;
       }
 
@@ -122,12 +182,24 @@
     return items;
   }
 
+  function loadSnap() {
+    try {
+      const raw = localStorage.getItem(SNAP_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch { return null }
+  }
+  function saveSnap(items) {
+    try {
+      localStorage.setItem(SNAP_KEY, JSON.stringify(items.map(({ parent, ...rest }) => rest)));
+    } catch { /* 配额满了就算了 */ }
+  }
+
   /* ---------------- 舞台 ---------------- */
   const stage = document.createElement('div');
   stage.setAttribute('data-swarm-ui', '1');
   stage.style.cssText = [
     'position:absolute', 'left:0', 'top:0', 'width:100%', 'z-index:2147483000',
-    'pointer-events:none', 'opacity:0', 'transition:opacity .25s ease'
+    'pointer-events:none'
   ].join(';');
   stage.style.background = getComputedStyle(document.body).backgroundColor || '#fff';
 
@@ -139,13 +211,13 @@
 
   const style = document.createElement('style');
   style.textContent = `
-    .sw-rect{position:absolute;box-sizing:border-box;border:1px dashed #b9bfc9;transition:background-color .22s,box-shadow .22s;overflow:hidden}
+    .sw-rect{position:absolute;box-sizing:border-box;border:1px dashed #b9bfc9;transition:background-color .22s,box-shadow .22s;overflow:hidden;background-size:cover;background-position:center}
     .sw-rect.sw-fill{border-color:transparent}
-    .sw-text{position:absolute;white-space:pre-wrap;box-sizing:border-box}
+    .sw-text{position:absolute;white-space:pre-wrap;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis}
     .sw-caret{display:inline-block;width:1px;height:1em;background:currentColor;vertical-align:-.12em;margin-left:1px;animation:sw-blink 1s steps(1) infinite}
     @keyframes sw-blink{50%{opacity:0}}
     .sw-badge{position:absolute;z-index:6;background:#111418;color:#fff;font:600 11px/1 -apple-system,Arial;padding:4px 6px;border-radius:4px;white-space:nowrap;transform:translate(14px,16px)}
-    .sw-cursor{position:absolute;left:0;top:0;width:22px;height:22px;transform-origin:2px 2px;will-change:transform}
+    .sw-cursor{position:absolute;left:0;top:0;width:22px;height:22px;transform-origin:2px 2px;will-change:transform;transition:opacity .3s}
     .sw-hud{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:2px;background:rgba(16,20,24,.92);padding:6px;border-radius:12px;z-index:2147483001;pointer-events:auto}
     .sw-hud button{appearance:none;border:0;background:transparent;color:#d7dbe3;font:600 13px/1 -apple-system,Arial;padding:9px 13px;border-radius:8px;cursor:pointer}
     .sw-hud button:hover{background:rgba(255,255,255,.1);color:#fff}
@@ -190,6 +262,16 @@
   const nodes = new Map();
   const doneKeys = new Set();
   let queue = [];
+  let settled = true;
+
+  /* 动画结束后按文档顺序重铺一遍：保证父块不会盖住子块的文字 */
+  function settle() {
+    if (settled || !lastItems || !lastItems.length) return;
+    settled = true;
+    for (const n of nodes.values()) n.remove();
+    nodes.clear(); doneKeys.clear();
+    for (const it of lastItems) paintStatic(it);
+  }
 
   function makeNode(it) {
     const n = document.createElement('div');
@@ -203,6 +285,18 @@
       n.style.left = it.x + 'px';
       n.style.top = it.y + 'px';
       n.style.width = it.w + 'px';
+      n.style.height = it.h + 'px';
+      n.style.overflow = 'hidden';
+      if (it.ellipsis) n.style.textOverflow = 'ellipsis';
+      if (it.underline) n.style.textDecoration = 'underline';
+      if (it.muted) n.style.opacity = '0.5';
+      if (it.nowrap) n.style.whiteSpace = 'nowrap';
+      if (it.clamp) {
+        n.style.display = '-webkit-box';
+        n.style.webkitBoxOrient = 'vertical';
+        n.style.webkitLineClamp = String(it.clamp);
+        n.style.whiteSpace = 'normal';
+      }
       n.style.fontFamily = it.fontFamily;
       n.style.fontSize = it.fontSize;
       n.style.fontWeight = it.fontWeight;
@@ -237,6 +331,7 @@
       n.textContent = it.text;
     }
     doneKeys.add(it.key);
+    return n;
   }
 
   async function drawRect(it, c) {
@@ -269,7 +364,7 @@
     caret.className = 'sw-caret';
     n.appendChild(caret);
     const chars = Array.from(it.text);
-    const speed = Math.max(5, Math.min(18, 1200 / chars.length));
+    const speed = Math.max(5, Math.min(18, 1200 / Math.max(1, chars.length)));
     for (const ch of chars) {
       caret.insertAdjacentText('beforebegin', ch);
       if (ch !== ' ') await sleep(speed);
@@ -279,11 +374,15 @@
     doneKeys.add(it.key);
   }
 
+  function inViewport(it) {
+    return it.y <= window.scrollY + window.innerHeight * 0.98;
+  }
+
   function nextTask() {
     for (let i = 0; i < queue.length; i++) {
       const t = queue[i];
       if (t.parent && !doneKeys.has(t.parent.key)) continue;
-      if (t.y > window.scrollY + window.innerHeight * 0.98) continue;
+      if (!inViewport(t)) continue;
       return i;
     }
     return -1;
@@ -305,12 +404,28 @@
     smoothScrollTo(target, 480);
   }
 
+  let hideTimer = null;
+  function showCursors(on) {
+    clearTimeout(hideTimer);
+    for (const c of cursors) c.el.style.opacity = on ? '1' : '0';
+    if (!on) return;
+    hideTimer = setTimeout(() => {
+      if (queue.length || cursors.some(c => c.busy)) return;
+      for (const c of cursors) c.el.style.opacity = '0';
+    }, 1400);
+  }
+
   function pump() {
+    showCursors(true);
     while (true) {
       const c = cursors.find(x => !x.busy);
       if (!c) return;
       const i = nextTask();
-      if (i < 0) { maybeFollow(); return; }
+      if (i < 0) {
+        if (!queue.length && !cursors.some(c => c.busy)) settle();
+        maybeFollow();
+        return;
+      }
       const t = queue.splice(i, 1)[0];
       c.busy = true;
       const job = t.kind === 'rect' ? drawRect(t, c) : drawText(t, c);
@@ -318,19 +433,91 @@
     }
   }
 
-  /* ---------------- 一次施工 ---------------- */
-  function loadSnap() {
-    try {
-      const raw = localStorage.getItem(SNAP_KEY);
-      return raw ? JSON.parse(raw) : null;
-    } catch { return null; }
+  function sizeStage() {
+    stage.style.height = Math.max(
+      document.documentElement.scrollHeight,
+      window.innerHeight
+    ) + 'px';
   }
-  function saveSnap(items) {
-    try { localStorage.setItem(SNAP_KEY, JSON.stringify(items)); } catch { /* quota */ }
+
+  /* ---------------- 差量 ---------------- */
+  let lastItems = null;
+
+  function paintAllStatic(items) {
+    for (const it of items) paintStatic(it);
+  }
+
+  function applyDiff(prev, items) {
+    const prevByKey = new Map(prev.map(it => [it.key, it]));
+    const prevById = new Map(prev.map(it => [it.id, it]));
+    const used = new Set();
+    const fresh = [];
+
+    for (const n of nodes.values()) n.remove();
+    nodes.clear(); doneKeys.clear(); queue = [];
+    settled = queue.length === 0;
+
+    for (const it of items) {
+      const same = prevByKey.get(it.key);
+      if (same) {
+        used.add(same.key);
+        // 同一位置文字变了：当成新块重新打字，而不是直接换字
+        if (it.kind === 'text' && same.text !== it.text) { fresh.push(it); continue }
+        paintStatic(it);
+        continue;
+      }
+      const moved = prevById.get(it.id);
+      if (moved && !used.has(moved.key)) { used.add(moved.key); paintStatic(it); continue }
+      fresh.push(it);
+    }
+
+    // 一次变太多（整块重排）时不演，直接摆上去，免得光标跑到天荒地老
+    if (fresh.length > 45) { paintAllStatic(fresh); return 0 }
+    queue = fresh.sort((a, b) => a.y - b.y || a.x - b.x);
+    if (queue.length) { settled = false; pump(); }
+    return queue.length;
+  }
+
+  /* ---------------- 一次施工 ---------------- */
+  function reveal() {
+    document.documentElement.classList.add('__swarm-build');
+    document.documentElement.classList.remove('__swarm-pending');
+  }
+
+  function run(first) {
+    const prev = loadSnap();
+    const items = capture();
+    const panelOnly = [...document.body.children].filter(el => !el.hasAttribute('data-swarm-ui'));
+    if (items.length < 4 && panelOnly.length > 0) { bail('这页没有可施工的 DOM 结构（画布渲染），已跳过'); return false }
+
+    const byKey = new Map(items.map(it => [it.key, it]));
+    for (const it of items) it.parent = it.parent ? byKey.get(it.parent.key) || null : null;
+
+    if (prev && !first) applyDiff(prev, items);
+    else paintAllStatic(items);
+
+    saveSnap(items);
+    lastItems = items;
+    sizeStage();
+    reveal();
+    return true;
+  }
+
+  function replay() {
+    const items = capture();
+    const byKey = new Map(items.map(it => [it.key, it]));
+    for (const it of items) it.parent = it.parent ? byKey.get(it.parent.key) || null : null;
+    for (const n of nodes.values()) n.remove();
+    nodes.clear(); doneKeys.clear(); queue = [];
+    saveSnap(items);
+    lastItems = items;
+    sizeStage();
+    reveal();
+    queue = items.slice().sort((a, b) => a.y - b.y || a.x - b.x);
+    pump();
   }
 
   function bail(reason) {
-    // 没东西可画：把页面原样还回去，只留一句提示
     document.documentElement.classList.remove('__swarm-pending', '__swarm-build');
     stage.remove();
     hud.remove();
@@ -343,68 +530,51 @@
     setTimeout(() => tip.remove(), 2600);
   }
 
-  function run() {
-    const prev = loadSnap();
-    const items = capture();
-    if (items.length < 4) { bail('这页没有可施工的 DOM 结构（画布渲染），已跳过'); return }
-    const prevByKey = new Map((prev || []).map(it => [it.key, it]));
+  /* ---------------- 控制通道 ---------------- */
+  let version = null;
+  let stopped = false;
+  let pending = null;
 
-    // 父级引用按 key 重建
-    const byKey = new Map(items.map(it => [it.key, it]));
-    for (const it of items) it.parent = it.parent ? byKey.get(it.parent.key) || null : null;
-
-    // 上一次已有的元素：先静默画好，不占用光标
-    if (prev) {
-      for (const it of items) {
-        if (prevByKey.has(it.key)) paintStatic(it);
-      }
-    }
-
-    const tasks = items.filter(it => {
-      const old = prevByKey.get(it.key);
-      if (!prev) return true;
-      if (!old) return true;
-      if (it.kind === 'text' && old.text !== it.text) return true;
-      return false;
-    }).sort((a, b) => a.y - b.y || a.x - b.x);
-
-    // 重画的文字：清掉静态版本
-    for (const t of tasks) {
-      if (t.kind === 'text' && prevByKey.has(t.key)) {
-        const n = nodes.get(t.key);
-        if (n) n.textContent = '';
-      }
-    }
-
-    saveSnap(items.map(({ parent, ...rest }) => rest));
-
-    // 页面内容让位给施工层
-    document.documentElement.classList.add('__swarm-build');
-    document.documentElement.classList.remove('__swarm-pending');
-    stage.style.opacity = '1';
-
-    queue = tasks;
-    if (!queue.length) return;
-    pump();
+  async function liveBump() {
+    if (pending) return;
+    pending = setTimeout(async () => {
+      pending = null;
+      // 等 HMR 把 DOM 换完
+      await sleep(320);
+      const prev = lastItems || loadSnap();
+      if (!prev) return;
+      const items = capture();
+      const byKey = new Map(items.map(it => [it.key, it]));
+      for (const it of items) it.parent = it.parent ? byKey.get(it.parent.key) || null : null;
+      const n = applyDiff(prev, items);
+      lastItems = items;
+      sizeStage();
+      saveSnap(items);
+      if (n) reveal();
+    }, 60);
   }
 
-  /* ---------------- 控制通道 ---------------- */
-  let version = Number(localStorage.getItem(VER_KEY) || 0);
-  let stopped = false;
   async function poll() {
     if (stopped) return;
     try {
       const r = await fetch(`${CTL}/swarm/state?sid=${encodeURIComponent(sid)}`, { cache: 'no-store' });
       const s = await r.json();
-      if (typeof s.version === 'number' && s.version > version) {
-        version = s.version;
-        localStorage.setItem(VER_KEY, String(version));
-        location.reload();
-        return;
+      if (s && s.active === false) { stopped = true; return }
+      if (typeof s.version === 'number') {
+        if (version === null) version = s.version;
+        else if (s.version > version) {
+          version = s.version;
+          try { localStorage.setItem(VER_KEY, String(version)); } catch { /* ignore */ }
+          if (MODE === 'static') {
+            try { sessionStorage.setItem(PENDING_KEY, '1'); } catch { /* ignore */ }
+            location.reload();
+            return;
+          }
+          liveBump();
+        }
       }
-      if (s.active === false) { stopped = true; return; }
     } catch { /* 插件没起来时静默重试 */ }
-    setTimeout(poll, 800);
+    setTimeout(poll, MODE === 'static' ? 700 : 500);
   }
 
   /* ---------------- 启动 ---------------- */
@@ -420,17 +590,25 @@
       clearTimeout(followTimer);
       followTimer = setTimeout(() => { following = true; pump(); }, 2500);
     }, { passive: true });
+    window.addEventListener('resize', sizeStage);
 
-    btnReplay.onclick = () => { localStorage.removeItem(SNAP_KEY); location.reload(); };
+    btnReplay.onclick = replay;
     btnLive.onclick = () => {
       const live = document.documentElement.classList.toggle('__swarm-live');
       stage.style.display = live ? 'none' : '';
       document.documentElement.classList.toggle('__swarm-build', !live);
       btnLive.textContent = live ? '继续施工' : '上线';
+      try { live ? sessionStorage.setItem(LIVE_KEY, '1') : sessionStorage.removeItem(LIVE_KEY) } catch { /* ignore */ }
     };
 
-    run();
-    poll();
+    let pendingReload = false;
+    try {
+      pendingReload = sessionStorage.getItem(PENDING_KEY) === '1';
+      sessionStorage.removeItem(PENDING_KEY);
+    } catch { /* ignore */ }
+
+    const ok = run(!pendingReload);
+    if (ok) poll();
   }
 
   if (document.readyState === 'complete') setTimeout(ready, 60);

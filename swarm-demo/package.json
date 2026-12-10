@@ -1,9 +1,9 @@
 {
   "name": "@local/swarm-demo",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "把前端项目的施工过程用光标蜂群演示出来：打开页面、逐块重建、只补画改动。",
+  "description": "让 agent 边做，页面边建：注入式施工客户端，改文件只补画新增块，不装扩展、不刷新。",
   "exports": {
     ".": "./index.js",
     "./locale/*.json": "./locale/*.json"
@@ -11,6 +11,7 @@
   "files": [
     "index.js",
     "lib/*.mjs",
+    "client/*.js",
     "cordis.patch.yml",
     "locale/*.json"
   ],

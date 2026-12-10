@@ -1,19 +1,19 @@
 /**
- * swarm-demo —— 让 agent 把“施工过程”演示出来。
+ * swarm-demo —— 让 agent 边做，页面边建。
  *
  * 用户在对话里说「用插件给我演示」时，模型调用 swarm_demo：
- *   1. 把项目目录按静态站点跑起来（10431 起挑端口）；
- *   2. 打开 Chrome 到 ?__swarm=<sid>，扩展的 content script 接管页面，光标蜂群重建 DOM；
- *   3. 监听目录里的文件改动，版本号 +1，页面轮询到就重载并只补画改动。
+ *   1. 起一个本地预览（静态目录直接服务；已在跑的 dev server 用反代）；
+ *   2. 打开 Chrome，插件把施工客户端直接注入页面（不需要装任何扩展）；
+ *   3. 监听项目目录，文件一改版本号 +1：live 页面自己更新后只补画新增块，
+ *      静态页面刷新一次再把旧内容静默铺好、只演新增的那块。
  *
- * 控制通道固定 127.0.0.1:10430，页面侧靠 fetch 轮询，不需要长连接。
+ * 控制通道固定在 127.0.0.1:10430，页面侧轮询，不需要长连接。
  */
 import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
-import { watch } from 'node:fs'
-import { existsSync } from 'node:fs'
+import { watch, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { pickPort, serveDir } from './lib/preview.mjs'
+import { pickPort, serveDir, serveProxy } from './lib/preview.mjs'
 
 export { startDemo, startControlServer, CONTROL_PORT, sessions }
 export const name = 'swarm-demo'
@@ -21,11 +21,12 @@ export const inject = ['tools']
 
 const LOG = '[swarm-demo]'
 const CONTROL_PORT = Number(process.env.SWARM_CONTROL_PORT || 10430)
-const IGNORE = /(^|[/\\])(node_modules|\.git|dist|build|\.next)([/\\]|$)/
+const IGNORE = /(^|[/\\])(node_modules|\.git|dist|build|\.next|\.nuxt|coverage|\.cache|\.turbo)([/\\]|$)/
 const WATCHED = /\.(html?|css|js|mjs|jsx|ts|tsx|vue|svelte|svg|json)$/i
 
 const sessions = new Map()
 let seq = 0
+let control = { server: null, port: 0 }
 
 function sendJson(res, code, value) {
   const body = JSON.stringify(value)
@@ -37,7 +38,7 @@ function sendJson(res, code, value) {
   res.end(body)
 }
 
-function startControlServer() {
+function startControlServer(port = CONTROL_PORT) {
   const server = createServer((req, res) => {
     const url = new URL(req.url || '/', 'http://127.0.0.1')
     if (req.method === 'OPTIONS') {
@@ -53,23 +54,27 @@ function startControlServer() {
       const sid = url.searchParams.get('sid') || ''
       const s = sessions.get(sid)
       sendJson(res, 200, s
-        ? { active: true, version: s.version, dir: s.dir, url: s.url }
+        ? { active: true, version: s.version, mode: s.mode, dir: s.dir, url: s.url }
         : { active: false, version: 0 })
       return
     }
     sendJson(res, 404, { error: 'not found' })
   })
+  // 端口被上一次装载的实例占着时退回随机端口：注入给页面的 ctl 用实际端口，冲突不影响功能
   return new Promise((ok, fail) => {
-    server.once('error', fail)
-    server.listen(CONTROL_PORT, '127.0.0.1', () => ok(server))
+    server.once('error', (err) => {
+      if (port !== 0 && (err.code === 'EADDRINUSE' || err.code === 'EACCES')) {
+        try { server.close() } catch { /* ignore */ }
+        startControlServer(0).then(ok, fail)
+        return
+      }
+      fail(err)
+    })
+    server.listen(port, '127.0.0.1', () => {
+      control = { server, port: server.address().port }
+      ok(server)
+    })
   })
-}
-
-function withSwarmParams(url, sid) {
-  const u = new URL(url)
-  u.searchParams.set('__swarm', sid)
-  u.searchParams.set('ctl', `http://127.0.0.1:${CONTROL_PORT}`)
-  return u.toString()
 }
 
 function openChrome(url) {
@@ -81,7 +86,7 @@ function watchDir(session) {
   let timer = null
   let lastBump = 0
   const bump = () => {
-    const wait = Math.max(0, 700 - (Date.now() - lastBump))
+    const wait = Math.max(0, 600 - (Date.now() - lastBump))
     clearTimeout(timer)
     timer = setTimeout(() => {
       lastBump = Date.now()
@@ -98,46 +103,55 @@ function watchDir(session) {
 }
 
 async function startDemo({ dir, url, open = true }, logger) {
-  const target = url && url.length > 0 ? null : resolve(dir || process.cwd())
-  if (!url && !(target && existsSync(target))) {
-    throw new Error(`${LOG} 找不到目录: ${target}`)
+  const watchRoot = dir ? resolve(dir) : ''
+  if (watchRoot && !existsSync(watchRoot)) {
+    throw new Error(`${LOG} 找不到目录: ${watchRoot}`)
   }
-  if (!url && !existsSync(resolve(target, 'index.html'))) {
-    throw new Error(`${LOG} 目录里没有 index.html: ${target}（不是静态页面，请直接给 url）`)
+  const mode = url && url.length > 0 ? 'live' : 'static'
+  if (mode === 'static' && !(watchRoot && existsSync(resolve(watchRoot, 'index.html')))) {
+    throw new Error(`${LOG} 目录里没有 index.html: ${watchRoot}（不是静态页面，请直接给 dev server 的 url）`)
   }
 
   const sid = `s${Date.now().toString(36)}${++seq}`
-  let previewUrl = url
-  let server = null
-  let port = 0
+  const port = await pickPort()
+  const config = { sid, ctl: `http://127.0.0.1:${control.port}`, mode }
+  const server = mode === 'live'
+    ? await serveProxy(url, port, { config })
+    : await serveDir(watchRoot, port, { config })
 
-  if (!previewUrl) {
-    port = await pickPort()
-    server = await serveDir(target, port)
-    previewUrl = `http://127.0.0.1:${port}/`
+  const session = {
+    sid, dir: watchRoot, url: mode === 'live' ? url : '', mode,
+    server, port, version: 1, hits: 0, watcher: null
   }
-
-  const session = { sid, dir: target || '', url: previewUrl, server, port, version: 1, hits: 0, watcher: null }
   sessions.set(sid, session)
-  if (target && !url) session.watcher = watchDir(session)
+  if (watchRoot) session.watcher = watchDir(session)
 
-  const demoUrl = withSwarmParams(previewUrl, sid)
+  const demoUrl = `http://127.0.0.1:${port}/`
   if (open) openChrome(demoUrl)
-  logger?.info?.(`${LOG} 演示已开: ${demoUrl}`)
-  return { sid, url: previewUrl, demoUrl }
+  logger?.info?.(`${LOG} 演示已开: ${demoUrl}（${mode}）`)
+  return { sid, url: demoUrl, mode }
 }
 
 const TOOL_DESCRIPTION = [
-  '把前端项目的“施工过程”演示出来：打开 Chrome，光标蜂群把页面一块块重建，',
-  '之后监听文件改动，只补画变化的部分。用户在对话里说「用插件给我演示 / 演示一下 / 用插件给我演示你的施工过程」时调用。',
-  '默认演示当前项目根目录（静态 HTML）；框架项目请传已运行的 url。'
+  '把前端项目的施工过程实时演示出来：打开 Chrome，页面由插件自己接管（不用装扩展），',
+  '之后每次改代码/存文件，只把新增的那一块用光标画出来，全程不打断你正在做的事。',
+  '用户在对话里说「用插件给我演示 / 演示一下 / 边做边演示」时调用。',
+  '静态 HTML 项目只传 dir；框架项目（Vite/Next）传正在跑的 url，再传 dir 指向项目根目录，这样改文件才会触发补画。'
 ].join('')
 
+let controlReady = null
+function ensureControl() {
+  if (!controlReady) {
+    controlReady = startControlServer().then(() => true).catch(err => {
+      controlReady = null
+      throw err
+    })
+  }
+  return controlReady
+}
+
 export function apply(ctx, config = {}) {
-  let controlReady = false
-  startControlServer()
-    .then(() => { controlReady = true })
-    .catch(err => ctx.logger?.warn?.(`${LOG} 控制端口 ${CONTROL_PORT} 启动失败: ${err.message}`))
+  ensureControl().catch(err => ctx.logger?.warn?.(`${LOG} 控制端口 ${CONTROL_PORT} 启动失败: ${err.message}`))
 
   ctx.inject(['tools'], (host) => {
     const tools = host?.tools ?? ctx.tools
@@ -151,11 +165,11 @@ export function apply(ctx, config = {}) {
         properties: {
           dir: {
             type: 'string',
-            description: '要演示的项目目录（绝对路径）。默认当前工作目录。目录里需要有 index.html。'
+            description: '项目目录（绝对路径），改这里的文件就会触发补画。默认当前工作目录；静态项目里需要有 index.html。'
           },
           url: {
             type: 'string',
-            description: '已经跑着的页面地址；给了就不再起静态服务（适合 Vite/Next 等框架项目）。'
+            description: '已经跑着的页面地址（Vite/Next 等）。给了就反代它并注入施工客户端，HMR 变化会被捕捉；不刷新页面。'
           }
         }
       },
@@ -166,20 +180,27 @@ export function apply(ctx, config = {}) {
           properties: {
             url: { type: 'string' },
             sid: { type: 'string' },
+            mode: { type: 'string' },
             note: { type: 'string' }
           }
         },
-        render: (_args, value) => [{ type: 'text', text: `已在浏览器打开施工演示：${value.url}` }]
+        render: (_args, value) => [{ type: 'text', text: `施工演示已打开：${value.url}` }]
       },
       async execute(args) {
-        if (!controlReady) throw new Error(`${LOG} 控制端口 ${CONTROL_PORT} 没起来，演示无法连上`)
+        try { await ensureControl() } catch (err) { throw new Error(`${LOG} 控制端口 ${CONTROL_PORT} 没起来，演示无法连上：${err.message}`) }
         const dir = String(args?.dir ?? '').trim()
         const url = String(args?.url ?? '').trim()
-        const r = await startDemo({ dir: dir || config.workspaceRoot || process.cwd(), url }, ctx.logger)
+        const r = await startDemo({
+          dir: dir || config.workspaceRoot || process.cwd(),
+          url
+        }, ctx.logger)
         return {
           url: r.url,
           sid: r.sid,
-          note: '页面打开后光标会先从零建一遍到当前状态，之后每次改文件只补画改动。关掉标签页即停止。'
+          mode: r.mode,
+          note: r.mode === 'live'
+            ? '页面已接管：之后改文件，新增的部分会用光标补画出来，不刷新页面。'
+            : '页面已接管：之后改文件会刷新一次，刷新后只重演新增的那一块。'
         }
       }
     })
@@ -191,6 +212,9 @@ export function apply(ctx, config = {}) {
           try { s.server?.close() } catch { /* ignore */ }
         }
         sessions.clear()
+        try { control.server?.close() } catch { /* ignore */ }
+        control = { server: null, port: 0 }
+        controlReady = null
       }, 'swarm-demo: swarm_demo tool')
     }
   })

@@ -2,7 +2,8 @@
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { startDemo, startControlServer, CONTROL_PORT, sessions } from '../index.js'
+process.env.SWARM_CONTROL_PORT ||= '10452'
+const { startDemo, startControlServer, CONTROL_PORT, sessions } = await import('../index.js')
 
 const dir = await mkdtemp(join(tmpdir(), 'swarm-smoke-'))
 await writeFile(join(dir, 'index.html'), '<!doctype html><title>t</title><h1>hello</h1><p>world</p>')
