@@ -130,20 +130,26 @@ function shellQuote(v) {
 
 /* 演示收工时关掉自己开的那个标签。只匹配完整 URL、只往前扫着关，不碰别的标签。 */
 function closeTabs(urls) {
-  const list = urls.filter(Boolean)
+  // 演示页被 SPA 路由改成 #/xxx 后，精确 URL 匹配就关不掉了——按前缀匹配这个端口。
+  const list = urls.filter(Boolean).map(u => u.replace(/'/g, ''))
   if (!list.length) return
-  const quoted = list.map(u => JSON.stringify(u)).join(', ')
+  const prefixes = list.map(u => JSON.stringify(u)).join(', ')
   const script = `
 tell application "Google Chrome"
-  set targets to {${quoted}}
+  set targets to {${prefixes}}
   repeat with w in windows
     repeat with n from (count of tabs of w) to 1 by -1
-      if targets contains (URL of tab n of w) then close tab n of w
+      set u to URL of tab n of w
+      repeat with t in targets
+        if u starts with (t as text) then
+          close tab n of w
+          exit repeat
+        end if
+      end repeat
     end repeat
   end repeat
 end tell`
-  const child = spawn('osascript', ['-e', script], { detached: true, stdio: 'ignore' })
-  child.on('error', () => { /* 没装 Chrome / 没开就算了 */ })
+  const child = spawn('/bin/sh', ['-c', `osascript -e ${shellQuote(script)} 2>>${shellQuote(joinPath(tmpdir(), 'swarm-demo-open.log'))}`], { detached: true, stdio: 'ignore' })
   child.unref()
 }
 
