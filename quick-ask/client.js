@@ -51,6 +51,7 @@ window.__ModuleLoader__.load({
       'ask.retry': '重试',
       'ask.empty': '引用已移除',
       'ask.context': '上下文',
+      'ask.openFailed': '这个会话打不开（已归档的会话不能提问）',
       'settings.nav': '临时提问',
       'settings.provider': '渠道',
       'settings.model': '模型',
@@ -69,6 +70,7 @@ window.__ModuleLoader__.load({
       'ask.retry': 'Retry',
       'ask.empty': 'Quote removed',
       'ask.context': 'Context',
+      'ask.openFailed': 'This session cannot be opened (archived sessions cannot be asked)',
       'settings.nav': 'Quick ask',
       'settings.provider': 'Provider',
       'settings.model': 'Model',
@@ -255,13 +257,24 @@ window.__ModuleLoader__.load({
     }
 
     /** Menu entry: reveal the session, then put the card over its whole transcript. */
-    function openSessionCard(ctx, sessionId) {
+    function openSessionCard(ctx, sessionId, notify) {
       if (cardOf(sessionId) !== null) return
-      if (!conversationOnScreen(sessionId)) {
-        try { ctx.get?.('uiWorkspace')?.openSession?.(sessionId) } catch { /* archived or declined */ }
-      }
       openCard(ctx, sessionId, '', '', 'session')
       trail('menu-open', { sessionId })
+      if (conversationOnScreen(sessionId)) return
+      try { ctx.get?.('uiWorkspace')?.openSession?.(sessionId) } catch { /* archived or declined */ }
+      // A session that refuses to open (archived) would otherwise leave an invisible card behind.
+      let tries = 0
+      const watch = () => {
+        if (cardOf(sessionId) === null) return
+        if (conversationOnScreen(sessionId)) return
+        tries += 1
+        if (tries < 15) { window.setTimeout(watch, 100); return }
+        closeCard(sessionId)
+        if (typeof notify === 'function') notify(t('ask.openFailed'))
+        trail('menu-open-failed', { sessionId })
+      }
+      window.setTimeout(watch, 100)
     }
 
     function closeCard(sessionId) {
@@ -1096,7 +1109,7 @@ window.__ModuleLoader__.load({
                   id: 'ask',
                   label: t('ask.trigger'),
                   ...(Icon === null ? {} : { icon: { key: ICON_KEY } }),
-                  run: () => { openSessionCard(ctx, sessionId) },
+                  run: () => { openSessionCard(ctx, sessionId, menus.notify) },
                 }]
               },
             }), 'quick-ask: session menu')
