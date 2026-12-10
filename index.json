@@ -3144,8 +3144,8 @@
         "zh": "施工演示"
       },
       "description": {
-        "en": "Turns a front-end project into a live construction demo: the agent opens the page in Chrome and a swarm of cursors rebuilds it block by block, then repaints only what changed after each edit. Triggered from chat when you ask for a demo; closing the tab stops it.",
-        "zh": "让 agent 把前端项目的施工过程演出来：在对话里说「用插件给我演示」，它打开 Chrome，光标蜂群把页面一块块建出来，之后每次改代码只补画改动的那一块；关掉标签页即停。"
+        "en": "Live construction demo: as the agent edits code, only the newly added blocks are drawn by a swarm of cursors, with no page refresh and no browser extension. Works for static pages and Vite/Next.",
+        "zh": "让 agent 边做、页面边建：Agent 改代码时，页面把新加的那一块用光标画出来，不刷新、不装扩展；静态页面和 Vite/Next 都行。"
       },
       "repository": {
         "url": "https://github.com/czm233/my-dsharness-plugin",
@@ -3170,6 +3170,16 @@
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
             "commit": "2fde438f8274324b0152a6dd1e519a9ca70a65c0",
+            "path": "swarm-demo"
+          }
+        },
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1796889287,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "639397cd79be85ecaf74ba16a55e402594587a01",
             "path": "swarm-demo"
           }
         }
