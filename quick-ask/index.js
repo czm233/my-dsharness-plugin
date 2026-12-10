@@ -28,12 +28,21 @@ const MAX_QUOTE = 8000
 const MAX_MESSAGE = 8000
 const MAX_CONTEXT = 6000
 const MAX_MESSAGES = 20
+/** Whole-session transcript budget; older lines drop first so recent work stays readable. */
+const MAX_TRANSCRIPT = 60000
 
 const SYSTEM_PROMPT = [
   '你是一个即问即答的助手。用户从正在进行的对话里引用了一段文字，然后向你提问。',
   '系统会给出这段文字所在的上下文（原消息及前文），用来理解用户所指；只回答用户的问题。',
   '回答要短、直接、可读。用户使用什么语言就用什么语言回答。',
   '可以用 Markdown，但不要写开场白、不要复述引用或上下文、不要附加无关建议。',
+].join('\n')
+
+const SESSION_PROMPT = [
+  '你是一个即问即答的助手。用户正在查看一个会话，并就这个会话的内容向你提问。',
+  '系统会给出这个会话的完整记录（用户与助手的对话文字），不要假设记录之外还有别的上下文。',
+  '只回答用户的问题，回答要短、直接、可读；用户使用什么语言就用什么语言回答。',
+  '可以用 Markdown，但不要写开场白、不要复述记录、不要附加无关建议。',
 ].join('\n')
 
 /** Append one bounded diagnostics line; never throws into the request path. */
@@ -88,6 +97,71 @@ function textOf(message) {
   return { role: message.role, text }
 }
 
+/** Visible text of one message's content blocks; reasoning and tool payloads stay out. */
+function visibleText(content) {
+  if (!Array.isArray(content)) return ''
+  const parts = []
+  for (const block of content) {
+    if (block === null || typeof block !== 'object') continue
+    if (block.type === 'text' && typeof block.text === 'string' && block.text.length > 0) parts.push(block.text)
+    else if (block.type === 'image') parts.push('[图片]')
+    else if (block.type === 'file') parts.push('[文件]')
+  }
+  return parts.join('\n\n').trim()
+}
+
+/**
+ * Fold one committed session log into plain dialogue text.
+ *
+ * Append-origin surface events are the human transcript: replacement copies are
+ * model-only (`/compact`, shadowed resends), so they are skipped. Only human
+ * user messages count — synthetic context notices and system reminders are not
+ * part of what the user saw.
+ */
+function foldTranscript(events) {
+  const lines = []
+  let title = ''
+  for (const event of events) {
+    if (event?.type === 'session/title' && typeof event.data?.title === 'string') {
+      title = event.data.title.trim()
+      continue
+    }
+    if (event?.surfaceOp !== 'append') continue
+    if (event.type === 'user/message') {
+      if (event.data?.source?.kind !== 'user') continue
+      const text = visibleText(event.data.content)
+      if (text.length > 0) lines.push(`用户：\n${text}`)
+    } else if (event.type === 'assistant/message') {
+      const text = visibleText(event.data?.message?.content)
+      if (text.length > 0) lines.push(`助手：\n${text}`)
+    }
+  }
+  let body = lines.join('\n\n')
+  let clipped = false
+  if (body.length > MAX_TRANSCRIPT) {
+    body = body.slice(body.length - MAX_TRANSCRIPT)
+    const cut = body.indexOf('\n\n')
+    if (cut > 0) body = body.slice(cut + 2)
+    clipped = true
+  }
+  const head = title.length === 0 ? '' : `会话标题：${title.slice(0, 200)}\n\n`
+  return `${clipped ? '（会话过长，已省略较早的记录）\n\n' : ''}${head}${body}`.trim()
+}
+
+/** Read one session's whole transcript without making it live. */
+async function readTranscript(ctx, sessionId) {
+  const query = typeof ctx.get === 'function' ? ctx.get('sessionQuery') : undefined
+  if (query === undefined || typeof query.readSession !== 'function') return { error: '会话读取服务不可用', status: 503 }
+  let snapshot
+  try {
+    snapshot = await query.readSession(sessionId)
+  } catch {
+    return { error: '读不到这个会话的记录', status: 404 }
+  }
+  const events = Array.isArray(snapshot?.events) ? snapshot.events : []
+  return { text: foldTranscript(events) }
+}
+
 /** Resolve the model: plugin settings first, then the calling session, then the default. */
 function resolveModel(ctx, body) {
   const settings = readSettings()
@@ -131,10 +205,23 @@ async function handleAsk(ctx, request) {
     return jsonResponse(400, { error: 'invalid json' })
   }
 
-  const quote = typeof body?.quote === 'string' ? body.quote.trim() : ''
-  if (quote.length === 0) return jsonResponse(400, { error: 'quote is empty' })
-  if (quote.length > MAX_QUOTE) return jsonResponse(400, { error: 'quote is too long' })
-  const context = typeof body?.context === 'string' ? body.context.trim().slice(0, MAX_CONTEXT) : ''
+  const scope = body?.scope === 'session' ? 'session' : 'quote'
+  const sessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : ''
+  let quote = typeof body?.quote === 'string' ? body.quote.trim() : ''
+  let context = typeof body?.context === 'string' ? body.context.trim().slice(0, MAX_CONTEXT) : ''
+  let transcript = ''
+  if (scope === 'session') {
+    if (sessionId.length === 0) return jsonResponse(400, { error: 'missing sessionId' })
+    const read = await readTranscript(ctx, sessionId)
+    if (read.error !== undefined) return jsonResponse(read.status, { error: read.error })
+    if (read.text.length === 0) return jsonResponse(409, { error: '这个会话还没有可以读取的内容' })
+    transcript = read.text
+    quote = ''
+    context = ''
+  } else {
+    if (quote.length === 0) return jsonResponse(400, { error: 'quote is empty' })
+    if (quote.length > MAX_QUOTE) return jsonResponse(400, { error: 'quote is too long' })
+  }
   const messages = Array.isArray(body?.messages) ? body.messages.map(textOf).filter(Boolean).slice(-MAX_MESSAGES) : []
   if (messages.length === 0) return jsonResponse(400, { error: 'no question' })
 
@@ -155,8 +242,10 @@ async function handleAsk(ctx, request) {
     source: selection.source,
     provider: selection.provider,
     model: selection.model,
+    scope,
     quoteChars: quote.length,
     contextChars: context.length,
+    transcriptChars: transcript.length,
     messages: messages.length,
   })
 
@@ -176,9 +265,11 @@ async function handleAsk(ctx, request) {
               role: 'system',
               content: [{
                 type: 'text',
-                text: context.length === 0
-                  ? `${SYSTEM_PROMPT}\n\n引用原文：\n<<<\n${quote}\n>>>`
-                  : `${SYSTEM_PROMPT}\n\n引用原文：\n<<<\n${quote}\n>>>\n\n引用在会话中的上下文（仅用于理解所指）：\n<<<\n${context}\n>>>`,
+                text: scope === 'session'
+                  ? `${SESSION_PROMPT}\n\n会话记录：\n<<<\n${transcript}\n>>>`
+                  : (context.length === 0
+                    ? `${SYSTEM_PROMPT}\n\n引用原文：\n<<<\n${quote}\n>>>`
+                    : `${SYSTEM_PROMPT}\n\n引用原文：\n<<<\n${quote}\n>>>\n\n引用在会话中的上下文（仅用于理解所指）：\n<<<\n${context}\n>>>`),
               }],
             },
             ...messages.map((message) => ({

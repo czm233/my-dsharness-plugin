@@ -29,7 +29,7 @@ function check(name, condition, detail) {
   console.log(`FAIL ${name}${detail === undefined ? '' : `\n     ${detail}`}`)
 }
 
-function makeContext({ defaultModel = { provider: 'default-p', model: 'default-m' } } = {}) {
+function makeContext({ defaultModel = { provider: 'default-p', model: 'default-m' }, sessionQuery = undefined } = {}) {
   const routes = new Map()
   const streamed = []
   const ctx = {
@@ -63,6 +63,7 @@ function makeContext({ defaultModel = { provider: 'default-p', model: 'default-m
         }
       }
       if (name === 'agentDefaultModel') return defaultModel === null ? undefined : { currentSelection: () => defaultModel }
+      if (name === 'sessionQuery') return sessionQuery
       return undefined
     },
   }
@@ -141,6 +142,71 @@ async function main() {
 
   const empty = await callRoute(routes, '/api/quick-ask/ask', 'POST', { quote: '   ', messages: [{ role: 'user', text: 'x' }] })
   check('empty quote rejected', empty.status === 400, String(empty.status))
+
+  // ---- whole-session scope -------------------------------------------------
+  const transcriptEvents = [
+    { type: 'session/title', data: { title: '门禁排查' } },
+    { type: 'turn/start', data: { turn: 1 } },
+    { type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '第一段提问' }] } },
+    { type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'time-context' }, content: [{ type: 'text', text: '现在是上午' }] } },
+    { type: 'assistant/message', surfaceOp: 'append', data: { message: { role: 'assistant', content: [{ type: 'reasoning', text: '内心戏' }, { type: 'text', text: '第一段回答' }] } } },
+    { type: 'assistant/message', surfaceOp: { op: 'replace', startSeq: 1, endSeq: 2 }, data: { message: { role: 'assistant', content: [{ type: 'text', text: '被遮蔽的副本' }] } } },
+  ]
+  const withQuery = makeContext({ sessionQuery: { async readSession(id) { return { events: id === 's1' ? transcriptEvents : [] } } } })
+  mod.apply(withQuery.ctx)
+  const scoped = await callRoute(withQuery.routes, '/api/quick-ask/ask', 'POST', {
+    sessionId: 's1',
+    scope: 'session',
+    session: { provider: 'session-p', model: 'session-m' },
+    messages: [{ role: 'user', text: '我们刚才在查什么？' }],
+  })
+  check('session ask succeeds without a quote', scoped.status === 200, String(scoped.status))
+  await scoped.text()
+  const scopedSystem = withQuery.streamed.at(-1).messages[0].content[0].text
+  check('transcript carries the title', scopedSystem.includes('会话标题：门禁排查'))
+  check('transcript keeps both turns', scopedSystem.includes('第一段提问') && scopedSystem.includes('第一段回答'))
+  check('transcript skips synthetic context', !scopedSystem.includes('现在是上午'))
+  check('transcript skips reasoning', !scopedSystem.includes('内心戏'))
+  check('transcript skips model-only replacements', !scopedSystem.includes('被遮蔽的副本'))
+
+  const longEvents = []
+  for (let index = 0; index < 80; index += 1) {
+    longEvents.push({ type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'user' }, content: [{ type: 'text', text: `${index}:${'甲'.repeat(1000)}` }] } })
+  }
+  const longQuery = makeContext({ sessionQuery: { async readSession() { return { events: longEvents } } } })
+  mod.apply(longQuery.ctx)
+  const longScoped = await callRoute(longQuery.routes, '/api/quick-ask/ask', 'POST', {
+    sessionId: 's1', scope: 'session', messages: [{ role: 'user', text: '总结一下' }],
+  })
+  check('long transcript still answers', longScoped.status === 200, String(longScoped.status))
+  await longScoped.text()
+  const longSystem = longQuery.streamed.at(-1).messages[0].content[0].text
+  check('long transcript is clipped', longSystem.length < 70000 && longSystem.includes('已省略较早的记录'))
+  check('clipped transcript keeps the newest turn', longSystem.includes('79:'))
+
+  const missingId = await callRoute(withQuery.routes, '/api/quick-ask/ask', 'POST', {
+    scope: 'session', messages: [{ role: 'user', text: 'q' }],
+  })
+  check('session ask needs a sessionId', missingId.status === 400, String(missingId.status))
+  const emptySession = await callRoute(withQuery.routes, '/api/quick-ask/ask', 'POST', {
+    sessionId: 'empty', scope: 'session', messages: [{ role: 'user', text: 'q' }],
+  })
+  check('empty session reported', emptySession.status === 409, String(emptySession.status))
+  const brokenQuery = makeContext({ sessionQuery: { async readSession() { throw new Error('gone') } } })
+  mod.apply(brokenQuery.ctx)
+  const unreadable = await callRoute(brokenQuery.routes, '/api/quick-ask/ask', 'POST', {
+    sessionId: 's1', scope: 'session', messages: [{ role: 'user', text: 'q' }],
+  })
+  check('unreadable session reported', unreadable.status === 404, String(unreadable.status))
+  const noQuery = makeContext()
+  mod.apply(noQuery.ctx)
+  const noService = await callRoute(noQuery.routes, '/api/quick-ask/ask', 'POST', {
+    sessionId: 's1', scope: 'session', messages: [{ role: 'user', text: 'q' }],
+  })
+  check('missing session service reported', noService.status === 503, String(noService.status))
+
+  // Restore the original context so the settings checks keep using its routes.
+  mod.apply(ctx)
 
   const saved = await callRoute(routes, '/api/quick-ask/settings', 'POST', { provider: 'fixed-p', model: 'fixed-m' })
   check('settings saved', saved.status === 200)

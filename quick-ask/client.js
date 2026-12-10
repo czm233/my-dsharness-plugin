@@ -8,6 +8,8 @@
 //   this pill sits beside it and reads the same DOM selection.
 // - A draggable, resizable card in the right gutter. It holds one disposable
 //   thread per session: the quote, the questions, and the streamed answer.
+// - A session-row context-menu entry ("临时提问") that opens the same card with
+//   no quote: the host reads the session's whole transcript for that thread.
 //
 // No Session is created. The card calls the host route, which runs one
 // `llm.stream` with the quote as system context and the card's own messages.
@@ -31,6 +33,7 @@ window.__ModuleLoader__.load({
     const TRAIL_URL = '/api/quick-ask/log'
     const POS_KEY = 'quickAsk.pos.v1'
     const SIZE_KEY = 'quickAsk.size.v1'
+    const ICON_KEY = 'quick-ask.ask'
 
     const DEFAULT_SIZE = { w: 320, h: 360 }
     const MIN_W = 260
@@ -222,11 +225,12 @@ window.__ModuleLoader__.load({
       return null
     }
 
-    function openCard(ctx, sessionId, quote, context = '') {
+    function openCard(ctx, sessionId, quote, context = '', scope = 'quote') {
       if (typeof sessionId !== 'string' || sessionId.length === 0) return
       const previous = cardOf(sessionId)
       if (previous !== null) abortAsk(sessionId)
       putCard(sessionId, {
+        scope,
         quote,
         context,
         model: resolveSessionModel(ctx, sessionId),
@@ -237,7 +241,27 @@ window.__ModuleLoader__.load({
         error: null,
         expanded: false,
       })
-      trail('card-open', { chars: quote.length, contextChars: context.length })
+      trail('card-open', { scope, chars: quote.length, contextChars: context.length })
+    }
+
+    /** Whether this session's conversation is on screen right now. */
+    function conversationOnScreen(sessionId) {
+      for (const element of document.querySelectorAll(CONV)) {
+        if (element.getAttribute('data-conversation-session') !== sessionId) continue
+        const rect = element.getBoundingClientRect()
+        if (rect.width > 0 && rect.height > 0) return true
+      }
+      return false
+    }
+
+    /** Menu entry: reveal the session, then put the card over its whole transcript. */
+    function openSessionCard(ctx, sessionId) {
+      if (cardOf(sessionId) !== null) return
+      if (!conversationOnScreen(sessionId)) {
+        try { ctx.get?.('uiWorkspace')?.openSession?.(sessionId) } catch { /* archived or declined */ }
+      }
+      openCard(ctx, sessionId, '', '', 'session')
+      trail('menu-open', { sessionId })
     }
 
     function closeCard(sessionId) {
@@ -281,7 +305,7 @@ window.__ModuleLoader__.load({
     async function stream(sessionId) {
       const card = cardOf(sessionId)
       if (card === null || card.busy) return
-      if (card.quote.length === 0) {
+      if (card.scope !== 'session' && card.quote.length === 0) {
         patchCard(sessionId, { error: null })
         return
       }
@@ -297,7 +321,7 @@ window.__ModuleLoader__.load({
         error: null,
         thread: [...card.thread, { role: 'assistant', text: '' }],
       })
-      trail('ask-send', { messages: messages.length, chars: card.quote.length })
+      trail('ask-send', { messages: messages.length, scope: card.scope, chars: card.quote.length })
 
       try {
         const response = await fetch(ASK_URL, {
@@ -305,6 +329,7 @@ window.__ModuleLoader__.load({
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             sessionId,
+            scope: card.scope,
             session: card.model,
             quote: card.quote,
             context: card.context,
@@ -378,8 +403,9 @@ window.__ModuleLoader__.load({
       const card = cardOf(sessionId)
       if (card === null) return
       const text = card.draft.trim()
-      if (text.length === 0 || card.busy || card.quote.length === 0) return
-      pushMessage(sessionId, card.thread.length === 0
+      if (text.length === 0 || card.busy) return
+      if (card.scope !== 'session' && card.quote.length === 0) return
+      pushMessage(sessionId, card.thread.length === 0 && card.quote.length > 0
         ? { role: 'user', text, quote: card.quote, context: card.context }
         : { role: 'user', text })
       patchCard(sessionId, { draft: '' })
@@ -1043,6 +1069,44 @@ window.__ModuleLoader__.load({
         }, (props) => h(QuickAskCard, { ctx, t: props.t })))
 
         try {
+          ctx.inject(['contextMenus'], (scope) => {
+            const menus = scope.contextMenus
+            if (menus === undefined || typeof menus.register !== 'function') {
+              trail('menu-unavailable', {})
+              return
+            }
+            const primitives = (() => {
+              try { return require('@deepseek-ai/dsh-client-ui-primitives') } catch { return null }
+            })()
+            const Icon = primitives?.IconQuestionOutlineRegular ?? null
+            if (Icon !== null) {
+              ctx.slots.inject('contextMenu.icon', function* () {
+                yield ctx.slots.register({ name: 'contextMenu.icon', key: ICON_KEY }, Icon)
+              })
+            }
+            const effect = typeof scope.effect === 'function' ? scope.effect : ctx.effect
+            effect(() => menus.register({
+              id: 'quick-ask.ask',
+              target: 'session',
+              order: 350,
+              resolve: (target) => {
+                const sessionId = target?.sessionId
+                if (typeof sessionId !== 'string' || sessionId.length === 0) return []
+                return [{
+                  id: 'ask',
+                  label: t('ask.trigger'),
+                  ...(Icon === null ? {} : { icon: { key: ICON_KEY } }),
+                  run: () => { openSessionCard(ctx, sessionId) },
+                }]
+              },
+            }), 'quick-ask: session menu')
+            trail('menu-registered', { order: 350 })
+          })
+        } catch (error) {
+          console.error(LOG, 'session menu failed', error)
+        }
+
+        try {
           ctx.inject(['modelDirectories'], (scope) => {
             const catalog = scope.modelDirectories?.catalog ?? null
             scope.slots.inject('settings.section', () => scope.slots.register({
@@ -1061,7 +1125,7 @@ window.__ModuleLoader__.load({
         console.log(LOG, 'registered')
       },
     }
-    api.__test = { openCard, closeCard, send, patchCard, snapshot, renderMarkdown, resolveSessionModel, pillPlacement, triggerContext, messageContext }
+    api.__test = { openCard, closeCard, openSessionCard, conversationOnScreen, send, patchCard, snapshot, renderMarkdown, resolveSessionModel, pillPlacement, triggerContext, messageContext }
     return api
   },
 })

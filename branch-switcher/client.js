@@ -5,6 +5,8 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
 
     const RPC = '/api/branch-switcher/rpc';
+    // 选分支就是在输入框前面加一句话，不多做任何事。
+    const PREFIX = '我接下来要改的分支是 ';
 
     // 官方的灰字分支标签（只弹提示、不能切）在本插件出现时隐藏；
     // 它一旦变成「新建工作树」的基准分支菜单就不再带该属性，照常显示。
@@ -79,19 +81,19 @@ window.__ModuleLoader__.load({
     };
     const label = { overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 };
 
-    function errorText(error) {
-      const code = typeof error === 'string' ? error : '';
-      if (code === 'invalid-branch') return '本地没有这个分支';
-      if (code === 'not-git') return '这个目录不是 Git 仓库';
-      if (code === 'no-session') return '这个会话不在当前进程里，重启 DSH 后再试';
-      return typeof error === 'string' && error !== '' ? error : '切换失败';
+    /** Put the chosen branch in front of whatever is already typed. */
+    function withBranchLine(draft, branch) {
+      const lines = String(draft || '').split('\n');
+      while (lines.length > 0 && lines[0].startsWith(PREFIX)) lines.shift();
+      const rest = lines.join('\n').replace(/\s+$/, '');
+      return rest === '' ? PREFIX + branch + '。' : PREFIX + branch + '。\n' + rest;
     }
 
-    function BranchSwitcher({ sessionId }) {
+    function BranchSwitcher({ sessionId, draft, inputActions }) {
       const [state, setState] = React.useState(null);
+      const [chosen, setChosen] = React.useState('');
       const [open, setOpen] = React.useState(false);
       const [anchor, setAnchor] = React.useState(null);
-      const [busy, setBusy] = React.useState(false);
       const [error, setError] = React.useState('');
 
       const load = React.useCallback(() => {
@@ -108,23 +110,14 @@ window.__ModuleLoader__.load({
       }, [load]);
 
       if (!state || !state.ok) return null;
-      const name = state.branch || (state.commit ? state.commit : 'HEAD');
+      const name = chosen || state.branch || (state.commit ? state.commit : 'HEAD');
 
-      // 选分支 = 让这个会话在那个分支的检出目录里工作：分支已有工作树就用它，
-      // 没有就由宿主为它建一条。会话、工作区、草稿都不动，当前目录也不 checkout。
       const pick = (branch) => {
-        if (branch === state.branch || busy) return;
-        setBusy(true);
+        if (!inputActions || typeof inputActions.setDraft !== 'function') { setError('输入框还没准备好'); return; }
+        inputActions.setDraft(withBranchLine(draft, branch));
+        setChosen(branch);
         setError('');
-        rpc({ action: 'switch', sessionId, branch })
-          .then((result) => {
-            if (!result.ok) throw new Error(errorText(result.error));
-            setState((previous) => ({ ...(previous || {}), branch: result.branch }));
-            load();
-            setBusy(false);
-            setOpen(false);
-          })
-          .catch((cause) => { setBusy(false); setError(cause && cause.message ? cause.message : String(cause)); });
+        setOpen(false);
       };
 
       const menu = open ? h('div', {
@@ -136,31 +129,30 @@ window.__ModuleLoader__.load({
           boxShadow: 'var(--dsw-shadow-floating, 0 8px 24px rgba(0,0,0,.18))', padding: 4, fontFamily: 'inherit',
         },
       }, [
-        // 失败时菜单不关，把 git 的原话显示在这里；关掉的菜单会把报错一起带走。
         error ? h('div', { key: 'error', 'data-branch-switcher-error': '', style: { color: 'var(--dsw-alias-state-error-primary, #d54941)', fontSize: 12, lineHeight: '18px', padding: '6px 8px', overflowWrap: 'anywhere' } }, error) : null,
         state.branches.length === 0 ? h('div', { key: 'empty', style: { color: 'var(--dsw-alias-label-tertiary, #999)', padding: '6px 8px', fontSize: 12 } }, 'HEAD') : null,
         ...state.branches.map((branch) => h('div', {
-          key: branch.name, role: 'menuitem', 'data-branch-switcher-item': branch.name, 'data-current': branch.current ? '' : undefined,
+          key: branch.name, role: 'menuitem', 'data-branch-switcher-item': branch.name, 'data-current': branch.name === name ? '' : undefined,
           title: branch.checkout || branch.name,
           style: {
-            display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 6, cursor: branch.current || busy ? 'default' : 'pointer',
+            display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 6, cursor: 'pointer',
             fontSize: 13, lineHeight: '18px', background: 'transparent', border: 'none', whiteSpace: 'nowrap', fontFamily: 'inherit',
-            color: branch.current ? 'var(--dsw-alias-state-business-primary, #247bbf)' : 'var(--dsw-alias-label-primary, inherit)',
+            color: branch.name === name ? 'var(--dsw-alias-state-business-primary, #247bbf)' : 'var(--dsw-alias-label-primary, inherit)',
           },
-          onMouseEnter: (event) => { if (!branch.current && !busy) event.currentTarget.style.background = 'var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.06))'; },
+          onMouseEnter: (event) => { event.currentTarget.style.background = 'var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.06))'; },
           onMouseLeave: (event) => { event.currentTarget.style.background = 'transparent'; },
           onClick: () => pick(branch.name),
         }, [
           h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 280 } }, branch.name),
-          branch.current ? h('span', { style: { color: 'var(--dsw-alias-label-tertiary, #999)', fontSize: 12 } }, '●') : null,
+          branch.name === name ? h('span', { style: { color: 'var(--dsw-alias-label-tertiary, #999)', fontSize: 12 } }, '●') : null,
         ])),
       ]) : null;
 
       return h('span', { 'data-branch-switcher': '', style: { position: 'relative', display: 'inline-flex', flex: 'none', minWidth: 0 } }, [
         h('button', {
-          type: 'button', 'data-branch-switcher-button': '', 'aria-label': name, 'aria-haspopup': 'menu', 'aria-expanded': open, disabled: busy,
+          type: 'button', 'data-branch-switcher-button': '', 'aria-label': name, 'aria-haspopup': 'menu', 'aria-expanded': open,
           title: name,
-          style: { ...base, cursor: busy ? 'progress' : 'pointer' },
+          style: { ...base },
           onClick: (event) => {
             event.stopPropagation();
             if (open) { setOpen(false); return; }
@@ -218,8 +210,15 @@ window.__ModuleLoader__.load({
               inject: (sessionId) => ({ sessionId }),
             },
             (props) => {
+              // 读草稿要走这个 hook；sessionId 缺失时只是不渲染，hook 照样调用。
+              const readInput = typeof props.useInput === 'function' ? props.useInput : () => undefined;
+              const input = readInput((snapshot) => snapshot);
               if (!props.sessionId) return null;
-              return h(BranchSwitcher, { sessionId: props.sessionId });
+              return h(BranchSwitcher, {
+                sessionId: props.sessionId,
+                draft: input && typeof input.draft === 'string' ? input.draft : '',
+                inputActions: props.inputActions,
+              });
             },
           ),
         );

@@ -1,25 +1,18 @@
 /**
  * Host half of the branch switcher: reads the Git state of a Session's
- * project directory and resolves the checkout a branch already lives in, or
- * creates one for a branch that has none.
+ * project directory so the client can offer its local branches.
  *
- * 选分支不是切分支：会话的目录里绝不执行 `git checkout`。分支已有检出目录
- * （主检出或某条工作树）就直接用；没有就为它建一条工作树。客户端拿到的
- * 永远是一个已存在的绝对路径。
- *
- * 工作树落在外置盘（本机规则：内置盘只留主工作区），盘不在时退回仓库内的
- * `.agents/worktrees`。
+ * 这里只读：不 checkout、不建工作树、不碰会话目录。选分支在客户端表现为
+ * 往输入框开头放一句「我接下来要改的分支是 X。」。
  */
-import { execFile } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from 'node:fs'
+import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { execFile } from 'node:child_process'
 
 export const RPC_PATH = '/api/branch-switcher/rpc'
 const GIT_TIMEOUT_MS = 10000
 const MAX_LOG_BYTES = 512 * 1024
-const MAX_ERROR_CHARS = 300
-const EXTERNAL_WORKTREE_ROOT = '/Volumes/createcat/worktrees'
 
 export function logFile() {
   return path.join(os.homedir(), 'Library', 'Application Support', 'dsh-branch-switcher', 'client-events.jsonl')
@@ -81,84 +74,16 @@ export async function inspect(cwd) {
   for (const entry of await checkouts(cwd)) if (entry.branch) checkedOut.set(entry.branch, entry.path)
   const branches = (await git(cwd, ['for-each-ref', '--format=%(refname:short)', 'refs/heads']))
     .out.split('\n').map((name) => name.trim()).filter(Boolean)
-    .map((name) => {
-      const checkout = checkedOut.get(name) ?? null
-      return { name, current: name === current, checkout, elsewhere: name !== current && checkout !== null }
-    })
-  const status = await git(cwd, ['status', '--porcelain'])
-  const dirty = status.code === 0 ? status.out.split('\n').filter(Boolean).length : 0
-  return { ok: true, cwd: here || cwd, branch: current, commit, branches, dirty }
-}
-
-/** A branch name Git itself confirms is a local branch, safe to hand to `git worktree add`. */
-function validBranchName(branch) {
-  return typeof branch === 'string' && branch !== '' && branch.length <= 260
-    && !branch.startsWith('-') && !branch.startsWith('/') && !/[\s*?[\]\\~^:@\0]/.test(branch)
-    && !branch.endsWith('/') && !branch.endsWith('.lock') && !branch.includes('//') && !branch.includes('..') && !branch.endsWith('.')
-}
-
-/** Directory a worktree of one branch is created at, outside the internal disk when possible. */
-export function worktreePath(repositoryRoot, branch) {
-  const configured = process.env.BRANCH_SWITCHER_WORKTREE_ROOT
-  const pool = configured && configured !== '' && existsSync(configured)
-    ? configured
-    : existsSync(EXTERNAL_WORKTREE_ROOT) ? EXTERNAL_WORKTREE_ROOT : path.join(repositoryRoot, '.agents', 'worktrees')
-  return path.join(pool, path.basename(repositoryRoot), branch.replace(/\//g, '-'))
-}
-
-/**
- * Resolve the directory a branch is worked in, creating a worktree when it has none.
- * The Session's own checkout is never switched.
- * @returns `{ ok: true, path, branch, created }`, or Git's own words when it refuses.
- */
-export async function prepare(cwd, branch) {
-  if (!validBranchName(branch) || (await git(cwd, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`])).code !== 0) {
-    return { ok: false, error: 'invalid-branch' }
-  }
-  const existing = (await checkouts(cwd)).find((entry) => entry.branch === branch)
-  if (existing) return { ok: true, path: existing.path, branch, created: false }
-  const root = (await git(cwd, ['rev-parse', '--show-toplevel'])).out.trim()
-  if (root === '') return { ok: false, error: 'not-git' }
-  const destination = worktreePath(root, branch)
-  try {
-    mkdirSync(path.dirname(destination), { recursive: true })
-  } catch (error) {
-    return { ok: false, error: String(error?.message ?? error).slice(0, MAX_ERROR_CHARS) }
-  }
-  const added = await git(root, ['worktree', 'add', destination, branch])
-  if (added.code !== 0) return { ok: false, error: (added.err || added.out).trim().split('\n').filter(Boolean).join(' ').slice(0, MAX_ERROR_CHARS) }
-  return { ok: true, path: destination, branch, created: true }
+    .map((name) => ({ name, current: name === current, checkout: checkedOut.get(name) ?? null }))
+  return { ok: true, cwd: here || cwd, branch: current, commit, branches }
 }
 
 function validSessionId(value) {
   return typeof value === 'string' && value !== '' && value.length <= 128 && !value.includes('/')
 }
 
-/** The live Session behind an id, when the store still has it. */
-function liveSession(ctx, sessionId) {
-  try {
-    const sessions = typeof ctx.get === 'function' ? ctx.get('sessions') : undefined
-    const session = sessions && typeof sessions.get === 'function' ? sessions.get(sessionId) : undefined
-    return session && typeof session.append === 'function' ? session : undefined
-  } catch {
-    return undefined
-  }
-}
-
-/**
- * Directory a session currently works in: the live working-directory
- * projection first (it is what the model and the tools use), the stored
- * record second.
- */
+/** Project path recorded for a session, '' when the store cannot tell. */
 async function sessionCwd(ctx, sessionId) {
-  try {
-    const session = liveSession(ctx, sessionId)
-    const owner = session === undefined ? undefined : ctx.get('workingDirectory')
-    const projected = owner && typeof owner.get === 'function' ? owner.get(session) : undefined
-    if (typeof projected === 'string' && projected.startsWith('/') && !projected.includes('\0')) return projected
-  } catch {
-    /* 投影读不到就退回记录 */
-  }
   try {
     const query = typeof ctx.get === 'function' ? ctx.get('sessionQuery') : undefined
     const snapshot = query && typeof query.readSession === 'function' ? await query.readSession(sessionId) : null
@@ -168,30 +93,6 @@ async function sessionCwd(ctx, sessionId) {
     /* 查不到就当没有 */
   }
   return ''
-}
-
-/**
- * Point the session at another directory without touching the workspace list,
- * the session list, or any other checkout.
- *
- * 已经开跑的会话走官方的 workingDirectory.set（与内置 cd 工具同一条路）；
- * 还没发第一条消息的会话没有 agent，只能把同一条 durable 事件写进会话日志——
- * 第一次组装系统提示时 workingDirectory 读到的就是这个目录。
- */
-async function setSessionDirectory(ctx, sessionId, target) {
-  const session = liveSession(ctx, sessionId)
-  if (session === undefined) return { ok: false, error: 'no-session' }
-  const owner = ctx.get('workingDirectory')
-  const current = owner && typeof owner.get === 'function' ? owner.get(session) : undefined
-  if (current === target) return { ok: true, moved: false }
-  const agents = typeof ctx.get === 'function' ? ctx.get('agents') : undefined
-  const agent = agents && typeof agents.get === 'function' ? agents.get(sessionId) : undefined
-  if (agent !== undefined && owner && typeof owner.set === 'function') {
-    await owner.set(agent, target)
-    return { ok: true, moved: true }
-  }
-  session.append('working-directory/change', { cwd: target })
-  return { ok: true, moved: true }
 }
 
 function json(body, status = 200) {
@@ -226,17 +127,6 @@ export function apply(ctx) {
             if (body.action === 'status') {
               const state = await inspect(cwd)
               return json(state.ok ? state : { ok: false, reason: 'not-git' })
-            }
-            if (body.action === 'switch') {
-              if (typeof body.branch !== 'string') return json({ error: 'bad-branch' }, 400)
-              const result = await prepare(cwd, body.branch)
-              if (!result.ok) {
-                logEvent({ event: 'switch', data: { ok: false, branch: body.branch, error: result.error } })
-                return json(result)
-              }
-              const moved = await setSessionDirectory(ctx, body.sessionId, result.path)
-              logEvent({ event: 'switch', data: { ok: moved.ok, branch: body.branch, path: result.path, created: result.created, moved: moved.ok ? moved.moved : false, ...(moved.ok ? {} : { error: moved.error }) } })
-              return json(moved.ok ? result : moved)
             }
             return json({ error: 'unknown-action' }, 400)
           } catch {

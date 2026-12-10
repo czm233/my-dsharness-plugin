@@ -161,7 +161,11 @@ async function main() {
   vm.runInNewContext(SOURCE, sandbox, { filename: 'quick-ask/client.js' })
 
   check('module registered', captured !== null && captured.id === '@local/quick-ask')
-  const mod = captured.factory((id) => (id === 'react' ? React : {}))
+  const mod = captured.factory((id) => {
+    if (id === 'react') return React
+    if (id === '@deepseek-ai/dsh-client-ui-primitives') return { IconQuestionOutlineRegular: 'IconQuestion' }
+    return {}
+  })
   check('exports apply', typeof mod.apply === 'function')
 
   const locale = {
@@ -170,20 +174,47 @@ async function main() {
     bind: () => (key) => key,
     t: (_namespace, key) => key,
   }
+  const menuRegistrations = []
+  const openedSessions = []
   const ctx = {
     effect(fn) { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {} },
+    get(name) {
+      if (name === 'uiWorkspace') return { openSession(id) { openedSessions.push(id) } }
+      return undefined
+    },
     slots: {
-      inject(_name, fn) { fn() },
+      inject(_name, fn) {
+        const result = fn()
+        if (result !== null && typeof result?.next === 'function') { for (const _entry of result) { /* drain the keyed icon registrations */ } }
+      },
       register(entry, component) { slots.push({ entry, component }); return () => {} },
     },
     locale,
     sessions: { binding: () => undefined },
-    inject(_services, callback) { callback({ slots: ctx.slots, modelDirectories: { catalog: null } }) },
+    inject(_services, callback) {
+      callback({
+        slots: ctx.slots,
+        effect: ctx.effect,
+        modelDirectories: { catalog: null },
+        contextMenus: {
+          register(input) { menuRegistrations.push(input); return () => {} },
+          resolve: () => ({ source: { getSnapshot: () => [] }, ready: Promise.resolve(), dispose() {} }),
+        },
+      })
+    },
   }
 
   mod.apply(ctx)
 
   check('two overlay entries registered', slots.filter((slot) => slot.entry.name === 'shell.overlay').length === 2)
+  const sessionMenu = menuRegistrations.find((entry) => entry.id === 'quick-ask.ask')
+  check('session row menu registered', sessionMenu !== undefined && sessionMenu.target === 'session' && sessionMenu.order === 350)
+  check('menu icon slot registered', slots.some((slot) => slot.entry.name === 'contextMenu.icon' && slot.entry.key === 'quick-ask.ask'))
+  const menuItems = sessionMenu === undefined ? [] : sessionMenu.resolve({ sessionId: 's1' })
+  check('menu item is 临时提问 with its icon', menuItems.length === 1
+    && menuItems[0].label === 'ask.trigger'
+    && menuItems[0].icon?.key === 'quick-ask.ask')
+  check('menu stays empty without a session id', sessionMenu !== undefined && sessionMenu.resolve({}).length === 0)
   check('settings section registered', slots.some((slot) => slot.entry.name === 'settings.section'))
   check('stylesheet injected', styles.length === 1 && styles[0].textContent.includes('.qa_card'))
 
@@ -335,6 +366,50 @@ async function main() {
 
   mod.__test.closeCard('s1')
   check('closing drops the thread', mod.__test.snapshot().cards.get('s1') === undefined)
+
+  // ---- whole-session mode -------------------------------------------------
+  menuItems[0].run()
+  const sessionCard = mod.__test.snapshot().cards.get('s1')
+  check('menu opens a session-scope card', sessionCard !== undefined
+    && sessionCard.scope === 'session'
+    && sessionCard.quote === '')
+
+  let sessionTree = cardSlot.component({ t: (key) => key })
+  if (sessionTree !== null && typeof sessionTree.tag === 'function') sessionTree = sessionTree.tag(sessionTree.props)
+  const sessionNodes = []
+  walk(sessionTree, (node) => sessionNodes.push(node))
+  check('session card renders without a quote row', sessionNodes.some((node) => node.props?.className === 'qa_card')
+    && !sessionNodes.some((node) => node.props?.className === 'qa_quote'))
+
+  const sessionBody = [
+    JSON.stringify({ type: 'delta', text: '这个会话' }),
+    JSON.stringify({ type: 'delta', text: '在改插件。' }),
+    JSON.stringify({ type: 'done' }),
+  ].join('\n') + '\n'
+  askResponse = () => ({
+    ok: true,
+    status: 200,
+    body: new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(sessionBody))
+        controller.close()
+      },
+    }),
+  })
+  mod.__test.patchCard('s1', { draft: '这个会话在做什么？' })
+  await mod.__test.send('s1')
+  check('session ask carries its scope and no quote', lastAskBody !== null
+    && lastAskBody.scope === 'session'
+    && lastAskBody.quote === '')
+  check('session answer lands in the thread', mod.__test.snapshot().cards.get('s1').thread.length === 2
+    && mod.__test.snapshot().cards.get('s1').thread[1].text === '这个会话在改插件。')
+
+  mod.__test.closeCard('s1')
+  check('closing drops the session thread', mod.__test.snapshot().cards.get('s1') === undefined)
+
+  mod.__test.openSessionCard(ctx, 's2')
+  check('menu reveals another session before opening its card', openedSessions.includes('s2')
+    && mod.__test.snapshot().cards.get('s2')?.scope === 'session')
 
   if (fs.existsSync(APP_ASAR)) {
     try {
