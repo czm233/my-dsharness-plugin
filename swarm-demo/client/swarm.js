@@ -688,6 +688,13 @@
       try { live ? sessionStorage.setItem(LIVE_KEY, '1') : sessionStorage.removeItem(LIVE_KEY) } catch { /* ignore */ }
     };
 
+    // 路由切换（#/xxx）不会触发文件变更，但页面整块换了：重画一遍，别让施工层停在上一页
+    window.addEventListener('hashchange', () => {
+      if (stopped) return;
+      for (const n of nodes.values()) n.remove();
+      nodes.clear(); doneKeys.clear(); queue = [];
+      setTimeout(replay, 260);
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) return;
       if (queue.length) pump();
