@@ -1,0 +1,33 @@
+{
+  "name": "@local/live-summary",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "实时总结：从左侧会话列表右键开启，会话区右侧浮出一张小卡片，每 30 秒重算一次这个任务现在做到哪了。",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}

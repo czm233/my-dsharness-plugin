@@ -1,0 +1,3 @@
+- insert:
+    - id: live-summary
+      name: '@local/live-summary'

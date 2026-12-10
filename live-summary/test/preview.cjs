@@ -1,0 +1,163 @@
+#!/usr/bin/env node
+/**
+ * Preview harness for Live Summary.
+ *
+ * Renders the real client.js card inside a headless page so the layout can be
+ * eyeballed without touching the running desktop app. It reuses the same
+ * sandbox as test/sim.cjs, serialises the React tree to HTML, inlines the
+ * stylesheet and the DSH theme tokens, and prints the page to a PNG.
+ *
+ *   node live-summary/test/preview.cjs [out.png] [--dark] [--idle]
+ */
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const vm = require('node:vm')
+const { execFileSync } = require('node:child_process')
+
+const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'client.js'), 'utf8')
+const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+
+const out = process.argv[2] && !process.argv[2].startsWith('--')
+  ? path.resolve(process.argv[2])
+  : path.join(os.tmpdir(), 'live-summary-preview.png')
+const dark = process.argv.includes('--dark')
+const idle = process.argv.includes('--idle')
+
+const esc = (value) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+const styleOf = (style) => Object.entries(style || {}).map(([key, value]) => `${key}:${value}`).join(';')
+
+function html(node) {
+  if (node === null || node === undefined || node === false) return ''
+  if (typeof node === 'string' || typeof node === 'number') return esc(node)
+  if (Array.isArray(node)) return node.map(html).join('')
+  if (typeof node.tag === 'function') return html(node.tag(node.props))
+  const tag = typeof node.tag === 'string' ? node.tag : 'div'
+  const props = node.props || {}
+  const attrs = []
+  if (props.className) attrs.push(`class="${esc(props.className)}"`)
+  if (props.style) attrs.push(`style="${esc(styleOf(props.style))}"`)
+  for (const key of ['title', 'role', 'aria-label']) if (typeof props[key] === 'string') attrs.push(`${key}="${esc(props[key])}"`)
+  for (const key of Object.keys(props)) {
+    if (!key.startsWith('data-')) continue
+    if (typeof props[key] === 'string') attrs.push(`${key}="${esc(props[key])}"`)
+  }
+  if (tag === 'svg' || tag === 'path') {
+    // React SVG props are camelCase; the preview is static, so map the few we use.
+    const svgNames = { viewBox: 'viewBox', fill: 'fill', stroke: 'stroke', strokeWidth: 'stroke-width', strokeLinecap: 'stroke-linecap', strokeLinejoin: 'stroke-linejoin', d: 'd', width: 'width', height: 'height' }
+    for (const [key, name] of Object.entries(svgNames)) {
+      if (props[key] === undefined) continue
+      attrs.push(`${name}="${esc(props[key])}"`)
+    }
+  }
+  return `<${tag}${attrs.length ? ` ${attrs.join(' ')}` : ''}>${html(node.children)}</${tag}>`
+}
+
+async function main() {
+  const slots = []
+  const styles = []
+  const head = { appendChild(node) { styles.push(node) } }
+  const layer = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900 }) }
+  const scroll = { getBoundingClientRect: () => ({ left: 120, top: 40, width: 820, height: 760, right: 940, bottom: 800 }) }
+  const root = {
+    getAttribute: (name) => (name === 'data-conversation-session' ? 's1' : null),
+    getBoundingClientRect: () => ({ left: 120, top: 40, width: 820, height: 760, right: 940, bottom: 800 }),
+    closest: (selector) => (selector === '[data-conversation-scroll]' ? scroll : null),
+    querySelector: () => null,
+  }
+  const document = {
+    head,
+    createElement: () => ({
+      dataset: {}, style: {}, children: [], appendChild(node) { this.children.push(node) },
+      remove() {}, setAttribute() {}, getAttribute() { return null },
+    }),
+    querySelector: (selector) => (selector === '[data-shell-overlay]' ? layer : null),
+    querySelectorAll: (selector) => (selector === '[data-conversation-session]' ? [root] : []),
+    addEventListener() {}, removeEventListener() {},
+  }
+  const React = {
+    createElement: (tag, props, ...children) => ({ tag, props: props || {}, children: children.flat(9) }),
+    useState: (value) => [typeof value === 'function' ? value() : value, () => {}],
+    useRef: (value) => ({ current: value }),
+    useEffect: () => {},
+    useMemo: (fn) => fn(),
+    useCallback: (fn) => fn,
+    useSyncExternalStore: (_subscribe, get) => get(),
+  }
+  let captured = null
+  const timers = []
+  const window = {
+    __ModuleLoader__: { load: (entry) => { captured = entry } },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    setInterval: () => 0,
+    clearInterval() {},
+    setTimeout: (fn) => { timers.push(fn); return 0 },
+    clearTimeout() {},
+    addEventListener() {}, removeEventListener() {},
+    innerWidth: 1440, innerHeight: 900,
+  }
+  const sandbox = {
+    window, document, console,
+    fetch: () => Promise.resolve(new Response(null, { status: 204 })),
+    Response,
+    setTimeout: window.setTimeout, clearTimeout: window.clearTimeout,
+    setInterval: window.setInterval, clearInterval: window.clearInterval,
+  }
+  sandbox.globalThis = sandbox
+  vm.runInNewContext(SOURCE, sandbox, { filename: 'live-summary/client.js' })
+
+  const mod = captured.factory((id) => (id === 'react' ? React : {}))
+  const ctx = {
+    effect(fn) { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {} },
+    get: () => undefined,
+    slots: { inject(_n, fn) { fn() }, register(entry, component) { slots.push({ entry, component }); return () => {} } },
+    locale: { register() {}, bind: () => (key) => key },
+    sessions: { binding: () => undefined },
+    inject(_s, callback) { callback({ effect: ctx.effect, contextMenus: { register() { return () => {} }, notify() {} } }) },
+  }
+  mod.apply(ctx)
+  const cardSlot = slots.find((slot) => slot.entry.id === '@local/live-summary/card')
+  mod.__test.openSessionCard(ctx, 's1', () => {})
+  if (idle) {
+    const card = mod.__test.cardOf('s1')
+    card.running = false
+    card.updatedAt = Date.now() - 3 * 60_000
+  }
+
+  let tree = cardSlot.component({ t: (key) => ({
+    'menu.open': '实时总结', 'card.title': '实时总结', 'section.now': '现在在做什么', 'section.done': '已完成',
+    'section.block': '卡点', 'state.running': '运行中', 'state.loading': '更新中…', 'state.idle': '已空闲 {n} 分钟',
+    'none': '暂无', refresh: '立刻更新', close: '关闭', 'foot.updated': '更新', openFailed: '打不开',
+  }[key] ?? key) })
+  while (tree !== null && typeof tree.tag === 'function') tree = tree.tag(tree.props)
+
+  const tokens = dark
+    ? { primary: '#f5f6f7', tertiary: '#a3a7ad', quaternary: '#6b6f76', bg: '#2c2c2e', border: 'rgba(255,255,255,.16)', borderL1: 'rgba(255,255,255,.08)', fill: 'rgba(255,255,255,.08)', page: '#1b1b1d' }
+    : { primary: '#0f1115', tertiary: '#81858c', quaternary: '#adb2b8', bg: '#ffffff', border: 'rgba(0,0,0,.12)', borderL1: 'rgba(0,0,0,.05)', fill: 'rgba(0,0,0,.06)', page: '#f2f3f5' }
+
+  const css = styles[0]?.textContent ?? ''
+  const page = `<!doctype html><html><head><meta charset="utf-8"><style>
+:root{--dsw-alias-label-primary:${tokens.primary};--dsw-alias-label-tertiary:${tokens.tertiary};
+--dsw-alias-label-quaternary:${tokens.quaternary};--dsw-alias-bg-layer-2:${tokens.bg};
+--dsw-alias-border-l3:${tokens.border};--dsw-alias-border-l1:${tokens.borderL1};
+--dsw-alias-fill-tsp-secondary:${tokens.fill};--dsw-font-xs-13:13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+*{box-sizing:border-box}body{margin:0;width:392px;height:${idle ? 330 : 380}px;background:${tokens.page};
+display:flex;align-items:flex-start;justify-content:flex-end;padding:14px;
+font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+${css}
+.ls_card{left:auto!important;top:auto!important;position:relative!important;max-height:none!important}
+</style></head><body>${html(tree)}</body></html>`
+
+  const htmlPath = path.join(os.tmpdir(), 'live-summary-preview.html')
+  fs.writeFileSync(htmlPath, page, 'utf8')
+  const width = 392
+  const height = idle ? 330 : 380
+  execFileSync(CHROME, [
+    '--headless=new', '--disable-gpu', '--hide-scrollbars',
+    `--window-size=${width},${height}`, '--force-device-scale-factor=2',
+    `--screenshot=${out}`, `file://${htmlPath}`,
+  ], { stdio: 'ignore' })
+  console.log(out)
+}
+
+main().catch((error) => { console.error(error); process.exit(1) })
