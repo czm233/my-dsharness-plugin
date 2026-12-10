@@ -3192,8 +3192,13 @@
             "commit": "c917e00e664841a62fd24dc066678328c5a101b7",
             "path": "swarm-demo"
           }
+        },
+        {
+          "version": "0.2.2",
+          "commit": "d9b4a92a058b4ee6a95545b9c7b9751c374b328b"
         }
-      ]
+      ],
+      "version": "0.2.2"
     }
   ]
 }
