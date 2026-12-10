@@ -245,7 +245,6 @@ window.__ModuleLoader__.load({
         z-index: 80;
         min-width: 180px;
         max-width: min(440px, calc(100vw - 16px));
-        max-height: 380px;
         overflow-y: auto;
         display: flex;
         flex-direction: column;
@@ -1775,7 +1774,13 @@ window.__ModuleLoader__.load({
           'data-turn-queue-menu': '',
           ref: (node) => { panelNode.current = node },
           role: 'menu',
-          style: { right: `${spot.right}px`, top: `${spot.top}px` },
+          style: {
+            right: `${spot.right}px`,
+            top: `${spot.top}px`,
+            // Use whatever room is left below the pill; only scroll once the
+            // list genuinely runs past the bottom of the window.
+            maxHeight: `${Math.max(200, Math.round((Number(window.innerHeight) || 800) - spot.top - 12))}px`,
+          },
         }, listOf(menu)), document.body)
 
         // Nothing queued means no strip: the counters stay on their own.
