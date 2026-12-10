@@ -11,8 +11,9 @@
  */
 import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
-import { watch, existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { watch, existsSync, appendFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join as joinPath, resolve } from 'node:path'
 import { pickPort, serveDir, serveProxy } from './lib/preview.mjs'
 
 export { startDemo, startControlServer, CONTROL_PORT, sessions }
@@ -25,6 +26,7 @@ const IGNORE = /(^|[/\\])(node_modules|\.git|dist|build|\.next|\.nuxt|coverage|\
 const WATCHED = /\.(html?|css|js|mjs|jsx|ts|tsx|vue|svelte|svg|json)$/i
 
 const sessions = new Map()
+const REPORT_LOG = joinPath(tmpdir(), 'swarm-demo-report.log')
 let seq = 0
 let control = { server: null, port: 0 }
 
@@ -48,6 +50,29 @@ function startControlServer(port = CONTROL_PORT) {
         'access-control-allow-methods': 'GET,OPTIONS'
       })
       res.end()
+      return
+    }
+    if (url.pathname === '/swarm/report') {
+      // 页面侧自检：把「有没有接管、画了多少块、为什么没画」回报过来，落盘可查
+      const chunks = []
+      req.on('data', c => chunks.push(c))
+      req.on('end', () => {
+        const raw = Buffer.concat(chunks).toString('utf8').slice(0, 20000)
+        let body = null
+        try { body = JSON.parse(raw) } catch { body = { raw } }
+        const line = `${new Date().toISOString()} ${JSON.stringify(body)}\n`
+        try { appendFileSync(REPORT_LOG, line) } catch { /* ignore */ }
+        const s = sessions.get(body?.sid || '')
+        if (s) { s.reports = s.reports || []; s.reports.push(body); if (s.reports.length > 40) s.reports.shift() }
+        res.writeHead(204, { 'access-control-allow-origin': '*' })
+        res.end()
+      })
+      return
+    }
+    if (url.pathname === '/swarm/reports') {
+      const sid = url.searchParams.get('sid') || ''
+      const s = sessions.get(sid)
+      sendJson(res, 200, { log: REPORT_LOG, reports: s?.reports || [] })
       return
     }
     if (url.pathname === '/swarm/state') {
@@ -158,7 +183,7 @@ async function startDemo({ dir, url, open = true }, logger) {
   const demoUrl = `http://127.0.0.1:${port}/`
   const session = {
     sid, dir: watchRoot, url: mode === 'live' ? url : '', mode,
-    server, port, demoUrl, opened: !!open, version: 1, hits: 0, watcher: null
+    server, port, demoUrl, opened: !!open, version: 1, hits: 0, watcher: null, reports: []
   }
   sessions.set(sid, session)
   if (watchRoot) session.watcher = watchDir(session)

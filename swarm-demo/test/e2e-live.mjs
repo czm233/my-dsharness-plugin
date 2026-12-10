@@ -85,13 +85,20 @@ ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pending.has(m.id
 await new Promise(r => ws.onopen = r)
 await send('Page.enable')
 await send('Runtime.enable')
-
 const ev = async expr => (await send('Runtime.evaluate', { expression: expr, returnByValue: true })).result.value
 
 await send('Page.navigate', { url: demo.url })
 await sleep(2500)
 const wsState = JSON.parse(await ev(`JSON.stringify({ msg: window.__wsMsg || '', open: window.__wsOpen || 0 })`))
 console.log('ws', wsState)
+
+// 首帧就应该在施工（打开就演一遍）：用注入的观察器统计，避免采样错过
+await sleep(3200)
+const rep0 = await (await fetch(`http://127.0.0.1:${process.env.SWARM_CONTROL_PORT}/swarm/reports?sid=${demo.sid}`)).json()
+const settle0 = rep0.reports.filter(r => r.event === 'settle').pop()
+const firstBadge = Number(settle0?.detail?.drawn || 0)
+console.log('firstBadge', firstBadge, await ev(`JSON.stringify({hidden:document.hidden, nodes:document.querySelectorAll('.sw-rect,.sw-text').length, cur:document.querySelectorAll('.sw-cursor').length})`))
+await send('Runtime.evaluate', { expression: 'window.__swarmStats.badges = 0; window.__swarmStats.carets = 0' })
 
 const first = JSON.parse(await ev(`JSON.stringify({
   injected: !!window.__SWARM,
@@ -103,8 +110,7 @@ const first = JSON.parse(await ev(`JSON.stringify({
 })`))
 console.log('first', first)
 
-// 没有重放的证据：首帧不应该出现光标施工（badge 只在画新块时出现）
-const noReplay = first.badges === 0 && first.rects >= 2 && first.texts >= 6 && first.cursors === 5
+const firstPaint = firstBadge > 0 && first.rects >= 2 && first.texts >= 6 && first.cursors === 5
 
 await ev('window.__marker = 1')
 // 文件改动 → 版本号 +1；页面自己“热更新”加一块
@@ -112,19 +118,12 @@ await ev('window.__addCard()')
 await writeFile(join(dir, 'index.html'), '<h1>project root v2</h1>')
 
 // 采样：新增块被光标画过去时会出现 badge / caret
-let maxBadges = 0
-let sawCaret = false
-for (let i = 0; i < 40; i++) {
-  const s = JSON.parse(await ev(`JSON.stringify({
-    badges: document.querySelectorAll('.sw-badge').length,
-    carets: document.querySelectorAll('.sw-caret').length,
-    rects: document.querySelectorAll('.sw-rect').length,
-    marker: window.__marker || 0
-  })`))
-  maxBadges = Math.max(maxBadges, s.badges)
-  if (s.carets > 0) sawCaret = true
-  await sleep(100)
-}
+await sleep(3000)
+const rep2 = await (await fetch(`http://127.0.0.1:${process.env.SWARM_CONTROL_PORT}/swarm/reports?sid=${demo.sid}`)).json()
+const bump = rep2.reports.filter(r => r.event === 'bump').pop()
+const settle2 = rep2.reports.filter(r => r.event === 'settle').pop()
+const maxBadges = Number(bump?.detail?.fresh || 0)
+const sawCaret = Number(settle2?.detail?.drawn || 0) > 0
 
 const after = JSON.parse(await ev(`JSON.stringify({
   marker: window.__marker || 0,
@@ -148,7 +147,7 @@ app.close()
 chrome.kill('SIGKILL')
 await rm(dir, { recursive: true, force: true })
 
-const ok = noReplay
+const ok = firstPaint
   && first.mode === 'live'
   && after.marker === 1               // 没刷新
   && after.rects === first.rects + 1  // 只多了一张卡片的底

@@ -261,6 +261,7 @@
   /* ---------------- 绘制 ---------------- */
   const nodes = new Map();
   const doneKeys = new Set();
+  let drawnCount = 0;
   let queue = [];
   let settled = true;
 
@@ -271,6 +272,7 @@
     for (const n of nodes.values()) n.remove();
     nodes.clear(); doneKeys.clear();
     for (const it of lastItems) paintStatic(it);
+    report('settle', { painted: nodes.size, drawn: drawnCount });
   }
 
   function makeNode(it) {
@@ -415,9 +417,21 @@
     }, 1400);
   }
 
+  let deadline = 0;
+  function drainStatic() {
+    const n = queue.length;
+    for (const it of queue) if (!nodes.has(it.key)) paintStatic(it);
+    queue = [];
+    settle();
+    if (n) report('drain', { n });
+  }
+
+
   function pump() {
+    if (stopped) return;
     showCursors(true);
     while (true) {
+      if (deadline && queue.length && Date.now() > deadline) { drainStatic(); return }
       const c = cursors.find(x => !x.busy);
       if (!c) return;
       const i = nextTask();
@@ -429,7 +443,11 @@
       const t = queue.splice(i, 1)[0];
       c.busy = true;
       const job = t.kind === 'rect' ? drawRect(t, c) : drawText(t, c);
-      job.then(() => { c.busy = false; pump(); }).catch(() => { c.busy = false; pump(); });
+      job.then(() => { drawnCount += 1; c.busy = false; pump(); }).catch(err => {
+        report('draw-error', { msg: String(err && err.stack || err), kind: t.kind });
+        c.busy = false;
+        pump();
+      });
     }
   }
 
@@ -454,7 +472,7 @@
     const fresh = [];
 
     for (const n of nodes.values()) n.remove();
-    nodes.clear(); doneKeys.clear(); queue = [];
+    nodes.clear(); doneKeys.clear(); queue = []; drawnCount = 0;
     settled = queue.length === 0;
 
     for (const it of items) {
@@ -471,11 +489,15 @@
       fresh.push(it);
     }
 
-    // 一次变太多（整块重排）时不演，直接摆上去，免得光标跑到天荒地老
-    if (fresh.length > 45) { paintAllStatic(fresh); return 0 }
+    // 不再“整块直出”：给一个时间预算，预算内演，剩下的直接摆上去
+    if (!fresh.length) { settle(); return 0 }
+    if (document.hidden) { paintAllStatic(fresh); settle(); return 0 }
     queue = fresh.sort((a, b) => a.y - b.y || a.x - b.x);
-    if (queue.length) { settled = false; pump(); }
-    return queue.length;
+    const queued = queue.length;
+    deadline = Date.now() + 5000;
+    settled = false;
+    pump();
+    return queued;
   }
 
   /* ---------------- 一次施工 ---------------- */
@@ -484,23 +506,21 @@
     document.documentElement.classList.remove('__swarm-pending');
   }
 
-  function run(first) {
-    const prev = loadSnap();
-    const items = capture();
-    const panelOnly = [...document.body.children].filter(el => !el.hasAttribute('data-swarm-ui'));
-    if (items.length < 4 && panelOnly.length > 0) { bail('这页没有可施工的 DOM 结构（画布渲染），已跳过'); return false }
-
+  function firstOpen(items) {
     const byKey = new Map(items.map(it => [it.key, it]));
     for (const it of items) it.parent = it.parent ? byKey.get(it.parent.key) || null : null;
-
-    if (prev && !first) applyDiff(prev, items);
-    else paintAllStatic(items);
-
-    saveSnap(items);
     lastItems = items;
+    saveSnap(items);
     sizeStage();
     reveal();
-    return true;
+    // 第一次打开就把当前页面演一遍，别让用户盯着一张静态图
+    queue = items.slice().sort((a, b) => a.y - b.y || a.x - b.x);
+    const queued = queue.length;
+    drawnCount = 0;
+    deadline = Date.now() + 9000;
+    settled = false;
+    report('first-open', { items: items.length, queued, hidden: document.hidden });
+    if (!document.hidden) pump(); else drainStatic();
   }
 
   function replay() {
@@ -508,29 +528,59 @@
     const byKey = new Map(items.map(it => [it.key, it]));
     for (const it of items) it.parent = it.parent ? byKey.get(it.parent.key) || null : null;
     for (const n of nodes.values()) n.remove();
-    nodes.clear(); doneKeys.clear(); queue = [];
+    nodes.clear(); doneKeys.clear(); queue = []; drawnCount = 0;
     saveSnap(items);
     lastItems = items;
     sizeStage();
     reveal();
     queue = items.slice().sort((a, b) => a.y - b.y || a.x - b.x);
+    drawnCount = 0;
+    deadline = Date.now() + 14000;
+    settled = false;
     pump();
   }
 
-  function bail(reason) {
-    document.documentElement.classList.remove('__swarm-pending', '__swarm-build');
-    stage.remove();
-    hud.remove();
-    const tip = document.createElement('div');
-    tip.setAttribute('data-swarm-ui', '1');
-    tip.textContent = reason;
-    tip.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483002;'
-      + 'background:rgba(16,20,24,.92);color:#fff;font:600 13px/1 -apple-system,Arial;padding:10px 14px;border-radius:10px';
-    document.body.appendChild(tip);
-    setTimeout(() => tip.remove(), 2600);
+  let attempts = 0;
+  function attempt() {
+    if (stopped) return;
+    const items = capture();
+    if (items.length < 4) {
+      attempts += 1;
+      if (attempts === 1) report('waiting', { items: items.length });
+      // 应用可能还没挂载：别一走了之，先让页面正常显示，然后接着等
+      document.documentElement.classList.remove('__swarm-pending');
+      if (attempts < 240) setTimeout(attempt, 300);
+      return;
+    }
+    report('capture', { items: items.length, attempts, hidden: document.hidden });
+    let pendingReload = false;
+    try {
+      pendingReload = sessionStorage.getItem(PENDING_KEY) === '1';
+      sessionStorage.removeItem(PENDING_KEY);
+    } catch { /* ignore */ }
+    const prev = loadSnap();
+    if (pendingReload && prev) {
+      const byKey = new Map(items.map(it => [it.key, it]));
+      for (const it of items) it.parent = it.parent ? byKey.get(it.parent.key) || null : null;
+      applyDiff(prev, items);
+      lastItems = items; saveSnap(items); sizeStage(); reveal();
+    } else {
+      firstOpen(items);
+    }
+    poll();
   }
 
   /* ---------------- 控制通道 ---------------- */
+  function report(event, detail) {
+    try {
+      fetch(`${CTL}/swarm/report`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sid, event, detail, mode: MODE, hidden: document.hidden, href: location.href, at: new Date().toISOString() })
+      }).catch(() => {})
+    } catch { /* ignore */ }
+  }
+
   let version = null;
   let stopped = false;
   let pending = null;
@@ -564,11 +614,13 @@
       const items = capture();
       const byKey = new Map(items.map(it => [it.key, it]));
       for (const it of items) it.parent = it.parent ? byKey.get(it.parent.key) || null : null;
+      drawnCount = 0;
       const n = applyDiff(prev, items);
       lastItems = items;
       sizeStage();
       saveSnap(items);
       if (n) reveal();
+      report('bump', { version, fresh: n, items: items.length, hidden: document.hidden });
     }, 60);
   }
 
@@ -623,14 +675,10 @@
       try { live ? sessionStorage.setItem(LIVE_KEY, '1') : sessionStorage.removeItem(LIVE_KEY) } catch { /* ignore */ }
     };
 
-    let pendingReload = false;
-    try {
-      pendingReload = sessionStorage.getItem(PENDING_KEY) === '1';
-      sessionStorage.removeItem(PENDING_KEY);
-    } catch { /* ignore */ }
-
-    const ok = run(!pendingReload);
-    if (ok) poll();
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && queue.length) pump();
+    });
+    attempt();
   }
 
   if (document.readyState === 'complete') setTimeout(ready, 60);

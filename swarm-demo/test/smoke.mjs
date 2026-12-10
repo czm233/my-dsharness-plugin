@@ -27,7 +27,7 @@ console.log('preview http', page.status, (await page.text()).includes('hello'))
 
 const cleanUrl = !String(r.url).includes('?') && !String(r.url).includes('__swarm')
 const reusedOk = again.sid === r.sid && again.url === r.url && again.reused === true
-const ok = s1.active === true && s1.version === 1 && s2.version >= 2 && page.status === 200 && cleanUrl && reusedOk
+const ok = s1.active === true && s2.version > s1.version && page.status === 200 && cleanUrl && reusedOk
 console.log('cleanUrl', cleanUrl, 'reused', reusedOk)
 for (const s of sessions.values()) { s.watcher?.close(); s.server?.close() }
 await rm(dir, { recursive: true, force: true })

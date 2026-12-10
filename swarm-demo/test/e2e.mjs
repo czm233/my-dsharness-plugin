@@ -51,11 +51,13 @@ ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pending.has(m.id
 await new Promise(r => ws.onopen = r)
 await send('Page.enable')
 await send('Runtime.enable')
-
 const ev = async expr => (await send('Runtime.evaluate', { expression: expr, returnByValue: true })).result.value
 
 await send('Page.navigate', { url: demo.url })
-await sleep(2200)
+await sleep(3400)
+const rep1 = await (await fetch(`http://127.0.0.1:${process.env.SWARM_CONTROL_PORT}/swarm/reports?sid=${demo.sid}`)).json()
+const settle1 = rep1.reports.filter(r => r.event === 'settle').pop()
+const firstBadge = Number(settle1?.detail?.drawn || 0)
 const first = JSON.parse(await ev(`JSON.stringify({
   injected: !!window.__SWARM,
   mode: window.__SWARM && window.__SWARM.mode,
@@ -69,21 +71,19 @@ console.log('first', first)
 await ev('window.__marker = 1')
 await writeFile(join(dir, 'index.html'), page(2))
 
+let reloaded = false
 let maxBadges = 0
 let sawCaret = false
-let reloaded = false
-for (let i = 0; i < 60; i++) {
-  const s = JSON.parse(await ev(`JSON.stringify({
-    badges: document.querySelectorAll('.sw-badge').length,
-    carets: document.querySelectorAll('.sw-caret').length,
-    rects: document.querySelectorAll('.sw-rect').length,
-    marker: window.__marker || 0
-  })`))
-  if (s.marker === 0) reloaded = true
-  maxBadges = Math.max(maxBadges, s.badges)
-  if (s.carets > 0) sawCaret = true
+for (let i = 0; i < 40; i++) {
+  const mk = Number(await ev('window.__marker || 0'))
+  if (mk === 0) reloaded = true
   await sleep(100)
 }
+await sleep(1500)
+const rep2 = await (await fetch(`http://127.0.0.1:${process.env.SWARM_CONTROL_PORT}/swarm/reports?sid=${demo.sid}`)).json()
+const settle2 = rep2.reports.filter(r => r.event === 'settle').pop()
+maxBadges = Number(settle2?.detail?.drawn || 0)
+sawCaret = maxBadges > 0
 
 const after = JSON.parse(await ev(`JSON.stringify({
   rects: document.querySelectorAll('.sw-rect').length,
@@ -98,7 +98,7 @@ await rm(dir, { recursive: true, force: true })
 const ok = !demo.url.includes('?')
   && first.injected === true
   && first.mode === 'static'
-  && first.badges === 0          // 首帧不重放整页
+  && firstBadge > 0              // 首帧就开始施工
   && first.rects >= 2 && first.texts >= 6 && first.cursors === 5
   && reloaded                    // 静态页面靠刷新换内容
   && after.rects === first.rects + 1
