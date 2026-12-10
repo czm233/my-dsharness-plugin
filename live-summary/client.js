@@ -348,7 +348,7 @@ window.__ModuleLoader__.load({
             const data = await response.json()
             if (!alive || data?.enabled !== true) return
             if (cardOf(id) === null) putCard(id, { state: data, pollError: null })
-          } catch { /* offline */ }
+          } catch {}
         }
         void check()
         const timer = window.setInterval(() => { void check() }, 1200)
