@@ -83,7 +83,7 @@ window.__ModuleLoader__.load({
       const code = typeof error === 'string' ? error : '';
       if (code === 'invalid-branch') return '本地没有这个分支';
       if (code === 'not-git') return '这个目录不是 Git 仓库';
-      if (code === 'workspace-unavailable') return '无法打开工作区';
+      if (code === 'no-session') return '这个会话不在当前进程里，重启 DSH 后再试';
       return typeof error === 'string' && error !== '' ? error : '切换失败';
     }
 
