@@ -58,6 +58,9 @@ export function buildPrompt(input) {
       lines.push(`${index + 1}. ${clip(oneLine(text), 320)}`)
     })
   }
+  if (Array.isArray(input.written) && input.written.length > 0) {
+    lines.push(`【已经写过的东西】${input.written.map((item) => `${clip(oneLine(item.path), 50)}（${item.count} 次）`).join('、')}。这些是已经落地到文件里的产出，不是计划。`)
+  }
   const tally = input.tally
   if (tally !== undefined && tally !== null && tally.calls > 0) {
     const top = (map) => {
@@ -89,9 +92,12 @@ export function buildPrompt(input) {
     '- 正常：第一句写"看起来正常。"',
     '- 可疑：第一句写"它有可能开始在绕圈了。"或"它有可能在死循环。"——你只是怀疑，用不确定的说法。',
     '- 低效：第一句写"它已经钻进死胡同了。"或"它已经在原地打转了。"——用确定的说法。',
-    '之后用大白话说明它在忙什么、你凭什么这么判断，就像跟主管汇报手下的员工：有没有在瞎忙，要不要人介入。',
+    '然后必须讲清两件事，用大白话，像跟主管汇报手下的员工：',
+    '  1. 它已经做出了什么（改完/写完了什么、跑通了什么；还没有产出就直说"还没有产出"）——依据是上面的【已经写过的东西】和成功完成的动作，不要把正在做的说成做完了；',
+    '  2. 它现在正在做什么。',
+    '最后一句说你凭什么这么判断，以及要不要人介入。',
     '不要出现代码、函数名、变量名、报错原文或日志片段；也不要逐条复述它做过的动作。',
-    'summary 不超过 80 个字，结尾可以带一句"不用管"或"建议看一眼"这类结论。',
+    'summary 不超过 110 个字。',
     '只输出这个 JSON：',
     '{"score": 20, "summary": "它已经钻进死胡同了。同一个样式文件改到第四次，前三次都被下一次改动覆盖回去，用户要的只是行别挤。建议叫停。"}',
   ].join('\n'))

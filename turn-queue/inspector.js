@@ -79,7 +79,20 @@ function reasoningOf(message) {
 }
 
 function freshTally() {
-  return { calls: 0, byTool: Object.create(null), byFile: Object.create(null), streak: 0, streakMax: 0, failures: 0 }
+  return {
+    calls: 0,
+    byTool: Object.create(null),
+    byFile: Object.create(null),
+    written: Object.create(null),
+    streak: 0,
+    streakMax: 0,
+    failures: 0,
+  }
+}
+
+/** Tools that leave something behind, as opposed to reading or searching. */
+function isWriteTool(name) {
+  return /write|edit|patch|replace|create|apply/i.test(String(name ?? ''))
 }
 
 function pushCapped(list, value, cap) {
@@ -221,6 +234,8 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
           callId: typeof data.callId === 'string' ? data.callId : '',
           name: String(data.name ?? 'tool'),
           detail: describeCall(String(data.name ?? 'tool'), data.arguments),
+          file: fileOfCall(data.arguments),
+          write: isWriteTool(data.name),
           result: '',
           isError: false,
         }
@@ -248,6 +263,9 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
           call.isError = message.isError === true
         }
         const tally = record.tally
+        if (call !== undefined && call.write && call.file.length > 0 && message.isError !== true) {
+          tally.written[call.file] = (tally.written[call.file] ?? 0) + 1
+        }
         if (message.isError === true) {
           tally.failures += 1
           tally.streak += 1
@@ -269,6 +287,10 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
       calls: record.calls,
       reasonings: record.reasonings,
       tally: record.tally,
+      written: Object.keys(record.tally.written).slice(-6).map((path) => ({
+        path,
+        count: record.tally.written[path],
+      })),
     }
   }
 
