@@ -474,6 +474,7 @@
   function applyDiff(prev, items) {
     const prevByKey = new Map(prev.map(it => [it.key, it]));
     const prevById = new Map(prev.map(it => [it.id, it]));
+    lastItems = items; // settle() 要铺的是「新」这一帧，不能再用旧快照
     const used = new Set();
     const fresh = [];
 
@@ -602,7 +603,7 @@
       sessionStorage.removeItem(PENDING_KEY);
     } catch { /* ignore */ }
     const prev = loadSnap();
-    if (pendingReload && prev) {
+    if (prev && prev.length >= 4) {
       const byKey = new Map(items.map(it => [it.key, it]));
       for (const it of items) it.parent = it.parent ? byKey.get(it.parent.key) || null : null;
       applyDiff(prev, items);
