@@ -108,11 +108,8 @@ function openChrome(url) {
   // 与终端里手动执行等价，并把失败原因落到日志里，便于自查。
   const script = [
     'tell application "Google Chrome"',
-    '  if (count of windows) = 0 then make new window',
-    '  tell window 1',
-    `    make new tab at end of tabs with properties {URL:${JSON.stringify(url)}}`,
-    '    set active tab index to (count of tabs)',
-    '  end tell',
+    '  set newWin to make new window',
+    `  set URL of active tab of newWin to ${JSON.stringify(url)}`,
     '  activate',
     'end tell'
   ].join('\n')
