@@ -103,7 +103,22 @@ function startControlServer(port = CONTROL_PORT) {
 }
 
 function openChrome(url) {
-  const child = spawn('open', ['-a', 'Google Chrome', url], { detached: true, stdio: 'ignore' })
+  // open -a 在这台机器上不生效（Chrome 已由上别处启动时不接 URL 打开事件），
+  // 直接让 Chrome 自己开一个标签页并切过去；失败再退回 open。
+  const script = [
+    'tell application "Google Chrome"',
+    '  if (count of windows) = 0 then make new window',
+    '  tell window 1',
+    `    make new tab at end of tabs with properties {URL:${JSON.stringify(url)}}`,
+    '    set active tab index to (count of tabs)',
+    '  end tell',
+    '  activate',
+    'end tell'
+  ].join('\n')
+  const child = spawn('osascript', ['-e', script], { detached: true, stdio: 'ignore' })
+  child.on('error', () => {
+    spawn('open', ['-a', 'Google Chrome', url], { detached: true, stdio: 'ignore' }).unref()
+  })
   child.unref()
 }
 
