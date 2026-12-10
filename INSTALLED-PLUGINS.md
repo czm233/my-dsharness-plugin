@@ -25,9 +25,9 @@
 | side-chat | 侧边对话 | 0.5.0 | ✓ 0.5.0 |
 | session-highlight | UI·会话高亮 | 0.1.1 | ✓ 0.1.1 |
 | turn-cost | 本轮费用 | 1.18.0 | ✓ 1.18.0 |
-| turn-queue | 完成队列 | 0.12.4 | ✓ 0.12.4 |
+| turn-queue | 完成队列 | 0.12.5 | ✓ 0.12.5 |
 | ui-subagent-settled | UI·子代理任务收尾 | 0.1.1 | ✓ 0.1.1 |
-| quick-ask | 临时提问 | 0.2.1 | ✓ 0.2.1 |
+| quick-ask | 临时提问 | 0.2.2 | ✓ 0.2.2 |
 | plugin-sync | 插件同步 | 0.3.0 | ✓ 0.3.0 |
 | vision-bridge | 视觉桥 | 0.7.1 | ✓ 0.7.1 |
 
