@@ -356,7 +356,7 @@
     n.classList.add('sw-fill');
     applyRectStyle(n, it);
     doneKeys.add(it.key);
-    await sleep(40);
+    await sleep(130);
   }
 
   async function drawText(it, c) {
@@ -367,7 +367,7 @@
     caret.className = 'sw-caret';
     n.appendChild(caret);
     const chars = Array.from(it.text);
-    const speed = Math.max(5, Math.min(18, 1200 / Math.max(1, chars.length)));
+    const speed = Math.max(22, Math.min(65, 2400 / Math.max(1, chars.length)));
     for (const ch of chars) {
       caret.insertAdjacentText('beforebegin', ch);
       if (ch !== ' ') await sleep(speed);
@@ -615,23 +615,16 @@
     if (pending) return;
     pending = setTimeout(async () => {
       pending = null;
-      // 等 HMR 把 DOM 换完
-      await sleep(320);
-      const prev = lastItems || loadSnap();
-      if (!prev) return;
-      const items = capture();
-      const byKey = new Map(items.map(it => [it.key, it]));
-      for (const it of items) it.parent = it.parent ? byKey.get(it.parent.key) || null : null;
-      drawnCount = 0;
-      const n = applyDiff(prev, items);
-      lastItems = items;
-      sizeStage();
-      saveSnap(items);
-      if (n) reveal();
-      if (document.hidden) missedInBackground = true;
-      report('bump', { version, fresh: n, items: items.length, hidden: document.hidden });
+      // 等 HMR 把 DOM 换完，再整页重演一遍：改动太碎时只补那几块，看着就是“一瞬间改好”
+      await sleep(420);
+      if (document.hidden) { missedInBackground = true; report('bump', { version, mode: 'deferred' }); return }
+      for (const n of nodes.values()) n.remove();
+      nodes.clear(); doneKeys.clear(); queue = [];
+      replay();
+      report('bump', { version, mode: 'replay' });
     }, 60);
   }
+
 
   async function checkOnce() {
     if (stopped) return;
