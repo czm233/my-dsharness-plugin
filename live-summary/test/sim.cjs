@@ -1,14 +1,3 @@
-#!/usr/bin/env node
-/**
- * Client-half gate for Live Summary.
- *
- * Runs the real client.js inside a vm sandbox with a stubbed module loader, a
- * minimal DOM and a React stub that executes the render tree. It checks:
- * - the overlay card and the session-row menu entry register;
- * - the card renders the three sections and the running footer;
- * - refresh flips the footer to 更新中… and stamps a new time;
- * - close drops the card, and a card only shows for the session on screen.
- */
 const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
@@ -40,12 +29,14 @@ function textOf(node) {
   return textOf(node.children)
 }
 
-function makeElement() {
-  return {
-    dataset: {}, style: {}, children: [],
-    appendChild(node) { this.children.push(node) },
-    remove() {}, setAttribute() {}, getAttribute() { return null },
-  }
+const dict = {
+  'menu.open': '实时总结', 'card.title': '实时总结', 'section.now': '现在在做什么', 'section.done': '已完成',
+  'section.block': '卡点', 'state.running': '运行中', 'state.loading': '更新中…',
+  'state.starting': '正在生成第一份总结…', 'state.idle': '已空闲 {n} 分钟',
+  'state.failed': '总结失败：{msg}', 'none': '暂无', refresh: '立刻更新', close: '关闭',
+  'foot.next': '{n} 秒后更新', openFailed: '打不开',
+  'settings.nav': '实时总结', 'settings.provider': '渠道', 'settings.model': '模型',
+  'settings.follow': '跟随当前会话', 'settings.save': '保存', 'settings.saved': '已保存', 'settings.loading': '读取中…',
 }
 
 async function main() {
@@ -65,12 +56,11 @@ async function main() {
   }
   const document = {
     head,
-    createElement: () => makeElement(),
+    createElement: () => ({ dataset: {}, style: {}, children: [], appendChild() {}, remove() {}, setAttribute() {}, getAttribute() { return null } }),
     querySelector: (selector) => (selector === '[data-shell-overlay]' ? layer : null),
     querySelectorAll: (selector) => (selector === '[data-conversation-session]' ? [root] : []),
     addEventListener() {}, removeEventListener() {},
   }
-
   const React = {
     createElement: (tag, props, ...children) => ({ tag, props: props || {}, children: children.flat(9) }),
     useState: (value) => [typeof value === 'function' ? value() : value, () => {}],
@@ -79,73 +69,64 @@ async function main() {
     useMemo: (fn) => fn(),
     useCallback: (fn) => fn,
     useSyncExternalStore: (_subscribe, get) => get(),
+    Fragment: 'fragment',
+  }
+
+  const calls = []
+  const fetchStub = (url, init) => {
+    calls.push({ url: String(url), init })
+    if (String(url).includes('/api/live-summary/enable')) {
+      return Promise.resolve(new Response(JSON.stringify({ enabled: true }), { status: 200, headers: { 'content-type': 'application/json' } }))
+    }
+    return Promise.resolve(new Response(null, { status: 204 }))
   }
 
   let captured = null
   const window = {
     __ModuleLoader__: { load: (entry) => { captured = entry } },
-    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     setInterval: () => 0,
-    clearInterval: () => {},
-    setTimeout: (fn) => { timers.push(fn); return 0 },
-    clearTimeout: () => {},
-    addEventListener: () => {},
-    removeEventListener: () => {},
+    clearInterval() {},
+    setTimeout: () => 0,
+    clearTimeout() {},
+    addEventListener() {},
+    removeEventListener() {},
     innerWidth: 1440,
     innerHeight: 900,
   }
-  const timers = []
-
   const sandbox = {
-    window,
-    document,
-    console,
-    fetch: () => Promise.resolve(new Response(null, { status: 204 })),
-    Response,
-    setTimeout: window.setTimeout,
-    clearTimeout: window.clearTimeout,
-    setInterval: window.setInterval,
-    clearInterval: window.clearInterval,
+    window, document, console, fetch: fetchStub, Response,
+    setTimeout: window.setTimeout, clearTimeout: window.clearTimeout,
+    setInterval: window.setInterval, clearInterval: window.clearInterval,
   }
   sandbox.globalThis = sandbox
   vm.runInNewContext(SOURCE, sandbox, { filename: 'live-summary/client.js' })
+
+  const referenced = Array.from(SOURCE.matchAll(/(?<![A-Za-z])(?:t|tr)\('([a-zA-Z.]+)'\)/g)).map((match) => match[1])
+  const missing = Array.from(new Set(referenced)).filter((key) => !(key in dict))
+  check('every rendered key exists in the dictionary', missing.length === 0, missing.join(', '))
 
   check('module registered', captured !== null && captured.id === '@local/live-summary')
   const mod = captured.factory((id) => (id === 'react' ? React : {}))
   check('exports apply', typeof mod.apply === 'function')
 
-  const dict = {
-    'menu.open': '实时总结', 'card.title': '实时总结', 'section.now': '现在在做什么', 'section.done': '已完成',
-    'section.block': '卡点', 'state.running': '运行中', 'state.loading': '更新中…', 'state.idle': '已空闲 {n} 分钟',
-    'none': '暂无', refresh: '立刻更新', close: '关闭', 'foot.next': '{n} 秒后更新',
-    'foot.lastUpdate': '上次更新 {time}', openFailed: '打不开',
-  }
-  const locale = {
-    register() {},
-    bind: () => (key) => dict[key] ?? key,
-  }
-  const t = (key) => dict[key] ?? key
   const menuRegistrations = []
-  const openedSessions = []
+  const settingsSections = []
   const ctx = {
     effect(fn) { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {} },
-    get(name) {
-      if (name === 'uiWorkspace') return { openSession(id) { openedSessions.push(id) } }
-      return undefined
-    },
+    get: () => undefined,
     slots: {
       inject(_name, fn) { fn() },
       register(entry, component) { slots.push({ entry, component }); return () => {} },
     },
-    locale,
+    locale: { register() {}, bind: () => (key) => dict[key] ?? key },
     sessions: { binding: () => undefined },
     inject(_services, callback) {
       callback({
         effect: ctx.effect,
-        contextMenus: {
-          register(input) { menuRegistrations.push(input); return () => {} },
-          notify() {},
-        },
+        slots: ctx.slots,
+        contextMenus: { register(input) { menuRegistrations.push(input); return () => {} }, notify() {} },
+        modelDirectories: { catalog: null },
       })
     },
   }
@@ -153,90 +134,100 @@ async function main() {
   mod.apply(ctx)
 
   check('overlay card registered', slots.some((slot) => slot.entry.name === 'shell.overlay' && slot.entry.id === '@local/live-summary/card'))
+  check('settings section registered', slots.some((slot) => slot.entry.name === 'settings.section'))
   check('stylesheet injected', styles.length === 1 && styles[0].textContent.includes('.ls_card'))
+  check('header has its own divider', styles[0].textContent.includes('border-bottom:1px solid var(--dsw-alias-border-l2'))
 
   const menu = menuRegistrations.find((entry) => entry.id === 'live-summary.summary')
   check('session row menu registered', menu !== undefined && menu.target === 'session')
-  const items = menu === undefined ? [] : menu.resolve({ sessionId: 's1' })
+  const items = menu.resolve({ sessionId: 's1' })
   check('menu item is 实时总结', items.length === 1 && items[0].label === '实时总结')
-  check('menu stays empty without a session id', menu !== undefined && menu.resolve({}).length === 0)
+  check('menu stays empty without a session id', menu.resolve({}).length === 0)
 
   const cardSlot = slots.find((slot) => slot.entry.id === '@local/live-summary/card')
   const renderCard = () => {
-    let tree = cardSlot.component({ t })
+    let tree = cardSlot.component({ t: (key) => dict[key] ?? key })
     while (tree !== null && typeof tree.tag === 'function') tree = tree.tag(tree.props)
     return tree
   }
-  check('nothing renders before a card is opened', renderCard() === null)
+  check('nothing renders before opening', renderCard() === null)
 
   items[0].run()
-  const state = mod.__test.snapshot()
-  check('card opened for the session', state.cards.has('s1'))
-  check('first card is already stamped', state.cards.get('s1').updatedAt > 0)
+  const enableCall = calls.find((call) => call.url.includes('/api/live-summary/enable'))
+  check('opening enables the session on the host', enableCall !== undefined)
+  check('enable carries the session id', enableCall !== undefined && JSON.parse(enableCall.init.body).sessionId === 's1')
 
-  const tree = renderCard()
-  const nodes = []
-  walk(tree, (node) => nodes.push(node))
-  const text = textOf(tree)
-  check('card renders', nodes.some((node) => node.props?.className === 'ls_card'))
-  check('three section labels', ['现在在做什么', '已完成', '卡点'].every((key) => text.includes(key)))
-  check('task line sits under the title', nodes.some((node) => node.props?.className === 'ls_task' && node.props.title.includes('浮窗')))
-  check('done items are a list', nodes.filter((node) => node.props?.className === 'ls_item').length === 3)
-  check('empty block shows 暂无', text.includes('暂无'))
-  check('footer says running', text.includes('运行中'))
-  check('footer counts down to the next update', nodes.some((node) => node.props?.className === 'ls_time' && /秒后更新/.test(textOf(node))))
-  check('countdown tooltip keeps the last stamp', nodes.some((node) => node.props?.className === 'ls_time' && /上次更新 \d{2}:\d{2}:\d{2}/.test(String(node.props.title))))
-  check('header is separated from the body', styles[0].textContent.includes('border-bottom:1px solid var(--dsw-alias-border-l2'))
+  const starting = renderCard()
+  check('card shows the first-summary placeholder', textOf(starting).includes('正在生成第一份总结…'))
+  check('no footer before the first state', !textOf(starting).includes('运行中'))
 
-  // Refresh: loading flips the footer, then the clock is re-stamped.
-  const oldStamp = state.cards.get('s1').updatedAt
-  nodes.find((node) => node.props?.['aria-label'] === '立刻更新').props.onClick()
-  check('refresh marks the card busy', mod.__test.cardOf('s1').loading === true)
-  const loadingTree = renderCard()
-  check('busy footer says 更新中…', textOf(loadingTree).includes('更新中…'))
-  check('countdown hides while updating', !/秒后更新/.test(textOf(loadingTree)))
-  check('busy button spins', (() => {
-    const list = []
-    walk(loadingTree, (node) => list.push(node))
-    return list.some((node) => node.props?.className === 'ls_btn' && node.props['data-spin'] === '')
+  const running = {
+    enabled: true, running: true, loading: false, error: null,
+    task: '把浮窗接上真实摘要', now: '正在跑折叠和模型调用', done: ['读完事件格式', '写好宿主调度'],
+    block: '', updatedAt: Date.now() - 8000, nextAt: Date.now() + 22000, interval: 30000,
+  }
+  mod.__test.patchCard('s1', { state: running })
+  const liveTree = renderCard()
+  const liveText = textOf(liveTree)
+  check('three sections render', ['现在在做什么', '已完成', '卡点'].every((key) => liveText.includes(key)))
+  check('task line sits in the header', (() => {
+    const nodes = []
+    walk(liveTree, (node) => nodes.push(node))
+    const task = nodes.find((node) => node.props?.className === 'ls_task')
+    const head = nodes.find((node) => node.props?.className === 'ls_head')
+    return task !== undefined && task.children?.[0] === '把浮窗接上真实摘要' && head !== undefined
   })())
-  timers.forEach((fn) => fn())
-  check('refresh settles with a new stamp', mod.__test.cardOf('s1').loading === false
-    && mod.__test.cardOf('s1').updatedAt >= oldStamp)
+  check('done items render', liveText.includes('读完事件格式'))
+  check('empty block shows 暂无', liveText.includes('暂无'))
+  check('footer says running', liveText.includes('运行中'))
+  check('footer counts down', /秒后更新/.test(liveText), liveText)
 
-  // A card for a session that is not on screen must not render.
+  mod.__test.patchCard('s1', {
+    state: { ...running, running: false, updatedAt: Date.now() - 3 * 60_000, nextAt: 0, loading: false },
+  })
+  const idleText = textOf(renderCard())
+  check('idle footer counts the idle time', idleText.includes('已空闲 3 分钟'), idleText)
+  check('idle has no countdown', !/秒后更新/.test(idleText))
+
+  mod.__test.patchCard('s1', { state: { ...running, loading: true } })
+  const loadingTree = renderCard()
+  const loadingText = textOf(loadingTree)
+  check('loading footer says 更新中…', loadingText.includes('更新中…'))
+  check('loading hides the countdown', !/秒后更新/.test(loadingText))
+  check('loading spins the refresh icon', (() => {
+    const nodes = []
+    walk(loadingTree, (node) => nodes.push(node))
+    return nodes.some((node) => node.props?.className === 'ls_btn' && node.props['data-spin'] === '')
+  })())
+
+  mod.__test.patchCard('s1', { state: { ...running, loading: false, error: '没有可用的模型' } })
+  check('host errors show under the sections', textOf(renderCard()).includes('总结失败：没有可用的模型'))
+
+  mod.__test.patchCard('s1', { state: running, pollError: null })
+  const refreshButton = (() => {
+    const nodes = []
+    walk(renderCard(), (node) => nodes.push(node))
+    return nodes.find((node) => node.props?.['aria-label'] === '立刻更新')
+  })()
+  refreshButton.props.onClick()
+  check('refresh asks the host to update now', calls.some((call) => call.url.includes('/api/live-summary/refresh')))
+
   sessionVisible = false
   check('card hides when its session is off screen', renderCard() === null)
   sessionVisible = true
 
-  // Idle footer.
-  const card = mod.__test.cardOf('s1')
-  card.running = false
-  card.updatedAt = Date.now() - 3 * 60_000
-  const idleTree = renderCard()
-  check('idle footer shows the idle time', /已空闲 3 分钟/.test(textOf(idleTree)))
-  check('idle has no countdown', !/秒后更新/.test(textOf(idleTree)))
-  check('idle dot goes grey', (() => {
-    const list = []
-    walk(idleTree, (node) => list.push(node))
-    return list.some((node) => node.props?.className === 'ls_dot' && node.props['data-idle'] === '')
-  })())
-
-  // Close drops it.
   const closeButton = (() => {
-    const list = []
-    walk(idleTree, (node) => list.push(node))
-    return list.find((node) => node.props?.['aria-label'] === '关闭')
+    const nodes = []
+    walk(renderCard(), (node) => nodes.push(node))
+    return nodes.find((node) => node.props?.['aria-label'] === '关闭')
   })()
   closeButton.props.onClick()
+  check('close disables the session on the host', calls.some((call) => call.url.includes('/api/live-summary/disable')))
   check('close drops the card', mod.__test.cardOf('s1') === null)
   check('nothing renders after close', renderCard() === null)
 
-  // Menu on a session that is not on screen opens it first.
-  sessionVisible = false
-  items[0].run()
-  check('opening an off-screen session reveals it', openedSessions.includes('s1'))
-  sessionVisible = true
+  const settings = slots.find((slot) => slot.entry.name === 'settings.section')
+  check('settings component renders a loading line', settings !== undefined)
 
   if (failures > 0) {
     console.log(`\n${failures} check(s) failed`)

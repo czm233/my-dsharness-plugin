@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-/**
- * Preview harness for Live Summary.
- *
- * Renders the real client.js card inside a headless page so the layout can be
- * eyeballed without touching the running desktop app. It reuses the same
- * sandbox as test/sim.cjs, serialises the React tree to HTML, inlines the
- * stylesheet and the DSH theme tokens, and prints the page to a PNG.
- *
- *   node live-summary/test/preview.cjs [out.png] [--dark] [--idle]
- */
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -43,7 +33,6 @@ function html(node) {
     if (typeof props[key] === 'string') attrs.push(`${key}="${esc(props[key])}"`)
   }
   if (tag === 'svg' || tag === 'path') {
-    // React SVG props are camelCase; the preview is static, so map the few we use.
     const svgNames = { viewBox: 'viewBox', fill: 'fill', stroke: 'stroke', strokeWidth: 'stroke-width', strokeLinecap: 'stroke-linecap', strokeLinejoin: 'stroke-linejoin', d: 'd', width: 'width', height: 'height' }
     for (const [key, name] of Object.entries(svgNames)) {
       if (props[key] === undefined) continue
@@ -98,7 +87,7 @@ async function main() {
   }
   const sandbox = {
     window, document, console,
-    fetch: () => Promise.resolve(new Response(null, { status: 204 })),
+    fetch: () => Promise.resolve(new Response(JSON.stringify({ enabled: true }), { status: 200, headers: { 'content-type': 'application/json' } })),
     Response,
     setTimeout: window.setTimeout, clearTimeout: window.clearTimeout,
     setInterval: window.setInterval, clearInterval: window.clearInterval,
@@ -117,19 +106,29 @@ async function main() {
   }
   mod.apply(ctx)
   const cardSlot = slots.find((slot) => slot.entry.id === '@local/live-summary/card')
-  mod.__test.openSessionCard(ctx, 's1', () => {})
-  if (!idle) mod.__test.cardOf('s1').updatedAt = Date.now() - 8000
-  if (idle) {
-    const card = mod.__test.cardOf('s1')
-    card.running = false
-    card.updatedAt = Date.now() - 3 * 60_000
-  }
+  mod.__test.openSessionCard(ctx, 's1', () => {}, (key) => key)
+  mod.__test.patchCard('s1', {
+    state: {
+      enabled: true,
+      running: !idle,
+      loading: false,
+      error: null,
+      task: '把「实时总结」插件的真实摘要接上',
+      now: '正在把会话事件折叠成三段摘要，刚接好模型调用，正在跑第一轮。',
+      done: ['定好只看最后一个任务', '写完事件折叠', '接上宿主调度'],
+      block: '',
+      updatedAt: idle ? Date.now() - 3 * 60_000 : Date.now() - 8000,
+      nextAt: idle ? 0 : Date.now() + 22_000,
+      interval: 30000,
+    },
+  })
 
   let tree = cardSlot.component({ t: (key) => ({
     'menu.open': '实时总结', 'card.title': '实时总结', 'section.now': '现在在做什么', 'section.done': '已完成',
     'section.block': '卡点', 'state.running': '运行中', 'state.loading': '更新中…', 'state.idle': '已空闲 {n} 分钟',
     'none': '暂无', refresh: '立刻更新', close: '关闭', 'foot.next': '{n} 秒后更新',
-    'foot.lastUpdate': '上次更新 {time}', openFailed: '打不开',
+    openFailed: '打不开', 'state.running': '运行中', 'state.loading': '更新中…',
+    'state.starting': '正在生成第一份总结…', 'state.idle': '已空闲 {n} 分钟', 'state.failed': '总结失败：{msg}',
   }[key] ?? key) })
   while (tree !== null && typeof tree.tag === 'function') tree = tree.tag(tree.props)
 

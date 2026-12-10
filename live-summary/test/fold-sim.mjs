@@ -1,0 +1,137 @@
+import { foldSession, buildMessages, parseSummary } from '../fold.js'
+
+let failures = 0
+function check(name, condition, detail) {
+  if (condition) {
+    console.log(`ok   ${name}`)
+    return
+  }
+  failures += 1
+  console.log(`FAIL ${name}${detail === undefined ? '' : `\n     ${detail}`}`)
+}
+
+function user(text, seq, extra = {}) {
+  return { type: 'user/message', seq, surfaceOp: 'append', data: { content: [{ type: 'text', text }], source: { kind: 'user' }, ...extra } }
+}
+
+function assistant(text, seq, extra = {}) {
+  return {
+    type: 'assistant/message',
+    seq,
+    surfaceOp: 'append',
+    data: { message: { role: 'assistant', content: [{ type: 'text', text }] }, ...extra },
+  }
+}
+
+function call(id, name, args, seq) {
+  return { type: 'tool/call', seq, data: { callId: id, name, arguments: args } }
+}
+
+function result(id, text, seq, isError = false) {
+  return {
+    type: 'tool/result',
+    seq,
+    surfaceOp: 'append',
+    data: { message: { toolCallId: id, isError, content: [{ type: 'text', text }] } },
+  }
+}
+
+{
+  const events = [
+    { type: 'turn/start', seq: 1, data: { turn: 1 } },
+    user('帮我修一下登录重试', 2),
+    assistant('先看代码', 3),
+    call('c1', 'bash', '{"command":"rg retry"}', 4),
+    result('c1', 'src/login.ts:42', 5),
+    { type: 'turn/start', seq: 6, data: { turn: 2 } },
+    assistant('改好了', 7),
+  ]
+  const folded = foldSession(events)
+  check('task is the last user message', folded.task === '帮我修一下登录重试', folded.task)
+  check('running follows the last turn edge', folded.running === true)
+  check('tool call line carries its result', folded.lines.some((line) => line.includes('工具 bash') && line.includes('src/login.ts:42')))
+  check('assistant text is kept', folded.lines.some((line) => line.startsWith('助手：改好了')))
+  check('tool count is reported', folded.toolCount === 1, String(folded.toolCount))
+}
+
+{
+  const events = [
+    user('把导出功能做出来', 1),
+    call('c1', 'bash', '{"command":"ls"}', 2),
+    { type: 'goal/change', seq: 3, data: { goal: { objective: '做出 CSV 导出', phase: 'active' } } },
+    assistant('开始写导出', 4),
+  ]
+  const folded = foldSession(events)
+  check('active goal wins over the user message', folded.task === '做出 CSV 导出', folded.task)
+  check('goal anchor drops earlier lines', !folded.lines.some((line) => line.includes('工具 bash')))
+  check('activity after the goal is kept', folded.lines.some((line) => line.includes('开始写导出')))
+}
+
+{
+  const events = [
+    { type: 'goal/change', seq: 1, data: { goal: { objective: '旧任务', phase: 'active' } } },
+    { type: 'goal/change', seq: 2, data: { goal: { objective: '旧任务', phase: 'complete' } } },
+    user('新任务是改文档', 3),
+    assistant('好的', 4),
+  ]
+  const folded = foldSession(events)
+  check('a finished goal falls back to the last message', folded.task === '新任务是改文档', folded.task)
+}
+
+{
+  const events = [
+    { type: 'goal/change', seq: 1, data: { goal: { objective: '迁移数据库', phase: 'active' } } },
+    user('继续', 2),
+    assistant('继续跑迁移', 3),
+  ]
+  const folded = foldSession(events)
+  check('an interjection does not reset an active goal', folded.task === '迁移数据库')
+  check('the interjection still shows up as a line', folded.lines.some((line) => line.includes('用户：继续')))
+}
+
+{
+  const events = [
+    user('旧问题', 1),
+    { type: 'user/message', seq: 2, surfaceOp: 'replace', data: { content: [{ type: 'text', text: '改写后的旧问题' }], source: { kind: 'user' } } },
+    assistant('回答', 3),
+  ]
+  const folded = foldSession(events)
+  check('replacement copies are ignored', folded.task === '旧问题', folded.task)
+}
+
+{
+  const events = [user('只说不做', 1)]
+  const folded = foldSession(events)
+  check('no turn edge means idle', folded.running === false)
+  check('no activity yields no lines', folded.lines.length === 0)
+  const messages = buildMessages(folded.task, folded.lines)
+  check('prompt names the task', messages.user.includes('任务：只说不做'))
+  check('prompt says the turn just started', messages.user.includes('刚开了个头'))
+}
+
+{
+  const events = [user('长跑', 1), { type: 'turn/start', seq: 2, data: { turn: 1 } }]
+  for (let index = 0; index < 400; index += 1) {
+    events.push(assistant(`第 ${index} 步：${'细节'.repeat(40)}`, 3 + index))
+  }
+  const folded = foldSession(events)
+  check('line count is capped', folded.lines.length <= 90, String(folded.lines.length))
+  check('budget keeps the newest step', folded.lines[folded.lines.length - 1].includes('第 399 步'))
+}
+
+{
+  const parsed = parseSummary('好的：\n```json\n{"now":"在跑测试","done":["读完入口","改了重试"],"block":""}\n```')
+  check('fenced json parses', parsed !== null && parsed.now === '在跑测试')
+  check('done list is kept', parsed !== null && parsed.done.length === 2)
+  check('empty block stays empty', parsed !== null && parsed.block === '')
+  check('garbage is rejected', parseSummary('我觉得还行') === null)
+  check('missing now is rejected', parseSummary('{"done":["a"]}') === null)
+  const long = parseSummary(`{"now":"${'字'.repeat(200)}","done":["${'条'.repeat(80)}"],"block":"${'卡'.repeat(200)}"}`)
+  check('fields are clipped', long !== null && long.now.length <= 81 && long.done[0].length <= 41 && long.block.length <= 81)
+}
+
+if (failures > 0) {
+  console.log(`\n${failures} check(s) failed`)
+  process.exit(1)
+}
+console.log('\nall checks passed')

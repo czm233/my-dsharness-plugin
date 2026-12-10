@@ -1,0 +1,192 @@
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+let failures = 0
+function check(name, condition, detail) {
+  if (condition) {
+    console.log(`ok   ${name}`)
+    return
+  }
+  failures += 1
+  console.log(`FAIL ${name}${detail === undefined ? '' : `\n     ${detail}`}`)
+}
+
+const home = mkdtempSync(join(tmpdir(), 'live-summary-home-'))
+process.env.HOME = home
+
+const ticks = []
+const realSetInterval = globalThis.setInterval
+globalThis.setInterval = (fn) => { ticks.push(fn); return 0 }
+const mod = await import(pathToFileURL(join(process.cwd(), 'live-summary/index.js')).href)
+
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms) })
+
+const eventsById = new Map()
+let llmCalls = 0
+let llmReply = '{"now":"正在跑测试","done":["改完重试逻辑"],"block":""}'
+let llmFail = null
+
+const routes = new Map()
+const handlers = new Map()
+
+const ctx = {
+  inject(services, callback) {
+    if (services.includes('connection')) {
+      callback({
+        effect: (fn) => { fn(); return () => {} },
+        connection: { fetch: { register(spec) { routes.set(spec.path, spec); return () => {} } } },
+      })
+    }
+  },
+  effect: (fn) => { fn(); return () => {} },
+  on: (name, fn) => { handlers.set(name, fn) },
+  get(name) {
+    if (name === 'sessionQuery') {
+      return {
+        readSession: async (id) => {
+          const events = eventsById.get(id)
+          if (events === undefined) throw new Error('missing session')
+          return { events }
+        },
+      }
+    }
+    if (name === 'sessionTitle') return { get: () => ({ title: '测试会话' }) }
+    if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'p-default', model: 'm-default' }) }
+    if (name === 'llm') {
+      return {
+        stream() {
+          llmCalls += 1
+          async function* generate() {
+            if (llmFail !== null) throw new Error(llmFail)
+            yield { type: 'text-delta', text: '```json\n' }
+            yield { type: 'text-delta', text: llmReply }
+            yield { type: 'text-delta', text: '\n```' }
+            yield { type: 'finish', reason: { kind: 'ok' } }
+          }
+          return generate()
+        },
+      }
+    }
+    return undefined
+  },
+}
+
+mod.apply(ctx)
+globalThis.setInterval = realSetInterval
+
+async function settle(rounds = 40) {
+  for (let index = 0; index < rounds; index += 1) {
+    for (const tick of ticks) tick()
+    await sleep(2)
+  }
+}
+
+async function advance(waitMs) {
+  await sleep(waitMs)
+  await settle()
+}
+
+const post = (path, body) => new Request(`http://127.0.0.1${path}`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+})
+
+const getState = async (id, extra = '') => {
+  const response = await routes.get('/api/live-summary/state').fetch(new Request(`http://127.0.0.1/api/live-summary/state?session=${id}${extra}`))
+  return response.json()
+}
+
+const userEvent = (text, seq = 1) => ({
+  type: 'user/message', seq, surfaceOp: 'append',
+  data: { content: [{ type: 'text', text }], source: { kind: 'user' } },
+})
+const turnStart = (seq) => ({ type: 'turn/start', seq, data: { turn: 1 } })
+const turnEnd = (seq) => ({ type: 'turn/end', seq, data: { turn: 1 } })
+const assistantEvent = (text, seq) => ({
+  type: 'assistant/message', seq, surfaceOp: 'append',
+  data: { message: { role: 'assistant', content: [{ type: 'text', text }] } },
+})
+
+check('routes registered', ['state', 'enable', 'disable', 'refresh', 'settings', 'log'].every((name) => routes.has(`/api/live-summary/${name}`)))
+check('state is off before enabling', (await getState('s1')).enabled === false)
+
+eventsById.set('s1', [userEvent('修一下登录重试'), turnStart(2), assistantEvent('先看登录代码', 3)])
+const enable = await routes.get('/api/live-summary/enable').fetch(post('/api/live-summary/enable', { sessionId: 's1' }))
+const enabled = await enable.json()
+check('enable returns a live record', enabled.enabled === true && enabled.loading === false)
+check('enable keeps no summary yet', enabled.now === '')
+
+await settle()
+const seeded = await getState('s1')
+await advance(1600)
+check('seed sees the running turn', seeded.running === true, JSON.stringify(seeded))
+check('seed names the task', seeded.task === '修一下登录重试', seeded.task)
+
+check('a summary call happened', llmCalls >= 1, String(llmCalls))
+const first = await getState('s1')
+check('summary is parsed into three fields', first.now === '正在跑测试' && first.done.length === 1 && first.block === '')
+check('next refresh is scheduled', first.nextAt > first.updatedAt)
+check('countdown data is exported', first.interval === 30000)
+
+eventsById.set('s1', [userEvent('修一下登录重试'), turnStart(2), assistantEvent('先看登录代码', 3), turnEnd(4)])
+handlers.get('session/event')({ header: { id: 's1' } }, { type: 'turn/end', seq: 4 })
+await settle()
+const finished = await getState('s1')
+check('turn end flips the card to idle', finished.running === false)
+check('a finished turn makes one last refresh', finished.nextAt === 0 && finished.updatedAt > 0)
+
+const before = llmCalls
+await settle()
+check('idle sessions cost nothing', llmCalls === before, `${before} -> ${llmCalls}`)
+
+const refresh = await routes.get('/api/live-summary/refresh').fetch(post('/api/live-summary/refresh', { sessionId: 's1' }))
+check('manual refresh answers with state', (await refresh.json()).enabled === true)
+await settle()
+check('manual refresh calls the model', llmCalls === before + 1, `${before} -> ${llmCalls}`)
+
+llmReply = '不是 JSON'
+const broken = await routes.get('/api/live-summary/refresh').fetch(post('/api/live-summary/refresh', { sessionId: 's1' }))
+check('refresh answers while busy', (await broken.json()).enabled === true)
+await settle()
+const brokenState = await getState('s1')
+check('a bad reply surfaces as an error', String(brokenState.error).includes('格式'), String(brokenState.error))
+check('the last good summary is kept', brokenState.now === '正在跑测试')
+
+llmFail = '模型超时'
+await routes.get('/api/live-summary/refresh').fetch(post('/api/live-summary/refresh', { sessionId: 's1' }))
+await settle()
+check('model failures surface as an error', String((await getState('s1')).error).includes('模型超时'))
+
+llmFail = null
+llmReply = '{"now":"回到正常","done":[],"block":"等确认"}'
+await routes.get('/api/live-summary/refresh').fetch(post('/api/live-summary/refresh', { sessionId: 's1' }))
+await settle()
+const recovered = await getState('s1')
+check('a later success clears the error', recovered.error === null && recovered.now === '回到正常')
+check('the block field is carried through', recovered.block === '等确认')
+
+const settingsPost = await routes.get('/api/live-summary/settings').fetch(new Request('http://127.0.0.1/api/live-summary/settings', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ provider: 'p-fixed', model: 'm-fixed' }),
+}))
+const settings = await settingsPost.json()
+check('settings round-trip', settings.provider === 'p-fixed' && settings.model === 'm-fixed')
+
+const disabled = await routes.get('/api/live-summary/disable').fetch(post('/api/live-summary/disable', { sessionId: 's1' }))
+check('disable answers off', (await disabled.json()).enabled === false)
+check('state is off after disable', (await getState('s1')).enabled === false)
+
+const callsAfter = llmCalls
+await settle()
+check('disabled sessions stop refreshing', llmCalls === callsAfter)
+
+if (failures > 0) {
+  console.log(`\n${failures} check(s) failed`)
+  process.exit(1)
+}
+console.log('\nall checks passed')
+process.exit(0)
