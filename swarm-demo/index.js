@@ -20,7 +20,7 @@ export const name = 'swarm-demo'
 export const inject = ['tools']
 
 const LOG = '[swarm-demo]'
-const CONTROL_PORT = 10430
+const CONTROL_PORT = Number(process.env.SWARM_CONTROL_PORT || 10430)
 const IGNORE = /(^|[/\\])(node_modules|\.git|dist|build|\.next)([/\\]|$)/
 const WATCHED = /\.(html?|css|js|mjs|jsx|ts|tsx|vue|svelte|svg|json)$/i
 

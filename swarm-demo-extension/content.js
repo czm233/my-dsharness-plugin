@@ -329,9 +329,24 @@
     try { localStorage.setItem(SNAP_KEY, JSON.stringify(items)); } catch { /* quota */ }
   }
 
+  function bail(reason) {
+    // 没东西可画：把页面原样还回去，只留一句提示
+    document.documentElement.classList.remove('__swarm-pending', '__swarm-build');
+    stage.remove();
+    hud.remove();
+    const tip = document.createElement('div');
+    tip.setAttribute('data-swarm-ui', '1');
+    tip.textContent = reason;
+    tip.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483002;'
+      + 'background:rgba(16,20,24,.92);color:#fff;font:600 13px/1 -apple-system,Arial;padding:10px 14px;border-radius:10px';
+    document.body.appendChild(tip);
+    setTimeout(() => tip.remove(), 2600);
+  }
+
   function run() {
     const prev = loadSnap();
     const items = capture();
+    if (items.length < 4) { bail('这页没有可施工的 DOM 结构（画布渲染），已跳过'); return }
     const prevByKey = new Map((prev || []).map(it => [it.key, it]));
 
     // 父级引用按 key 重建
