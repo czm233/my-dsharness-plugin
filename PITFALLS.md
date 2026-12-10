@@ -681,6 +681,6 @@ Host 一死，客户端所有 RPC 全部静默失败，用户看到的就是「�
 
 **根因**：这一轮的消息只挂着几个 `@` 浏览器标签，`dsh-doyourweb` 的 `agent/pre-step` 会把这些标签读成快照拼进提示词。标签属于 DSH 重启前的浏览器会话，已经失效；它的 `page()`/断开清理等待没有超时，永不返回 → pre-step 永不返回 → 回合永不结束 → `session.cancel` 只是置位，没有检查点接住，UI 一直转。
 
-**修法（本机，2026-12-10）**：给 `~/.dsh/profiles/desktop/node_modules/dsh-doyourweb/lib/host.js` 加 `boundedWait()`：断开清理 8s、读标签 12s，并且跟随这一轮的 abort signal。备份 `~/.dsh/backups/doyourweb-host.js.bak-20261210-0952-before-stop-timeout`。**pnpm 重装或插件升级会覆盖该文件**，需要重打；长期应提请上游加超时。
+**修法（本机，2026-12-10）**：给 `~/.dsh/profiles/desktop/node_modules/dsh-doyourweb/lib/host.js` 加 `boundedWait()`：断开清理 8s、读标签 12s，并且跟随这一轮的 abort signal。补丁本体已入库：[`patches/doyourweb-0.2.9-stop-timeout.patch`](patches/doyourweb-0.2.9-stop-timeout.patch)，重打用 `bash scripts/apply-doyourweb-stop-timeout.sh`（带版本检查与备份，已打过会跳过）。**pnpm 重装或插件升级会覆盖该文件**，升级后重跑一次；长期应提请上游加超时。原始文件备份 `~/.dsh/backups/doyourweb-host.js.bak-20261210-0952-before-stop-timeout`。
 
 **内核缺口（未修，需官方）**：取消只有「请求」一档，没有「超时宣判」——超过 N 秒没动静就该由宿主当场判这一轮结束，后台等待自生自灭。见 #41 的规则形态。
