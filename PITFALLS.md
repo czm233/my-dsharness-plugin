@@ -654,3 +654,23 @@ strings "/Applications/DeepSeek Harness.app/Contents/Resources/app.asar" | grep 
 - **当前兜底**：quick-ask 组 assistant 历史时补 `source: { kind: 'model', provider, model }`（走适配器的 foreign/degrade 路径，不伪造 replayState）；user 消息保持裸形状。
 - **踩到的坑**：这类错误只出现在「同一请求里带 assistant 历史」的路径上，host-sim 若只测单轮就永远发现不了；门禁必须至少有一条 user → assistant → user 的用例，并断言 assistant 消息带 `source.kind`。
 - **要删什么**：无需删除；若 DSH 以后允许裸 assistant 历史，可去掉 source 兜底并保留回归用例。
+
+## 41. 插件里写「后台自动执行」：一个未定义的日志函数就把整个 host 带崩（2026-12-10，plugin-sync 0.2.0→0.3.0）
+
+**现象**：DSH 早上 8 点整窗还在、但所有按钮（包括「停止」）点了没反应；崩溃日志最后一行是
+`dsh: fatal load failure: ReferenceError: trail is not defined at autoFollow (plugin-sync/index.js:188)`。
+
+**根因**：0.2.0 加「后台每 5 分钟自动跟随」时，6 处日志写成了 `trail(...)`，而本文件只有 `trace(...)`，
+仓库里从来没有 `trail`（0 定义、0 import）。这条代码不在按钮路径上，而在定时器路径上：只有「远端有新提交 /
+工作区脏 / fetch 失败 / pull 成功」这些分支才走到，所以装上去后大部分时间不炸，一炸就是把 host 打死——
+Host 一死，客户端所有 RPC 全部静默失败，用户看到的就是「点停止没反应」。
+
+**两条规则（用户 2026-12-10 拍板）**：
+1. **自研插件默认不许有任何后台/定时/自动动作**。需要周期性的事情，只能是用户点按钮；
+   确有必要后台跑的（如 turn-queue 巡检），必须在插件描述里写明并得到用户明确同意。
+2. **未定义标识符类错误必须由门禁拦**：涉及定时器/异步回调的新代码，门禁里加一条源码级断言
+   （本插件现为「不许出现 setInterval/setTimeout/autoFollow，且日志函数必须是 trace」），
+   再跑一次真实调用路径；只靠肉眼读代码不算验证。
+
+**修法**：删掉 45 秒首跑与 5 分钟定时器整段，`trail` 全部改回 `trace`，门禁加源码检查；
+版本 0.3.0。教训落点：不在按钮路径上的代码，同样要在装之前真跑一次——否则它只会在你最需要界面的时候炸。
