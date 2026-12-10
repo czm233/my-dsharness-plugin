@@ -630,7 +630,7 @@
     }, 60);
   }
 
-  async function poll() {
+  async function checkOnce() {
     if (stopped) return;
     try {
       const r = await fetch(`${CTL}/swarm/state?sid=${encodeURIComponent(sid)}`, { cache: 'no-store' });
@@ -654,6 +654,11 @@
       failures += 1;
       if (failures >= 6) { finish('演示已结束（连不上演示服务），页面已还原'); return }
     }
+  }
+
+  async function poll() {
+    await checkOnce();
+    if (stopped) return;
     setTimeout(poll, MODE === 'static' ? 700 : 500);
   }
 
@@ -682,7 +687,10 @@
     };
 
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && queue.length) pump();
+      if (document.hidden) return;
+      if (queue.length) pump();
+      // 后台被浏览器冻结过：切回来立刻查一次版本，把落下的变化补上
+      checkOnce();
     });
     attempt();
   }
