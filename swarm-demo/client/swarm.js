@@ -356,7 +356,7 @@
     n.classList.add('sw-fill');
     applyRectStyle(n, it);
     doneKeys.add(it.key);
-    await sleep(130);
+    await sleep(190);
   }
 
   async function drawText(it, c) {
@@ -529,6 +529,21 @@
     if (!document.hidden) pump(); else { drainStatic(); missedInBackground = true; }
   }
 
+  // 只补差异：绝不整页重放（整页重放会把用户正在看的过程打断）
+  function diffNow(tag) {
+    if (!lastItems) return;
+    const items = capture();
+    const byKey = new Map(items.map(it => [it.key, it]));
+    for (const it of items) it.parent = it.parent ? byKey.get(it.parent.key) || null : null;
+    for (const n of nodes.values()) n.remove();
+    nodes.clear(); doneKeys.clear(); queue = [];
+    const n = applyDiff(lastItems, items);
+    lastItems = items;
+    sizeStage();
+    saveSnap(items);
+    report('diff', { tag, fresh: n, items: items.length });
+  }
+
   function replay() {
     const items = capture();
     const byKey = new Map(items.map(it => [it.key, it]));
@@ -615,15 +630,24 @@
     if (pending) return;
     pending = setTimeout(async () => {
       pending = null;
-      // 等 HMR 把 DOM 换完，再整页重演一遍：改动太碎时只补那几块，看着就是“一瞬间改好”
-      await sleep(420);
-      if (document.hidden) { missedInBackground = true; report('bump', { version, mode: 'deferred' }); return }
-      for (const n of nodes.values()) n.remove();
-      nodes.clear(); doneKeys.clear(); queue = [];
-      replay();
-      report('bump', { version, mode: 'replay' });
+      // 等 HMR 把 DOM 换完，再只补新增/变化的那几块（不重放整页）
+      await sleep(320);
+      const prev = lastItems || loadSnap();
+      if (!prev) return;
+      const items = capture();
+      const byKey = new Map(items.map(it => [it.key, it]));
+      for (const it of items) it.parent = it.parent ? byKey.get(it.parent.key) || null : null;
+      drawnCount = 0;
+      const n = applyDiff(prev, items);
+      lastItems = items;
+      sizeStage();
+      saveSnap(items);
+      if (n) reveal();
+      if (document.hidden) missedInBackground = true;
+      report('bump', { version, fresh: n, items: items.length, hidden: document.hidden });
     }, 60);
   }
+
 
 
   async function checkOnce() {
@@ -686,7 +710,7 @@
     let domTimer = null;
     let domPending = false;
     function checkDom() {
-      if (stopped || !lastItems) return;
+      if (stopped || !lastItems || pending) return;
       if (document.hidden) { domPending = true; return }
       if (queue.length || cursors.some(c => c.busy)) { domPending = true; clearTimeout(domTimer); domTimer = setTimeout(checkDom, 900); return }
       domPending = false;
@@ -717,15 +741,13 @@
     // 路由切换（#/xxx）不会触发文件变更，但页面整块换了：重画一遍，别让施工层停在上一页
     window.addEventListener('hashchange', () => {
       if (stopped) return;
-      for (const n of nodes.values()) n.remove();
-      nodes.clear(); doneKeys.clear(); queue = [];
-      setTimeout(replay, 260);
+      setTimeout(() => diffNow('route'), 320);
     });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) return;
       if (queue.length) pump();
       // 后台期间发生的改动只在看不见的时候摆上去了：切回来重演一遍，别让人错过施工
-      if (missedInBackground) { missedInBackground = false; replay(); }
+      if (missedInBackground) { missedInBackground = false; diffNow('return'); }
       // 后台被浏览器冻结过：切回来立刻查一次版本，把落下的变化补上
       checkOnce();
     });
