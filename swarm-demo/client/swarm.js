@@ -474,7 +474,20 @@
   function applyDiff(prev, items) {
     const prevByKey = new Map(prev.map(it => [it.key, it]));
     const prevById = new Map(prev.map(it => [it.id, it]));
+    // 先判断到底有没有变化：没变化就绝不动舞台，免得把正在画的动画清掉
+    // （DOM 监听和版本轮询会对同一次改动各跑一遍，第二遍 fresh=0 曾把第一遍的动画抹掉）
+    let changed = items.length !== prev.length;
+    if (!changed) {
+      for (const it of items) {
+        const p = prevByKey.get(it.key);
+        if (!p || (it.kind === 'text' && p.text !== it.text)) { changed = true; break }
+      }
+    }
     lastItems = items; // settle() 要铺的是「新」这一帧，不能再用旧快照
+    if (!changed) {
+      if (!settled && !queue.length && !cursors.some(c => c.busy)) settle();
+      return 0;
+    }
     const used = new Set();
     const fresh = [];
 
@@ -507,7 +520,7 @@
     }
     queue = fresh.sort((a, b) => a.y - b.y || a.x - b.x);
     const queued = queue.length;
-    deadline = Date.now() + 5000;
+    deadline = Date.now() + Math.max(6000, queued * 450);
     settled = false;
     pump();
     return queued;
