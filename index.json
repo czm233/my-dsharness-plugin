@@ -2472,6 +2472,16 @@
             "commit": "bb47897",
             "path": "turn-queue"
           }
+        },
+        {
+          "version": "0.12.6",
+          "publishTimestamp": 1796977067,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "44e4842",
+            "path": "turn-queue"
+          }
         }
       ]
     },
@@ -2589,8 +2599,8 @@
         "zh": "Bark 通知"
       },
       "description": {
-        "en": "Sends Bark push notifications (and optional desktop banners) when a turn ends or approval is waiting; device settings stay local.",
-        "zh": "在每轮结束或等待审批时通过 Bark 推送通知，可选桌面横幅；设备配置只保存在本机。"
+        "en": "Sends Bark push notifications (and optional desktop banners) when a turn ends or approval is waiting; device settings stay local, with an「urgent only」switch on the Plugins page.",
+        "zh": "在每轮结束或等待审批时通过 Bark 推送通知，可选桌面横幅；设备配置只保存在本机，插件页可设「只播紧急」。"
       },
       "repository": {
         "url": "https://github.com/czm233/my-dsharness-plugin",
@@ -2614,6 +2624,16 @@
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
             "commit": "86fc596d823751db9c08b7ea594120f611ccd1c6",
+            "path": "dsh-bark-notifications"
+          }
+        },
+        {
+          "version": "0.5.0",
+          "publishTimestamp": 1796977067,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "44e4842",
             "path": "dsh-bark-notifications"
           }
         }
