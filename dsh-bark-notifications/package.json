@@ -9,10 +9,11 @@
     "client.js",
     "cordis.patch.yml",
     "dsh/test.mjs",
+    "test/client-load-sim.cjs",
     "locale/*.json"
   ],
   "scripts": {
-    "test": "node --test dsh/test.mjs"
+    "test": "node --test dsh/test.mjs && node test/client-load-sim.cjs"
   },
   "dsh": {
     "bundle": {
