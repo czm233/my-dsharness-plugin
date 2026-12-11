@@ -329,3 +329,33 @@ test('settings patch keeps unrelated keys and toggles urgent_only', async()=>{
   assert.deepEqual(JSON.parse(await readFile(join(root,'settings.json'),'utf8')),{baseUrl:'http://PLACEHOLDER',machine_label:'lab',urgent_only:false});
  }finally{await rm(root,{recursive:true,force:true})}
 });
+test('config route reads and writes the urgent-only switch', async()=>{
+ const home=await mkdtemp(join(tmpdir(),'dsh-bark-home-'));
+ const previous=process.env.HOME;
+ process.env.HOME=home;
+ try{
+  const routes=[];
+  const ctx={
+   on(){}, effect(run){ const d=run(); return typeof d==='function'?d:()=>{} },
+   get(){ return undefined },
+   logger:{ info(){} },
+   sessionTitle:{ get(){ return {} } },
+   inject(names,factory){
+    factory({ connection:{ fetch:{ register(route){ routes.push(route); return ()=>{} } } },
+      effect(run){ const d=run(); return typeof d==='function'?d:()=>{} } });
+   },
+  };
+  apply(ctx);
+  const route=routes.find(r=>r.path==='/api/bark-notifications/config');
+  assert.ok(route,'the config route is registered');
+  const request=(method,body)=>({ method, json:async()=>body });
+  let response=await route.fetch(request('GET'));
+  assert.deepEqual(await response.json(),{ urgentOnly:false });
+  response=await route.fetch(request('POST',{ urgentOnly:true }));
+  assert.deepEqual(await response.json(),{ urgentOnly:true });
+  const settings=JSON.parse(await readFile(join(home,'Library','Application Support','DSHBark','settings.json'),'utf8'));
+  assert.equal(settings.urgent_only,true);
+  response=await route.fetch(request('POST',{ urgentOnly:'yes' }));
+  assert.deepEqual(await response.json(),{ urgentOnly:true },'a non-boolean body keeps the current value');
+ }finally{ process.env.HOME=previous; await rm(home,{recursive:true,force:true}) }
+});
