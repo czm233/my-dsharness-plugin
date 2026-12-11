@@ -757,6 +757,40 @@ window.__ModuleLoader__.load({
           localStorage.setItem(URGENT_KEY, JSON.stringify([...urgent.entries()]))
           localStorage.setItem(URGENT_AREAS_KEY, JSON.stringify([...urgentAreas.entries()]))
         } catch { /* storage unavailable */ }
+        projectUrgent()
+      }
+      /**
+       * 把「哪些会话算紧急」的结论投影给宿主：bark 只读这份结果，不碰队列的
+       * 原始标记，也不自己实现工作区继承。只有 true 的会话会出现；宿主读不到
+       * 就当没有紧急。
+       */
+      let lastProjection = ''
+      let projectionTimer
+      const projectUrgent = () => {
+        if (projectionTimer !== undefined) return
+        projectionTimer = setTimeout(() => {
+          projectionTimer = undefined
+          try {
+            if (!listReady()) return
+            const ids = new Set(urgent.keys())
+            const roster = ctx.sessions.list.getSnapshot()?.byId ?? {}
+            for (const id of Object.keys(roster)) ids.add(id)
+            const sessions = {}
+            for (const id of ids) {
+              if (typeof id !== 'string' || id === '') continue
+              if (!exists(id) || isArchived(id) || isSubagent(id)) continue
+              if (isUrgent(id)) sessions[id] = true
+            }
+            const signature = JSON.stringify(sessions)
+            if (signature === lastProjection) return
+            lastProjection = signature
+            fetch('/api/turn-queue/urgent', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ updatedAt: Date.now(), sessions }),
+            }).catch(() => { /* 宿主没接这条路由时静默 */ })
+          } catch { /* 投影是尽力而为，绝不能影响队列本身 */ }
+        }, 200)
       }
       const listeners = new Set()
 
@@ -1132,6 +1166,7 @@ window.__ModuleLoader__.load({
         }
         if (changed) commit()
         else if (stateChanged) publish()
+        projectUrgent()
       }
 
       /** Mark one event read so it can never come back, and drop it from the row. */

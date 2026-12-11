@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdir, open, appendFile, stat, rename, readdir, unlink, readFile } from 'node:fs/promises';
+import { mkdir, open, appendFile, stat, rename, readdir, unlink, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { homedir, hostname } from 'node:os';
@@ -235,6 +235,39 @@ export function notifyDesktop(title, body, sound = 'Glass') {
 export async function readLocalSettings(root) {
   try { const v = JSON.parse(await readFile(join(root, 'settings.json'), 'utf8')); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
 }
+/** Merge one patch into settings.json atomically; unknown keys are preserved. */
+export async function writeLocalSettings(root, patch) {
+  await mkdir(root, { recursive: true });
+  const next = { ...(await readLocalSettings(root)), ...patch };
+  const file = join(root, 'settings.json');
+  const temp = `${file}.${process.pid}.tmp`;
+  await writeFile(temp, JSON.stringify(next, null, 2), 'utf8');
+  await rename(temp, file);
+  return next;
+}
+/** Where turn-queue publishes its judged urgent set. Same base directory as the queue's own log. */
+export function urgentProjectionFile() {
+  return join(process.env.HOME ?? '.', 'Library', 'Application Support', 'dsh-turn-queue', 'urgent.json');
+}
+/**
+ * Read the projection the queue writes: `{ sessions: { <id>: true } }`.
+ * Missing or unreadable means "nothing is urgent" — the caller decides whether
+ * that closes or opens the gate.
+ */
+export async function readUrgentProjection(file = urgentProjectionFile()) {
+  try {
+    const parsed = JSON.parse(await readFile(file, 'utf8'));
+    const sessions = parsed?.sessions;
+    if (sessions === null || typeof sessions !== 'object' || Array.isArray(sessions)) return { sessions: {}, readable: false };
+    const clean = {};
+    for (const [id, on] of Object.entries(sessions)) if (on === true && typeof id === 'string' && id !== '') clean[id] = true;
+    return { sessions: clean, readable: true };
+  } catch { return { sessions: {}, readable: false }; }
+}
+/** The gate itself: only sessions the queue judged urgent are allowed through. */
+export function urgentAllows(sessions, sessionId) {
+  return typeof sessionId === 'string' && sessions?.[sessionId] === true;
+}
 export const TITLE_SEPARATOR = '｜';
 export const DEFAULT_BODY = '任务完成';
 /** The phone reads at most 60 characters before replacing the separator, so a long device name is cut off with it. */
@@ -312,6 +345,43 @@ export function apply(ctx, config = {}) {
     try { goals = typeof ctx.get === 'function' ? ctx.get('goals') : undefined; } catch { goals = undefined; }
     return notificationShouldWait(agent, goals);
   };
+  /**
+   * 「只播紧急」开关的闸门：宿主读队列落盘的判定结果，读不到就当没有紧急。
+   * 判定留在队列，这里只回答「放不放行」，不解析队列的原始标记。
+   */
+  const urgentSkip = async (notification, local, diagnostic) => {
+    if (local?.urgent_only !== true) return false;
+    let projection = { sessions: {}, readable: false };
+    try { projection = await readUrgentProjection(); } catch { /* unreadable stays closed */ }
+    const urgent = urgentAllows(projection.sessions, notification?.session_id);
+    try {
+      await diagnostic({ time: new Date().toISOString(), event: 'urgent-gate', session: notification?.session_id ?? '', urgent, projection: projection.readable ? 'ok' : 'unreadable' });
+    } catch { /* diagnostics never decide the gate */ }
+    return !urgent;
+  };
+  // The switch lives on the Plugins page; the page talks to this route.
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['connection'], (child) => {
+      child.effect(() => {
+        const dispose = child.connection.fetch.register({
+          path: '/api/bark-notifications/config',
+          methods: ['GET', 'POST'],
+          requestBody: 'buffered',
+          fetch: async (request) => {
+            if (request.method === 'POST') {
+              try {
+                const body = await request.json();
+                if (typeof body?.urgentOnly === 'boolean') await writeLocalSettings(root, { urgent_only: body.urgentOnly });
+              } catch { /* malformed body: keep the current value */ }
+            }
+            const local = await readLocalSettings(root);
+            return Response.json({ urgentOnly: local.urgent_only === true });
+          },
+        });
+        return () => { if (typeof dispose === 'function') dispose(); };
+      }, 'bark: config route');
+    });
+  }
   /** Hold turn stopping until the goal/queued work stops continuing this session. */
   const registerStopNotifier = ({ send, getNotification, diagnostic }) => {
     const deliver = createHandler({stateDir:join(root,'dedup'),send,diagnostic,enabled:config.enabled!==false,getNotification,shouldDefer});
@@ -340,14 +410,19 @@ export function apply(ctx, config = {}) {
       try { local=JSON.parse(await readFile(join(root,'settings.json'),'utf8')); } catch {}
       const label=normalizeText(local.machine_label || process.env.COMPUTERNAME || 'Windows',24).replace(/\[/g,'(').replace(/\]/g,')');
       const sound=validSound(local,'bell_quiet');
-      return {session_title:title,reply_preview:reply.preview,machine_label:label,sound};
+      return {session_id:agent?.session?.header?.id ?? '',session_title:title,reply_preview:reply.preview,machine_label:label,sound};
     };
     const diagnostic = async record => {
       const path = join(root,'diagnostics.jsonl');
       try { if ((await stat(path)).size > 262144) await rename(path,path+'.previous'); } catch {}
       await appendFile(path,JSON.stringify(record)+'\n');
     };
-    registerStopNotifier({send:sendViaPowerShell,getNotification,diagnostic});
+    const send = async notification => {
+      const local = await readLocalSettings(root);
+      if (await urgentSkip(notification, local, diagnostic)) return { status: 'skipped_not_urgent' };
+      return sendViaPowerShell(notification);
+    };
+    registerStopNotifier({send,getNotification,diagnostic});
     ctx.logger.info('Bark notification hook loaded (Windows)');
     return;
   }
@@ -370,11 +445,12 @@ export function apply(ctx, config = {}) {
     const title=normalizeText(ctx.sessionTitle.get(agent.session)?.title,120);
     if(!title || ['本轮回复已结束','本轮会话已结束'].includes(title)) return null;
     const local = await readLocalSettings(root);
-    return {session_title:title,reply_preview:reply.preview,machine_label:machineLabel(local),sound:validSound(local,'bell_quiet')};
+    return {session_id:agent?.session?.header?.id ?? '',session_title:title,reply_preview:reply.preview,machine_label:machineLabel(local),sound:validSound(local,'bell_quiet')};
   };
   // Settings are re-read per push so a base URL / keychain / device-name change applies without restarting DSH.
   const push = async notification => {
     const local = await readLocalSettings(root);
+    if (await urgentSkip(notification, local, diagnostic)) return { status: 'skipped_not_urgent' };
     const device = resolveDeviceName(config, local);
     return sendViaBarkPush({
       title: notification.session_title,

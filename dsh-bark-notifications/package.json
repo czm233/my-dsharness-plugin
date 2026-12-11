@@ -1,11 +1,12 @@
 {
   "name": "dsh-bark-notifications",
-  "version": "0.4.6",
+  "version": "0.5.0",
   "type": "module",
   "main": "./dsh/index.mjs",
   "files": [
     "dsh/index.mjs",
     "dsh/send.ps1",
+    "client.js",
     "cordis.patch.yml",
     "dsh/test.mjs",
     "locale/*.json"
@@ -16,8 +17,17 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
     }
   },
   "description": "Bark turn notifications for DeepSeek Harness; device settings remain local.",
-  "license": "MIT"
+  "license": "MIT",
+  "exports": {
+    ".": "./dsh/index.mjs",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json"
+  }
 }

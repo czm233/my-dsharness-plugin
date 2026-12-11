@@ -241,5 +241,42 @@ export function apply(ctx) {
       return () => { if (typeof dispose === 'function') dispose() }
     }, 'turn-queue: inspect settings route')
 
+    // 紧急判定结果投影：客户端算好「哪些会话算紧急」再送过来，宿主原样落盘。
+    // 别的插件（Bark）只读这份结果，不读队列的 localStorage 原始标记。
+    child.effect(() => {
+      const dispose = child.connection.fetch.register({
+        path: '/api/turn-queue/urgent',
+        methods: ['POST'],
+        requestBody: 'buffered',
+        fetch: async (request) => {
+          try {
+            const body = await request.json()
+            const sessions = {}
+            const raw = body?.sessions
+            if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+              return new Response(null, { status: 400 })
+            }
+            let count = 0
+            for (const [id, on] of Object.entries(raw)) {
+              if (on !== true || typeof id !== 'string' || id === '' || count >= 5000) continue
+              sessions[id] = true
+              count += 1
+            }
+            const payload = JSON.stringify({ updatedAt: Date.now(), sessions })
+            mkdirSync(LOG_DIR, { recursive: true })
+            const file = join(LOG_DIR, 'urgent.json')
+            const temp = `${file}.${randomUUID()}.tmp`
+            writeFileSync(temp, payload, 'utf8')
+            renameSync(temp, file)
+            return new Response(null, { status: 204 })
+          } catch (error) {
+            log('urgent write failed', { error: String(error) })
+            return new Response(null, { status: 400 })
+          }
+        },
+      })
+      return () => { if (typeof dispose === 'function') dispose() }
+    }, 'turn-queue: urgent route')
+
   })
 }

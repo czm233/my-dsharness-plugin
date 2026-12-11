@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { notificationTitle,machineLabel,createHandler,apply,replyPreview,normalizeText,approvalNotification,resolveBarkConfig,barkPushUrl,normalizeBaseUrl,BARK_DEFAULTS,BARK_PUSH_URL,sendViaBarkPush,readKeychainKey,inspectBarkConfig,formatBarkConfig,composeTitle,resolveDeviceName,MAX_DEVICE_NAME_CHARS,goalKeepsSessionRunning,hasQueuedTurn,notificationShouldWait,createStopNotifier } from './index.mjs';
+import { notificationTitle,machineLabel,createHandler,apply,replyPreview,normalizeText,approvalNotification,resolveBarkConfig,barkPushUrl,normalizeBaseUrl,BARK_DEFAULTS,BARK_PUSH_URL,sendViaBarkPush,readKeychainKey,inspectBarkConfig,formatBarkConfig,composeTitle,resolveDeviceName,MAX_DEVICE_NAME_CHARS,goalKeepsSessionRunning,hasQueuedTurn,notificationShouldWait,createStopNotifier,readUrgentProjection,urgentAllows,writeLocalSettings,readLocalSettings,urgentProjectionFile } from './index.mjs';
 test('dedup, subagent exclusion, failure containment, no content access', async()=>{
  const root=await mkdtemp(join(tmpdir(),'dsh-bark-test-')); let calls=0;const records=[];
  try {
@@ -296,5 +296,36 @@ test('a queued human turn defers until the queue drains',async()=>{
   agent.inbox.nextTurn.length=0; // the queued turn ran and the queue is empty
   assert.equal(await notifier.idle(agent),'delivered');
   assert.equal(calls,1);
+ }finally{await rm(root,{recursive:true,force:true})}
+});
+
+test('urgent projection: only judged true entries, unreadable closes the gate', async()=>{
+ const root=await mkdtemp(join(tmpdir(),'dsh-bark-urgent-'));
+ const file=join(root,'urgent.json');
+ try{
+  assert.deepEqual(await readUrgentProjection(file),{sessions:{},readable:false});
+  await writeFile(file,JSON.stringify({updatedAt:1,sessions:{a:true,b:false,c:'yes','':true}}));
+  assert.deepEqual(await readUrgentProjection(file),{sessions:{a:true},readable:true});
+  assert.equal(urgentAllows({a:true},'a'),true);
+  assert.equal(urgentAllows({a:true},'b'),false);
+  assert.equal(urgentAllows({a:true},undefined),false);
+  assert.equal(urgentAllows(undefined,'a'),false);
+  await writeFile(file,'{not json');
+  assert.deepEqual(await readUrgentProjection(file),{sessions:{},readable:false});
+  assert.equal(urgentProjectionFile().endsWith(join('dsh-turn-queue','urgent.json')),true);
+ }finally{await rm(root,{recursive:true,force:true})}
+});
+test('settings patch keeps unrelated keys and toggles urgent_only', async()=>{
+ const root=await mkdtemp(join(tmpdir(),'dsh-bark-settings-'));
+ try{
+  await writeFile(join(root,'settings.json'),JSON.stringify({baseUrl:'http://PLACEHOLDER',machine_label:'lab'},null,2));
+  await writeLocalSettings(root,{urgent_only:true});
+  const after=await readLocalSettings(root);
+  assert.equal(after.baseUrl,'http://PLACEHOLDER');
+  assert.equal(after.machine_label,'lab');
+  assert.equal(after.urgent_only,true);
+  await writeLocalSettings(root,{urgent_only:false});
+  assert.equal((await readLocalSettings(root)).urgent_only,false);
+  assert.deepEqual(JSON.parse(await readFile(join(root,'settings.json'),'utf8')),{baseUrl:'http://PLACEHOLDER',machine_label:'lab',urgent_only:false});
  }finally{await rm(root,{recursive:true,force:true})}
 });

@@ -42,7 +42,7 @@ async function main() {
 
   const route = routes.find(r => r.path === '/api/turn-queue/log')
   check('the trail route is registered', route !== undefined)
-  check('all three routes are registered', routes.length === 3)
+  check('all four routes are registered', routes.length === 4)
   check('the route is the one the client posts to', route.path === '/api/turn-queue/log')
   check('only POST is accepted', Array.isArray(route.methods) && route.methods.length === 1 && route.methods[0] === 'POST')
 
@@ -64,6 +64,22 @@ async function main() {
 
   const broken = await route.fetch({ json: async () => { throw new Error('bad body') } })
   check('a broken body is not fatal', broken.status === 204)
+
+  // 紧急投影：客户端只送判定后的 true 集合，宿主原样落盘、拒绝畸形结构。
+  const urgentRoute = routes.find(r => r.path === '/api/turn-queue/urgent')
+  check('the urgent route is registered', urgentRoute !== undefined)
+  check('the urgent route only accepts POST', Array.isArray(urgentRoute.methods) && urgentRoute.methods.length === 1 && urgentRoute.methods[0] === 'POST')
+  const urgentFile = path.join(home, 'Library', 'Application Support', 'dsh-turn-queue', 'urgent.json')
+  check('no projection file before the first post', fs.existsSync(urgentFile) === false)
+  const wrote = await urgentRoute.fetch(request({ sessions: { A: true, B: false, C: 'yes' }, extra: 1 }))
+  check('a projection answers 204', wrote.status === 204)
+  const stored = JSON.parse(fs.readFileSync(urgentFile, 'utf8'))
+  check('only judged-true sessions survive', JSON.stringify(stored.sessions) === JSON.stringify({ A: true }))
+  check('the projection carries a timestamp', Number.isInteger(stored.updatedAt))
+  const rejected = await urgentRoute.fetch(request({ sessions: [1, 2] }))
+  check('an array is rejected', rejected.status === 400)
+  const stillThere = JSON.parse(fs.readFileSync(urgentFile, 'utf8'))
+  check('a rejected post leaves the previous projection intact', JSON.stringify(stillThere.sessions) === JSON.stringify({ A: true }))
 
   for (const dispose of disposers) dispose()
   fs.rmSync(home, { recursive: true, force: true })

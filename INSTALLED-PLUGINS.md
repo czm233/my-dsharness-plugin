@@ -18,14 +18,14 @@
 | composer-effort-chips | 快捷挂档 | 1.4.3 | ✓ 1.4.3 |
 | question-cards | 提问卡片 | 0.3.1 | ✓ 0.3.1 |
 | composer-usage-plus | 输入框用量明细 | 1.5.1 | ✓ 1.5.1 |
-| dsh-bark-notifications | Bark 通知 | 0.4.6 | ✓ 0.4.6 |
+| dsh-bark-notifications | Bark 通知 | 0.5.0 | ✓ 0.5.0 |
 | dsh-full-access-default | 新会话默认完全权限 | 1.0.2 | ✓ 1.0.2 |
 | image-reject-heal | 补丁·图片被拒自愈 | 0.1.4 | ✓ 0.1.4 |
 | edit-restart | 修改重发 | 0.22.7 | ✓ 0.22.7 |
 | side-chat | 侧边对话 | 0.5.0 | ✓ 0.5.0 |
 | session-highlight | UI·会话高亮 | 0.1.1 | ✓ 0.1.1 |
 | turn-cost | 本轮费用 | 1.18.0 | ✓ 1.18.0 |
-| turn-queue | 完成队列 | 0.12.5 | ✓ 0.12.5 |
+| turn-queue | 完成队列 | 0.12.6 | ✓ 0.12.6 |
 | ui-subagent-settled | UI·子代理任务收尾 | 0.1.1 | ✓ 0.1.1 |
 | quick-ask | 临时提问 | 0.2.2 | ✓ 0.2.2 |
 | swarm-demo | 施工演示 | 0.2.2 | ✓ 0.2.2 |
