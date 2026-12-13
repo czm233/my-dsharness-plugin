@@ -470,7 +470,11 @@ window.__ModuleLoader__.load({
         }
       }
       const reasoning = currentModel?.reasoning;
-      const effectiveEffort = current?.reasoningEffort ?? reasoning?.defaultEffort;
+      // Only a level the user picked counts as active. DSH 0.3 reports the
+      // catalog's `defaultEffort` for every model that lists `off`, which used
+      // to be absent: letting it mark a chip turned the resting state from
+      // 默认 into OFF even though nothing had been chosen.
+      const effectiveEffort = current?.reasoningEffort;
 
       // Known reasoning-effort sets, verified against vendor docs (2026-10).
       // DSH/pi-ai level vocabulary: off / minimal / low / medium / high /
@@ -518,9 +522,20 @@ window.__ModuleLoader__.load({
             id,
             name: id.charAt(0).toUpperCase() + id.slice(1),
           }));
-      if (!reasoning || reasoning.defaultEffort === undefined) {
-        effortChips.push({ key: 'provider-default', effort: undefined, label: t('providerDefault') });
-      }
+      // 默认 is always offered: it is the resting state, and the level a
+      // request without an effort actually runs at lives in the tooltip.
+      const providerDefault = reasoning?.defaultEffort;
+      const providerDefaultName = providerDefault === undefined
+        ? undefined
+        : (effortLevels.find((level) => level.id === providerDefault)?.name ?? providerDefault);
+      effortChips.push({
+        key: 'provider-default',
+        effort: undefined,
+        label: t('providerDefault'),
+        hint: providerDefaultName === undefined
+          ? undefined
+          : `${t('providerDefaultHint')}${providerDefaultName}`,
+      });
       for (const level of effortLevels) {
         effortChips.push({ key: `effort:${level.id}`, effort: level.id, label: level.name });
       }
@@ -603,6 +618,7 @@ window.__ModuleLoader__.load({
                   type: 'button',
                   style: active ? chipActive : chipBase,
                   disabled,
+                  title: chip.hint,
                   onClick: () => pickEffort(chip.effort),
                 },
                 chip.label,
@@ -617,8 +633,8 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() =>
           ctx.locale.register('composerEffortChips', {
-            zh: { providerDefault: '默认', effortLabel: '推理强度', channelLabel: '渠道', modelLabel: '模型', personaLabel: '助手', personaNone: '默认' },
-            en: { providerDefault: 'Default', effortLabel: 'Reasoning effort', channelLabel: 'Channel', modelLabel: 'Model', personaLabel: 'Assistant', personaNone: 'Default' },
+            zh: { providerDefault: '默认', providerDefaultHint: '渠道默认档位：', effortLabel: '推理强度', channelLabel: '渠道', modelLabel: '模型', personaLabel: '助手', personaNone: '默认' },
+            en: { providerDefault: 'Default', providerDefaultHint: 'Provider default level: ', effortLabel: 'Reasoning effort', channelLabel: 'Channel', modelLabel: 'Model', personaLabel: 'Assistant', personaNone: 'Default' },
           }),
         );
         // Freeze the shipped model trigger's width so effort-name changes

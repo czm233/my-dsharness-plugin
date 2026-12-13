@@ -3,6 +3,7 @@
     "title": "Quick Effort Gears",
     "description": "Flattens reasoning effort into a row of gears left of the send button; also owns the channel and model pickers. Degrades automatically when width runs out: efforts collapse into a dropdown, then the pickers narrow, never clipped. Adds an assistant (persona) picker that swaps one system-prompt section per session."
   },
+  "providerDefaultHint": "Provider default level: ",
   "providerDefault": "Default",
   "effortLabel": "Reasoning effort",
   "personaLabel": "Assistant",
