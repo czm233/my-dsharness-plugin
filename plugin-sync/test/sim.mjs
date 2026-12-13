@@ -1,28 +1,29 @@
-// Gate for 插件同步: the list, the machine it is compared against, and the two
-// things following it may do (install, switch on/off). Nothing here compares
-// versions — a newer checkout is simply "installed".
+// Gate for 插件同步: what this machine has, what Git says, and the three
+// buttons in between (compare / pull / push).
 //
-// Exit code decides pass/fail (AGENTS.md §3.5): any assertion throws and the
-// process exits non-zero.
+// The Git part runs against a throwaway bare remote in /tmp, so the real
+// repository is never touched. Exit code decides pass/fail (AGENTS.md §3.5).
 
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   REPO_ROOT,
-  applyDecision,
   applyPlanToProfile,
-  decisionRows,
-  writeManifest,
   bundleKeysFor,
+  compareStates,
   diff,
   planActions,
   readManifest,
   renderActions,
   scanProfile,
   scanRepo,
+  snapshotLocal,
+  writeManifest,
 } from '../lib/manifest.mjs'
+import { gitPull, gitPushList, readListFromGit } from '../lib/git.mjs'
 
 let checks = 0
 function check(name, fn) {
@@ -38,167 +39,257 @@ const repo = [
   { name: '@local/beta', dir: 'beta' },
 ]
 const profile = (deps, bundles) => ({ dir: '/tmp/does-not-matter', deps, bundles })
-const manifest = (plugins) => ({ format: 1, plugins })
+const list = (plugins) => ({ format: 1, plugins })
 
-check('a listed plugin that is installed and on is ok', () => {
-  const report = diff({
-    manifest: manifest([{ target: '@local/alpha', kind: 'local', dir: 'alpha' }]),
+/* ---------- this machine as the list should record it ---------- */
+
+check('a snapshot names installed plugins and marks the ones switched off', () => {
+  const snap = snapshotLocal({
     repo,
-    profile: profile({ '@local/alpha': 'link:/x/alpha' }, ['@local/alpha']),
+    profile: profile(
+      { '@local/alpha': 'link:/x/alpha', 'dsh-mermaid': '0.4.2' },
+      ['@local/alpha'],
+    ),
   })
-  assert.equal(report.rows[0].state, 'ok')
-  assert.equal(report.consistent, true)
-  assert.equal(report.pending, 0)
+  assert.deepEqual(snap.plugins, [
+    { target: '@local/alpha', kind: 'local', dir: 'alpha' },
+    { target: 'dsh-mermaid', kind: 'npm', enabled: false },
+  ])
 })
 
-check('not installed is missing, and the plan installs it', () => {
-  const report = diff({
-    manifest: manifest([{ target: '@local/alpha', kind: 'local', dir: 'alpha' }]),
+check('official core packages never enter the snapshot', () => {
+  const snap = snapshotLocal({
     repo,
-    profile: profile({}, []),
+    profile: profile({ '@deepseek-ai/dsh-agent': '1.0.0', '@local/alpha': 'link:/x/alpha' }, ['@local/alpha']),
   })
-  assert.equal(report.rows[0].state, 'missing')
-  assert.equal(report.rows[0].installed, false)
-  assert.deepEqual(planActions(report.rows).install.map((r) => r.target), ['@local/alpha'])
+  assert.deepEqual(snap.plugins.map((p) => p.target), ['@local/alpha'])
 })
 
-check('installed but off is off when the list wants it on', () => {
-  const report = diff({
-    manifest: manifest([{ target: '@local/alpha', kind: 'local', dir: 'alpha' }]),
+check('a repo plugin registered under its plain name is still a local entry', () => {
+  const snap = snapshotLocal({
+    repo: [{ name: 'dsh-bark-notifications', dir: 'dsh-bark-notifications' }],
+    profile: profile({ 'dsh-bark-notifications': 'link:/x/dsh-bark-notifications' }, ['dsh-bark-notifications']),
+  })
+  assert.deepEqual(snap.plugins, [{ target: 'dsh-bark-notifications', kind: 'local', dir: 'dsh-bark-notifications' }])
+})
+
+check('a switched-off plugin keeps enabled:false across a write and read', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'plugin-sync-list-'))
+  writeManifest(list([{ target: 'dsh-mermaid', kind: 'npm', enabled: false }]), dir)
+  const back = readManifest(dir)
+  assert.deepEqual(back.plugins, [{ target: 'dsh-mermaid', kind: 'npm', enabled: false }])
+})
+
+/* ---------- this machine against the committed list ---------- */
+
+const gitList = list([
+  { target: '@local/alpha', kind: 'local', dir: 'alpha' },
+  { target: '@local/beta', kind: 'local', dir: 'beta' },
+  { target: 'dsh-mermaid', kind: 'npm' },
+  { target: 'dsh-off', kind: 'npm', enabled: false },
+])
+
+const mine = snapshotLocal({
+  repo,
+  profile: profile(
+    { '@local/alpha': 'link:/x/alpha', '@local/beta': 'link:/x/beta', 'dsh-mermaid': '0.4.2', 'dsh-off': '1.0.0', 'dsh-extra': '2.0.0' },
+    ['@local/alpha', 'dsh-mermaid', 'dsh-off', 'dsh-extra'],
+  ),
+})
+
+check('every difference has its own state', () => {
+  const cmp = compareStates({ gitList, local: mine })
+  const byTarget = Object.fromEntries(cmp.rows.map((row) => [row.target, row.state]))
+  assert.equal(byTarget['@local/alpha'], 'ok')
+  assert.equal(byTarget['@local/beta'], 'off', 'installed but off while Git wants it on')
+  assert.equal(byTarget['dsh-mermaid'], 'ok')
+  assert.equal(byTarget['dsh-off'], 'on', 'running while Git wants it off')
+  assert.equal(byTarget['dsh-extra'], 'extra')
+  assert.equal(cmp.summary.missing, 0)
+  assert.equal(cmp.consistent, false)
+})
+
+check('a listed plugin this machine lacks is missing, not extra', () => {
+  const cmp = compareStates({ gitList: list([{ target: '@local/ghost', kind: 'local', dir: 'ghost' }]), local: mine })
+  const ghost = cmp.rows.find((row) => row.target === '@local/ghost')
+  assert.equal(ghost.state, 'missing')
+  assert.equal(ghost.installed, false)
+  assert.equal(cmp.pending, 1)
+})
+
+check('identical sides come out consistent', () => {
+  const cmp = compareStates({ gitList: mine, local: mine })
+  assert.equal(cmp.consistent, true)
+  assert.equal(cmp.pending, 0)
+  assert.equal(cmp.summary.ok, mine.plugins.length)
+})
+
+/* ---------- what following the list does ---------- */
+
+check('the plan installs what is missing, including a plugin the list keeps off', () => {
+  const rows = diff({
+    manifest: gitList,
     repo,
-    profile: profile({ '@local/alpha': 'link:/x/alpha' }, []),
-  })
-  assert.equal(report.rows[0].state, 'off')
-  assert.deepEqual(planActions(report.rows).enable.map((r) => r.target), ['@local/alpha'])
-})
-
-check('installed and on is on when the list wants it off', () => {
-  const report = diff({
-    manifest: manifest([{ target: '@local/alpha', kind: 'local', dir: 'alpha', enabled: false }]),
-    repo,
-    profile: profile({ '@local/alpha': 'link:/x/alpha' }, ['@local/alpha']),
-  })
-  assert.equal(report.rows[0].state, 'on')
-  assert.deepEqual(planActions(report.rows).disable.map((r) => r.target), ['@local/alpha'])
-})
-
-check('a list entry this checkout lacks is nopull, never an install', () => {
-  const report = diff({
-    manifest: manifest([{ target: '@local/ghost', kind: 'local', dir: 'ghost' }]),
-    repo,
-    profile: profile({}, []),
-  })
-  assert.equal(report.rows[0].state, 'nopull')
-  const plan = planActions(report.rows)
-  assert.equal(plan.total, 0)
-  assert.deepEqual(plan.skipped.map((s) => s.reason), ['not-in-this-checkout'])
-  assert.equal(report.consistent, false, 'a plugin the checkout cannot supply is not "in sync"')
-})
-
-check('third-party entries come from the same list, by package name', () => {
-  const report = diff({
-    manifest: manifest([{ target: 'dsh-mermaid', kind: 'npm' }]),
-    repo,
-    profile: profile({}, []),
-  })
-  assert.equal(report.rows[0].kind, 'npm')
-  assert.equal(report.rows[0].state, 'missing')
-  assert.equal(report.rows[0].target, 'dsh-mermaid')
-})
-
-check('the plan is ordered work first, sync last', () => {
-  const report = diff({
-    manifest: manifest([
-      { target: '@local/alpha', kind: 'local', dir: 'alpha' },
-      { target: '@local/beta', kind: 'local', dir: 'beta' },
-      { target: '@local/ghost', kind: 'local', dir: 'ghost' },
-      { target: 'dsh-mermaid', kind: 'npm' },
-    ]),
-    repo,
-    profile: profile({ '@local/alpha': 'link:/x/alpha' }, ['@local/alpha']),
-  })
-  assert.deepEqual(report.rows.map((r) => r.state), ['nopull', 'missing', 'missing', 'ok'])
-  assert.equal(report.summary.total, 4)
-})
-
-/* ---------- applying the plan ---------- */
-
-check('local install writes a link entry and starts the bundle', () => {
-  const rows = [
-    { target: '@local/beta', dir: 'beta', kind: 'local', installed: false, enabled: false, want: true, state: 'missing' },
-  ]
-  const { pkg, changed } = applyPlanToProfile({ pkg: { dependencies: {} }, rows, repoRoot: '/repo', repo })
-  assert.equal(pkg.dependencies['@local/beta'], 'link:/repo/beta')
-  assert.deepEqual(pkg.dsh.profile.bundles, ['@local/beta'])
-  assert.deepEqual(changed, [{ target: '@local/beta', action: 'install' }])
-})
-
-check('third-party install is a registry dependency, not a link', () => {
-  const rows = [
-    { target: 'dsh-mermaid', dir: null, kind: 'npm', installed: false, enabled: false, want: true, state: 'missing' },
-  ]
-  const { pkg } = applyPlanToProfile({ pkg: { dependencies: {} }, rows, repo })
+    profile: profile({ '@local/alpha': 'link:/x/alpha', '@local/beta': 'link:/x/beta' }, ['@local/alpha', '@local/beta']),
+  }).rows
+  const plan = planActions(rows)
+  assert.deepEqual(plan.install.map((r) => r.target).sort(), ['dsh-mermaid', 'dsh-off'])
+  const { pkg } = applyPlanToProfile({ pkg: { dependencies: {} }, rows, repoRoot: '/repo', repo })
   assert.equal(pkg.dependencies['dsh-mermaid'], 'latest')
-  assert.ok(!String(pkg.dependencies['dsh-mermaid']).startsWith('link:'))
-  assert.deepEqual(pkg.dsh.profile.bundles, ['dsh-mermaid'])
+  assert.equal(pkg.dependencies['dsh-off'], 'latest')
+  assert.deepEqual(pkg.dsh.profile.bundles, ['dsh-mermaid'], 'the off one is installed but not started')
 })
 
-check('switching off drops only the load entry, never the dependency', () => {
-  const rows = [
-    { target: '@local/alpha', dir: 'alpha', kind: 'local', installed: true, enabled: true, want: false, state: 'on' },
-  ]
-  const before = { dependencies: { '@local/alpha': 'link:/x/alpha' }, dsh: { profile: { bundles: ['@local/alpha', 'other'] } } }
-  const { pkg } = applyPlanToProfile({ pkg: before, rows, repo })
-  assert.equal(pkg.dependencies['@local/alpha'], 'link:/x/alpha')
-  assert.deepEqual(pkg.dsh.profile.bundles, ['other'])
+check('a plugin the list wants off is switched off, never uninstalled', () => {
+  const rows = diff({
+    manifest: gitList,
+    repo,
+    profile: profile({ '@local/alpha': 'link:/x/alpha', '@local/beta': 'link:/x/beta', 'dsh-off': '1.0.0' }, ['dsh-off']),
+  }).rows
+  const plan = planActions(rows)
+  assert.deepEqual(plan.disable.map((r) => r.target), ['dsh-off'])
+  const { pkg, changed } = applyPlanToProfile({
+    pkg: { dependencies: { 'dsh-off': '1.0.0' }, dsh: { profile: { bundles: ['dsh-off'] } } },
+    rows,
+    repoRoot: '/repo',
+    repo,
+  })
+  assert.equal(pkg.dependencies['dsh-off'], '1.0.0')
+  assert.equal(pkg.dsh.profile.bundles.includes('dsh-off'), false)
+  assert.ok(changed.some((item) => item.action === 'disable'))
 })
 
-check('switching on keeps the existing order of the load list', () => {
-  const rows = [
-    { target: '@local/beta', dir: 'beta', kind: 'local', installed: true, enabled: false, want: true, state: 'off' },
-  ]
-  const { pkg } = applyPlanToProfile({ pkg: { dependencies: {}, dsh: { profile: { bundles: ['a', 'b'] } } }, rows, repo })
-  assert.deepEqual(pkg.dsh.profile.bundles, ['a', 'b', '@local/beta'])
+check('the action sheet names a plugin this checkout cannot supply', () => {
+  const rows = diff({ manifest: list([{ target: '@local/ghost', kind: 'local', dir: 'ghost' }]), repo, profile: profile({}, []) }).rows
+  assert.match(renderActions({ rows }), /git pull/)
 })
 
-check('the action sheet says what will happen and what needs a pull', () => {
-  const rows = [
-    { target: '@local/ghost', dir: 'ghost', kind: 'local', installed: false, enabled: false, want: true, state: 'nopull' },
-    { target: 'dsh-mermaid', dir: null, kind: 'npm', installed: false, enabled: false, want: true, state: 'missing' },
-  ]
-  const text = renderActions({ rows })
-  assert.match(text, /装上 dsh-mermaid（npm）/)
-  assert.match(text, /git pull/)
+/* ---------- Git, on a throwaway remote ---------- */
+
+const root = mkdtempSync(join(tmpdir(), 'plugin-sync-git-'))
+const remote = join(root, 'remote.git')
+const origin = join(root, 'origin')
+const clone = join(root, 'clone')
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+
+execFileSync('git', ['init', '--bare', '-b', 'main', remote])
+mkdirSync(origin, { recursive: true })
+git(origin, 'init', '-b', 'main')
+git(origin, 'config', 'user.email', 'gate@example.invalid')
+git(origin, 'config', 'user.name', 'gate')
+writeFileSync(join(origin, 'README.md'), 'gate\n')
+writeManifest(list([{ target: '@local/alpha', kind: 'local', dir: 'alpha' }]), origin)
+git(origin, 'add', '-A')
+git(origin, 'commit', '-m', 'init')
+git(origin, 'remote', 'add', 'origin', remote)
+git(origin, 'push', '-u', 'origin', 'main')
+execFileSync('git', ['clone', remote, clone], { stdio: ['ignore', 'pipe', 'pipe'] })
+
+check('the committed list is what readListFromGit returns', () => {
+  const read = readListFromGit(origin)
+  assert.equal(read.source, 'git')
+  assert.deepEqual(read.list.plugins.map((p) => p.target), ['@local/alpha'])
 })
 
-/* ---------- the shape of the file itself ---------- */
+check('push writes this machine into the list, commits and pushes it', () => {
+  const snap = snapshotLocal({ repo, profile: profile({ '@local/alpha': 'link:/x/alpha', 'dsh-mermaid': '0.4.2' }, ['@local/alpha']) })
+  writeManifest(snap, origin)
+  const pushed = gitPushList(origin)
+  assert.equal(pushed.ok, true, pushed.output)
+  assert.equal(pushed.committed, true)
+  assert.equal(git(remote, 'show', 'main:plugins.manifest.json').includes('dsh-mermaid'), true)
+})
 
-check('bundle keys cover name, dir and @local/dir', () => {
-  const keys = bundleKeysFor('@local/alpha', 'alpha')
-  for (const key of ['@local/alpha', 'alpha']) assert.ok(keys.has(key), key)
+check('push leaves other staged files alone and refuses them', () => {
+  writeFileSync(join(origin, 'stray.txt'), 'x\n')
+  git(origin, 'add', 'stray.txt')
+  writeManifest(list([{ target: 'dsh-other', kind: 'npm' }]), origin)
+  const pushed = gitPushList(origin)
+  assert.equal(pushed.ok, false)
+  assert.match(pushed.output, /别的文件/)
+  git(origin, 'reset', '--quiet', 'HEAD', '--', 'stray.txt')
+})
+
+check('pull brings the committed list down to the other machine', () => {
+  const pulled = gitPull(clone)
+  assert.equal(pulled.ok, true, pulled.output)
+  const read = readListFromGit(clone)
+  assert.equal(read.list.plugins.some((p) => p.target === 'dsh-mermaid'), true)
+})
+
+/* ---------- the host half, loaded for real ---------- */
+
+const routes = []
+const fakeChild = {
+  effect: (fn) => fn(),
+  connection: { fetch: { register: (config) => { routes.push(config); return () => {} } } },
+}
+const host = await import('../index.js')
+host.apply({ inject: (_services, callback) => callback(fakeChild) })
+
+check('the host registers four routes and no decide route', () => {
+  assert.deepEqual(routes.map((r) => r.path), [
+    '/api/plugin-sync/status',
+    '/api/plugin-sync/pull',
+    '/api/plugin-sync/push',
+    '/api/plugin-sync/log',
+  ])
+})
+
+const statusResponse = await routes[0].fetch()
+const statusBody = await statusResponse.json()
+
+check('status answers with the comparison the three buttons work from', () => {
+  assert.equal(statusResponse.status, 200)
+  assert.equal(statusBody.ok, true)
+  assert.equal(statusBody.gitSource, 'git')
+  assert.equal(typeof statusBody.localCount, 'number')
+  assert.equal(typeof statusBody.gitCount, 'number')
+  assert.equal(statusBody.rows.length >= statusBody.gitCount, true)
+  for (const row of statusBody.rows) {
+    assert.ok(['ok', 'missing', 'off', 'on', 'extra'].includes(row.state), row.state)
+    assert.ok('installed' in row && 'running' in row && 'inGit' in row && 'gitEnabled' in row)
+  }
+})
+
+check('status carries the repository state the header prints', () => {
+  for (const field of ['branch', 'ahead', 'behind', 'manifestDirty', 'hasUpstream']) {
+    assert.ok(field in statusBody.repo, field)
+  }
+})
+
+/* ---------- the browser half, statically ---------- */
+
+check('the panel has exactly the three buttons and no tick boxes', () => {
+  const source = readFileSync(join(REPO_ROOT, 'plugin-sync', 'client.js'), 'utf8')
+  for (const url of ['/api/plugin-sync/pull', '/api/plugin-sync/push', '/api/plugin-sync/status']) {
+    assert.ok(source.includes(url), url)
+  }
+  assert.ok(!source.includes('/api/plugin-sync/decide'))
+  assert.ok(!source.includes("type: 'checkbox'"))
 })
 
 check('no version comparison survives in the module', () => {
   const source = readFileSync(join(REPO_ROOT, 'plugin-sync', 'lib', 'manifest.mjs'), 'utf8')
-  assert.ok(!/compareVersions|outdated|repoVersion|localVersion/.test(source), 'version machinery must stay deleted')
+  assert.ok(!/compareVersions|outdated|repoVersion|localVersion/.test(source))
 })
 
-check('the host half exposes no push route', () => {
-  const source = readFileSync(join(REPO_ROOT, 'plugin-sync', 'index.js'), 'utf8')
-  assert.ok(!/plugin-sync\/push/.test(source))
-  assert.ok(!/sync-plugins\.mjs.*push/.test(source))
+check('the push path only ever stages the list file', () => {
+  const source = readFileSync(join(REPO_ROOT, 'plugin-sync', 'lib', 'git.mjs'), 'utf8')
+  assert.equal(source.includes("['add', '--', MANIFEST_REL]"), true)
+  assert.equal(source.includes("['diff', '--cached', '--name-only']"), true)
 })
 
-check('this machine\'s manifest parses and every local entry names a directory', () => {
-  const parsed = readManifest(REPO_ROOT)
-  assert.ok(parsed.plugins.length > 0)
-  for (const entry of parsed.plugins) {
+check('this machine\'s committed list parses and every local entry names a directory', () => {
+  const read = readListFromGit(REPO_ROOT)
+  assert.equal(read.source, 'git')
+  assert.ok(read.list.plugins.length > 0)
+  for (const entry of read.list.plugins) {
     if (entry.kind !== 'npm') assert.equal(typeof entry.dir, 'string', entry.target)
-    assert.ok(typeof entry.target === 'string' && entry.target.length > 0)
   }
 })
 
-check('every listed local plugin actually exists in this checkout', () => {
+check('every listed local plugin exists in this checkout', () => {
   const dirs = new Set(scanRepo(REPO_ROOT).map((p) => p.dir))
   for (const entry of readManifest(REPO_ROOT).plugins) {
     if (entry.kind === 'npm') continue
@@ -206,176 +297,12 @@ check('every listed local plugin actually exists in this checkout', () => {
   }
 })
 
-/* A real temp profile proves the filesystem side without touching this machine. */
-check('applying to a temp profile writes valid JSON', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'plugin-sync-'))
-  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'p', dependencies: {}, dsh: { profile: { bundles: [] } } }, null, 2))
-  const scanned = scanProfile(dir)
-  assert.ok(scanned !== null)
-  const rows = diff({
-    manifest: manifest([{ target: '@local/alpha', kind: 'local', dir: 'alpha' }]),
-    repo,
-    profile: scanned,
-  }).rows
-  const { pkg } = applyPlanToProfile({ pkg: { dependencies: scanned.deps }, rows, repoRoot: '/repo', repo })
-  mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg, null, 2))
-  const written = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
-  assert.equal(written.dependencies['@local/alpha'], 'link:/repo/alpha')
-})
-
-/* ---------- the host half, loaded for real ---------- */
-
-const routes = []
-const fakeChild = {
-  effect: (fn) => { const dispose = fn(); return dispose },
-  connection: { fetch: { register: (config) => { routes.push(config); return () => {} } } },
-}
-const host = await import('../index.js')
-host.apply({ inject: (_services, callback) => callback(fakeChild) })
-
-check('the host registers four routes and no push route', () => {
-  assert.deepEqual(routes.map((r) => r.path), ['/api/plugin-sync/status', '/api/plugin-sync/apply', '/api/plugin-sync/decide', '/api/plugin-sync/log'])
-  assert.ok(!routes.some((r) => r.path.includes('push')))
-})
-
-const statusResponse = await routes[0].fetch()
-const statusBody = await statusResponse.json()
-
-check('status answers with rows, counts and an action sheet', () => {
-  assert.equal(statusResponse.status, 200)
-  assert.equal(statusBody.ok, true)
-  assert.equal(statusBody.rows.length, statusBody.manifestCount)
-  assert.equal(statusBody.summary.total, statusBody.manifestCount)
-  assert.equal(typeof statusBody.pending, 'number')
-  assert.equal(typeof statusBody.actions, 'string')
-  assert.ok(Array.isArray(statusBody.plan.install))
-})
-
-check('every row carries exactly the fields the plan renders', () => {
-  for (const row of statusBody.rows) {
-    assert.ok(typeof row.target === 'string' && row.target.length > 0, JSON.stringify(row))
-    assert.ok(row.kind === 'local' || row.kind === 'npm', row.kind)
-    assert.ok(['ok', 'missing', 'off', 'on', 'nopull'].includes(row.state), row.state)
-  }
-})
-
-check('this machine answers in sync, which is what the button would report', () => {
-  assert.equal(statusBody.consistent, true)
-  assert.equal(statusBody.pending, 0)
-})
-
-/* ---------- the browser half, statically ---------- */
-
-check('the panel has one button and no push path left', () => {
-  const source = readFileSync(join(REPO_ROOT, 'plugin-sync', 'client.js'), 'utf8')
-  assert.ok(!/PUSH_URL|plugin-sync\/push|推上去/.test(source))
-  for (const state of ['ok', 'missing', 'off', 'on', 'unlisted']) {
-    assert.ok(source.includes(`state${state[0].toUpperCase()}${state.slice(1)}:`), state)
-  }
-})
-
-check('both locales describe the simplified plugin', () => {
+check('both locales describe the Git-first plugin', () => {
   for (const lang of ['zh', 'en']) {
     const dict = JSON.parse(readFileSync(join(REPO_ROOT, 'plugin-sync', 'locale', `${lang}.json`), 'utf8'))
     assert.ok(dict.meta.title.length > 0)
-    assert.match(dict.meta.description, /npm/)
+    assert.match(dict.meta.description, /Git/)
   }
-})
-
-/* ---------- the list is edited from the panel ---------- */
-
-const decisions = decisionRows({
-  manifest: manifest([{ target: '@local/alpha', kind: 'local', dir: 'alpha' }]),
-  repo,
-  profile: profile({ '@local/alpha': 'link:/x/alpha', '@local/beta': 'link:/x/beta' }, ['@local/alpha', '@local/beta']),
-})
-
-check('a listed and running plugin is ok, an installed one not listed is unlisted', () => {
-  const alpha = decisions.find((row) => row.target === '@local/alpha')
-  const beta = decisions.find((row) => row.target === '@local/beta')
-  assert.equal(alpha.state, 'ok')
-  assert.equal(alpha.inList, true)
-  assert.equal(beta.inList, false)
-  assert.equal(beta.state, 'unlisted')
-  assert.equal(beta.installed, true)
-})
-
-check('a repo plugin neither listed nor installed still gets a row', () => {
-  const ghost = decisionRows({
-    manifest: manifest([]),
-    repo: [{ name: '@local/ghost', dir: 'ghost' }],
-    profile: profile({}, []),
-  })
-  assert.equal(ghost.length, 1)
-  assert.equal(ghost[0].inList, false)
-  assert.equal(ghost[0].installed, false)
-})
-
-check('unchecking 装 removes the entry and nothing else', () => {
-  const before = manifest([
-    { target: '@local/alpha', kind: 'local', dir: 'alpha' },
-    { target: '@local/beta', kind: 'local', dir: 'beta' },
-  ])
-  const after = applyDecision({ manifest: before, decision: { key: 'dir:alpha', target: '@local/alpha', dir: 'alpha', kind: 'local', install: false } })
-  assert.deepEqual(after.plugins.map((p) => p.target), ['@local/beta'])
-  assert.equal(before.plugins.length, 2, 'the input list is left alone')
-})
-
-check('checking 装 adds a local entry with its directory', () => {
-  const after = applyDecision({
-    manifest: manifest([]),
-    decision: { key: 'dir:beta', target: '@local/beta', dir: 'beta', kind: 'local', install: true, enabled: true },
-  })
-  assert.deepEqual(after.plugins, [{ target: '@local/beta', kind: 'local', dir: 'beta' }])
-})
-
-check('checking 装 off writes enabled:false, checking it on drops the flag', () => {
-  const off = applyDecision({
-    manifest: manifest([]),
-    decision: { key: 'pkg:dsh-mermaid', target: 'dsh-mermaid', dir: null, kind: 'npm', install: true, enabled: false },
-  })
-  assert.deepEqual(off.plugins, [{ target: 'dsh-mermaid', kind: 'npm', enabled: false }])
-  const on = applyDecision({ manifest: off, decision: { key: 'pkg:dsh-mermaid', target: 'dsh-mermaid', dir: null, kind: 'npm', install: true, enabled: true } })
-  assert.deepEqual(on.plugins, [{ target: 'dsh-mermaid', kind: 'npm' }])
-})
-
-check('rewriting keeps every other entry in place', () => {
-  const before = manifest([
-    { target: '@local/alpha', kind: 'local', dir: 'alpha' },
-    { target: 'dsh-mermaid', kind: 'npm' },
-  ])
-  const after = applyDecision({ manifest: before, decision: { key: 'pkg:dsh-mermaid', target: 'dsh-mermaid', dir: null, kind: 'npm', install: true, enabled: false } })
-  assert.deepEqual(after.plugins[0], { target: '@local/alpha', kind: 'local', dir: 'alpha' })
-  assert.equal(after.plugins[1].enabled, false)
-})
-
-check('writeManifest lands a parseable file and stamps updatedAt', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'plugin-sync-list-'))
-  writeFileSync(join(dir, 'package.json'), '{}')
-  const written = writeManifest(manifest([{ target: 'dsh-mermaid', kind: 'npm', enabled: false }]), dir)
-  assert.equal(written.plugins.length, 1)
-  const onDisk = JSON.parse(readFileSync(join(dir, 'plugins.manifest.json'), 'utf8'))
-  assert.equal(onDisk.format, 1)
-  assert.equal(typeof onDisk.updatedAt, 'string')
-  assert.deepEqual(onDisk.plugins, [{ target: 'dsh-mermaid', kind: 'npm', enabled: false }])
-  assert.deepEqual(readManifest(dir).plugins, onDisk.plugins)
-})
-
-check('status carries the decision table the panel ticks', () => {
-  assert.ok(Array.isArray(statusBody.decisions))
-  assert.equal(statusBody.decisions.length, statusBody.manifestCount)
-  for (const row of statusBody.decisions) {
-    for (const field of ['key', 'target', 'inList', 'enabled', 'installed', 'running', 'state']) {
-      assert.ok(field in row, `${field} missing on ${row.target}`)
-    }
-  }
-})
-
-check('the panel ticks two boxes per row and posts them to /decide', () => {
-  const source = readFileSync(join(REPO_ROOT, 'plugin-sync', 'client.js'), 'utf8')
-  assert.ok(source.includes('/api/plugin-sync/decide'))
-  assert.ok((source.match(/type: 'checkbox'/g) ?? []).length === 2)
 })
 
 console.log(`\n${checks} checks passed`)

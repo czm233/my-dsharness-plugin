@@ -211,12 +211,13 @@ export function applyPlanToProfile({ pkg, rows, repoRoot = REPO_ROOT, repo = sca
       }
       const keys = bundleKeysFor(plugin.name, plugin.dir)
       next.dependencies[`@local/${plugin.dir}`] = `link:${join(repoRoot, plugin.dir)}`
-      start(keys, plugin.name)
+      // The list may want it installed but off: install it, do not start it.
+      if (row.want !== false) start(keys, plugin.name)
       changed.push({ target: plugin.name, action: 'install' })
       continue
     }
     next.dependencies[row.target] = typeof row.spec === 'string' ? row.spec : 'latest'
-    start(new Set([row.target]), row.target)
+    if (row.want !== false) start(new Set([row.target]), row.target)
     changed.push({ target: row.target, action: 'install' })
   }
 
@@ -256,103 +257,101 @@ export function renderActions({ rows }) {
   if (lines.length === 0) return '已经和清单一致。'
   return lines.join('\n')
 }
-/* ---------- decisions: the list is edited from the panel ---------- */
-
-/** Identity of a list entry: the repo directory for this repo's plugins, else the package name. */
-export function entryKey(entry) {
-  return typeof entry.dir === 'string' && entry.dir.length > 0 ? `dir:${entry.dir}` : `pkg:${entry.target}`
-}
+/* ---------- this machine, as the list should record it ---------- */
 
 /**
- * Everything the user can decide about, in one table: listed plugins, plugins
- * installed here but not listed, and repo plugins neither listed nor installed.
- *
- * `inList` is the 装 checkbox, `enabled` the 开 checkbox (only meaningful once
- * the plugin is listed), `state` is what following the list would change.
+ * What this machine actually has: every installed plugin (except official core
+ * packages) with `enabled: false` when it is not in the load list.
  */
-export function decisionRows({ manifest = readManifest(), repo = scanRepo(), profile = scanProfile() } = {}) {
+export function snapshotLocal({ repo = scanRepo(), profile = scanProfile() } = {}) {
   if (!profile) return null
-  const byName = new Map(repo.map((p) => [p.name, p]))
   const byDir = new Map(repo.map((p) => [p.dir, p]))
-  const rows = new Map()
-
-  const add = (row) => { if (!rows.has(row.key)) rows.set(row.key, row) }
-
-  for (const entry of manifest.plugins) {
-    const kind = entry.kind === 'npm' ? 'npm' : 'local'
-    const dir = typeof entry.dir === 'string' ? entry.dir : null
-    const plugin = kind === 'local' ? ((dir === null ? null : byDir.get(dir)) ?? byName.get(entry.target) ?? null) : null
-    const keys = plugin === null ? new Set([entry.target]) : bundleKeysFor(plugin.name, plugin.dir)
-    const running = listedInBundles(profile.bundles, keys)
-    add({
-      key: entryKey(entry),
-      target: plugin === null ? entry.target : plugin.name,
-      dir: plugin === null ? dir : plugin.dir,
-      kind,
-      inList: true,
-      enabled: entry.enabled !== false,
-      installed: depKeyFor(profile.deps, keys) !== null,
-      running,
-    })
-  }
-
+  const byName = new Map(repo.map((p) => [p.name, p]))
+  const plugins = []
   for (const [dep, spec] of Object.entries(profile.deps)) {
     if (dep.startsWith('@deepseek-ai/')) continue
     const dir = dep.startsWith('@local/') ? dep.slice('@local/'.length) : null
-    // A repo plugin may be registered under its plain name (dsh-bark-notifications).
     const plugin = dir === null ? byName.get(dep) ?? null : byDir.get(dir) ?? null
-    const key = plugin === null ? (dir === null ? `pkg:${dep}` : `dir:${dir}`) : `dir:${plugin.dir}`
-    if (rows.has(key)) continue
     const keys = plugin === null ? new Set([dep]) : bundleKeysFor(plugin.name, plugin.dir)
     const running = listedInBundles(profile.bundles, keys)
-    add({
-      key,
-      target: plugin === null ? dep : plugin.name,
-      dir: plugin === null ? null : plugin.dir,
-      kind: dir === null ? 'npm' : 'local',
-      inList: false,
-      enabled: running,
-      installed: true,
-      running,
-      spec: typeof spec === 'string' ? spec : null,
-    })
+    const entry = { target: plugin === null ? dep : plugin.name, kind: plugin === null ? 'npm' : 'local' }
+    if (plugin !== null) entry.dir = plugin.dir
+    if (!running) entry.enabled = false
+    plugins.push(entry)
   }
-
-  for (const plugin of repo) {
-    const key = `dir:${plugin.dir}`
-    if (rows.has(key)) continue
-    add({ key, target: plugin.name, dir: plugin.dir, kind: 'local', inList: false, enabled: true, installed: false, running: false })
-  }
-
-  const out = [...rows.values()].map((row) => {
-    let state
-    if (!row.inList) state = 'unlisted'
-    else if (!row.installed) state = 'missing'
-    else if (row.running === row.enabled) state = 'ok'
-    else state = row.enabled ? 'off' : 'on'
-    return { ...row, state }
-  })
-  out.sort((a, b) => (a.inList === b.inList ? a.target.localeCompare(b.target) : a.inList ? -1 : 1))
-  return out
+  plugins.sort((a, b) => a.target.localeCompare(b.target))
+  return { format: 1, plugins }
 }
 
 /**
- * Apply one decision to the list. Unchecking 装 only removes the entry — it
- * never uninstalls anything; unchecking 开 writes `enabled: false`.
+ * This machine against the committed list.
+ *
+ * state:
+ *   ok       installed and on/off exactly as Git says
+ *   missing  Git lists it, this machine has not installed it (pull installs it)
+ *   off      Git wants it on, this machine has it off (pull switches it on)
+ *   on       Git wants it off, this machine has it on (pull switches it off)
+ *   extra    installed here, absent from Git (the push button would add it)
  */
-export function applyDecision({ manifest, decision }) {
-  const plugins = Array.isArray(manifest?.plugins) ? manifest.plugins.map((p) => ({ ...p })) : []
-  const index = plugins.findIndex((entry) => entryKey(entry) === decision.key)
-  if (decision.install !== true) {
-    if (index >= 0) plugins.splice(index, 1)
-    return { format: manifest?.format ?? 1, plugins }
+export function compareStates({ gitList, local }) {
+  if (local === null) return null
+  const list = Array.isArray(gitList?.plugins) ? gitList.plugins : []
+  const localByKey = new Map()
+  for (const entry of local.plugins) localByKey.set(entry.dir ? `dir:${entry.dir}` : `pkg:${entry.target}`, entry)
+
+  const rows = []
+  const seen = new Set()
+  for (const entry of list) {
+    const key = typeof entry.dir === 'string' && entry.dir.length > 0 ? `dir:${entry.dir}` : `pkg:${entry.target}`
+    seen.add(key)
+    const mine = localByKey.get(key) ?? null
+    const gitEnabled = entry.enabled !== false
+    const installed = mine !== null
+    const running = installed && mine.enabled !== false
+    let state
+    if (!installed) state = 'missing'
+    else if (running === gitEnabled) state = 'ok'
+    else state = gitEnabled ? 'off' : 'on'
+    rows.push({
+      key,
+      target: entry.target,
+      dir: entry.dir ?? null,
+      kind: entry.kind === 'npm' ? 'npm' : 'local',
+      inGit: true,
+      gitEnabled,
+      installed,
+      running,
+      state,
+    })
   }
-  const entry = { target: decision.target, kind: decision.kind === 'npm' ? 'npm' : 'local' }
-  if (typeof decision.dir === 'string' && decision.dir.length > 0) entry.dir = decision.dir
-  if (decision.enabled === false) entry.enabled = false
-  if (index >= 0) plugins[index] = entry
-  else plugins.push(entry)
-  return { format: manifest?.format ?? 1, plugins }
+  for (const entry of local.plugins) {
+    const key = entry.dir ? `dir:${entry.dir}` : `pkg:${entry.target}`
+    if (seen.has(key)) continue
+    rows.push({
+      key,
+      target: entry.target,
+      dir: entry.dir ?? null,
+      kind: entry.kind === 'npm' ? 'npm' : 'local',
+      inGit: false,
+      gitEnabled: false,
+      installed: true,
+      running: entry.enabled !== false,
+      state: 'extra',
+    })
+  }
+
+  const order = { extra: 0, missing: 1, off: 2, on: 3, ok: 4 }
+  rows.sort((a, b) => (order[a.state] ?? 9) - (order[b.state] ?? 9) || a.target.localeCompare(b.target))
+  const summary = { ok: 0, missing: 0, off: 0, on: 0, extra: 0, total: rows.length }
+  for (const row of rows) summary[row.state] = (summary[row.state] ?? 0) + 1
+  const pending = summary.missing + summary.off + summary.on
+  return {
+    rows,
+    summary,
+    pending,
+    consistent: pending === 0,
+    pushChanges: summary.extra + rows.filter((row) => row.inGit && row.state !== 'ok' && row.installed).length,
+  }
 }
 
 /** Write the list back. The caller decides whether to commit it — this never runs git. */

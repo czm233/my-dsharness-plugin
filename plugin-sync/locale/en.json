@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Plugin sync",
-    "description": "One list (plugins.manifest.json at the repo root) decides which plugins every machine installs and runs, and the ticking happens right here: two boxes per row, install and run, written straight into the list without committing anything. Then a single button follows it — install what is missing (this repo as links, third-party from npm), switch on and off. Versions are never compared: the plugin market's Git source owns updates. Nothing is uninstalled and nothing runs on its own."
+    "description": "Git is the source of truth, and there are three buttons: compare (this machine's installed and running plugins against the list committed in Git), pull (git pull, then install, switch on and switch off to match the list), and push (write this machine into the list, commit that one file, push it). No version comparison, nothing automatic."
   }
 }

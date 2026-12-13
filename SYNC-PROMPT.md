@@ -21,7 +21,7 @@ node scripts/sync-plugins.mjs
 - 2 = 这台机器没有 profile（DSH 没启动过，或 profile 不叫 desktop）：停下来问我，不要猜路径。
 
 第三步 按清单补齐
-node scripts/sync-plugins.mjs --apply
+node scripts/sync-plugins.mjs --apply   # 等价于界面上的「拉取 Git 配置」
 它会：装缺的（自己的插件按 link: 接到本机 checkout，第三方按包名从 npm 装）、把该开的开、该关的关、然后跑 pnpm install。它从不卸载，也不动版本。
 - 跑完再执行一次 node scripts/sync-plugins.mjs，必须 exit 0；不是 0 就把输出贴给我并停下，不要改清单去迁就它。
 - 报「仓库里没有」的条目 = 本机缺那个插件目录，git pull 后重跑；不要自己建目录、不要手改清单。
@@ -44,5 +44,5 @@ node scripts/sync-plugins.mjs --apply
 
 - 判定只有退出码：`node scripts/sync-plugins.mjs` 退出 0 才算对齐（它只列差异，不改任何东西）；`--apply` 才真执行。
 - 主开发机跑同一个脚本也应 exit 0；脚本报的缺失是真实缺失，不要用文档里的「已装」描述覆盖它的结论。
-- 清单变了以后（主开发机在面板里勾选并提交、或人手改），另一台 `git pull` 后重跑这段提示词，或直接在设置 › 插件同步 里点一次「按清单补齐」。
+- 清单变了以后（主开发机在面板里勾选并提交、或人手改），另一台 `git pull` 后重跑这段提示词，或直接在设置 › 插件同步 里点一次「拉取 Git 配置」。
 - 旧的装机自检 `node scripts/check-installed.mjs` 仍然可用（更细：会单独校验 link 目标是否存在），作为兜底。

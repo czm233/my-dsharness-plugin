@@ -1,9 +1,9 @@
 {
   "name": "@local/plugin-sync",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "插件同步：一份清单（仓库根 plugins.manifest.json）决定所有电脑该装哪些插件、哪些该开。设置页每行两个勾——装、开——直接写清单，且只写文件不提交；勾完点「按清单补齐」就照清单执行：装缺的（自己的走 link，别人家的走 npm）、该开的开、该关的关。不比较版本（升级交给插件市场的 Git 源），不卸载，不点就不动。",
+  "description": "插件同步：清单以 Git 为准。设置页三个按钮——检查并对比（本机装了/开着哪些 vs Git 清单）、拉取 Git 配置（git pull 后照清单装缺的、该开的开、该关的关）、推送到 Git（把本机实况写成清单、只提交这一个文件并 push）。不比较版本，不卸载，不点就不执行。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

@@ -1,33 +1,34 @@
 /**
  * Host half of 插件同步 (plugin-sync).
  *
- * The list lives in plugins.manifest.json; comparing it with this machine and
- * applying it is pure logic in ./lib/manifest.mjs and ./lib/apply.mjs, shared
- * with the `scripts/sync-plugins.mjs` CLI. This half only exposes three routes:
+ * The list is plugins.manifest.json in Git, and Git is the source of truth.
+ * This half exposes exactly the three things the settings page needs:
  *
- * - GET  /api/plugin-sync/status  → rows, summary, and the action sheet
- * - POST /api/plugin-sync/apply   → follow the list: install missing, switch on
- *                                   and off, then run pnpm install
- * - POST /api/plugin-sync/log     → bounded client diagnostics
+ * - GET  /api/plugin-sync/status  → this machine, the committed list, and the
+ *                                   difference between them
+ * - POST /api/plugin-sync/pull    → git pull --ff-only, then make this machine
+ *                                   match the list (install / switch on / off)
+ * - POST /api/plugin-sync/push    → write this machine into the list, commit
+ *                                   that one file, push it
  *
- * Nothing runs on its own: no timers, no background git, no auto-follow. Versions
- * are never compared — the plugin market reports updates for the Git source.
+ * Plus a diagnostics route for the client half. Nothing runs on its own: no
+ * timers, no background git, no automatic commit — a click is the only trigger.
  */
 
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { applyToDisk } from './lib/apply.mjs'
+import { gitPull, gitPushList, readListFromGit, repoState } from './lib/git.mjs'
 import {
   REPO_ROOT,
-  applyDecision,
-  decisionRows,
+  compareStates,
   diff,
   planActions,
-  readManifest,
   renderActions,
   scanProfile,
   scanRepo,
+  snapshotLocal,
   writeManifest,
 } from './lib/manifest.mjs'
 
@@ -49,65 +50,64 @@ function json(status, body) {
 function buildReport() {
   const profile = scanProfile()
   if (!profile) return { ok: false, error: 'profile-missing', repoRoot: REPO_ROOT }
-  const manifest = readManifest()
   const repo = scanRepo()
-  const report = diff({ manifest, repo, profile })
-  const plan = planActions(report.rows)
+  const git = readListFromGit()
+  const local = snapshotLocal({ repo, profile })
+  const comparison = compareStates({ gitList: git.list, local })
+  const plan = planActions(diff({ manifest: git.list ?? { plugins: [] }, repo, profile }).rows)
   return {
     ok: true,
     repoRoot: REPO_ROOT,
     profileDir: profile.dir,
-    consistent: report.consistent,
-    summary: report.summary,
-    pending: report.pending,
-    rows: report.rows,
-    decisions: decisionRows({ manifest, repo, profile }),
+    gitSource: git.source,
+    gitError: git.error ?? null,
+    repo: repoState(),
+    localCount: local.plugins.length,
+    gitCount: git.list?.plugins.length ?? 0,
+    rows: comparison.rows,
+    summary: comparison.summary,
+    pending: comparison.pending,
+    consistent: comparison.consistent,
     plan: {
       install: plan.install.map((row) => row.target),
       enable: plan.enable.map((row) => row.target),
       disable: plan.disable.map((row) => row.target),
       skipped: plan.skipped,
     },
-    actions: renderActions(report),
-    manifestCount: report.manifest.plugins.length,
+    actions: renderActions({ rows: diff({ manifest: git.list ?? { plugins: [] }, repo, profile }).rows }),
   }
 }
 
-/**
- * Record one decision from the panel into plugins.manifest.json. This never
- * commits: the list is a tracked file, the user decides when it goes into git.
- */
-function runDecide(body) {
-  const target = typeof body?.target === 'string' ? body.target.trim() : ''
-  if (target.length === 0) return { ok: false, output: '缺少插件名。' }
-  const decision = {
-    key: typeof body?.key === 'string' && body.key.length > 0
-      ? body.key
-      : typeof body?.dir === 'string' && body.dir.length > 0 ? `dir:${body.dir}` : `pkg:${target}`,
-    target,
-    dir: typeof body?.dir === 'string' && body.dir.length > 0 ? body.dir : null,
-    kind: body?.kind === 'npm' ? 'npm' : 'local',
-    install: body?.install === true,
-    enabled: body?.enabled !== false,
-  }
-  const manifest = readManifest()
-  const next = applyDecision({ manifest, decision })
-  writeManifest(next)
-  trace('decide', { key: decision.key, install: decision.install, enabled: decision.enabled, count: next.plugins.length })
-  return { ok: true, manifestCount: next.plugins.length }
-}
-
-async function runApply() {
+/** Pull the committed list, then make this machine match it. */
+async function runPull() {
   const profile = scanProfile()
-  if (!profile) return { ok: false, output: '找不到 profile，无法按清单补齐。' }
-  const report = diff({ manifest: readManifest(), repo: scanRepo(), profile })
-  const result = await applyToDisk({ rows: report.rows, profileDir: profile.dir })
-  trace('apply', {
-    ok: result.ok,
-    changed: result.changed?.length ?? 0,
-    skipped: result.skipped?.length ?? 0,
-  })
-  return result
+  if (!profile) return { ok: false, output: '找不到 profile，无法拉取。' }
+  const pulled = gitPull()
+  if (!pulled.ok) return { ok: false, output: `拉取失败：${pulled.output}` }
+
+  const git = readListFromGit()
+  if (git.list === null) return { ok: false, output: `拉到了，但读不到清单：${git.error ?? '未知原因'}` }
+
+  const repo = scanRepo()
+  const rows = diff({ manifest: git.list, repo, profile }).rows
+  const applied = await applyToDisk({ rows, profileDir: profile.dir, repo })
+  trace('pull', { pulled: true, changed: applied.changed?.length ?? 0, skipped: applied.skipped?.length ?? 0 })
+  const lines = [pulled.output === '已是最新。' ? '已是最新。' : `拉取完成：${pulled.output.split('\n').pop()}`]
+  lines.push(applied.output)
+  return { ok: applied.ok, changed: applied.changed ?? [], skipped: applied.skipped ?? [], output: lines.join('\n') }
+}
+
+/** Write this machine into the list, commit that file, push. */
+function runPush() {
+  const profile = scanProfile()
+  if (!profile) return { ok: false, output: '找不到 profile，无法推送。' }
+  const snapshot = snapshotLocal({ repo: scanRepo(), profile })
+  writeManifest(snapshot)
+  const on = snapshot.plugins.filter((plugin) => plugin.enabled !== false).length
+  const pushed = gitPushList(REPO_ROOT, `plugin-sync: 更新插件清单（${snapshot.plugins.length} 个插件，${on} 个开启）`)
+  trace('push', { entries: snapshot.plugins.length, on, committed: pushed.committed ?? false, ok: pushed.ok })
+  const head = `本机 ${snapshot.plugins.length} 个插件（开着 ${on} 个）已写进清单。`
+  return { ok: pushed.ok, committed: pushed.committed ?? false, entries: snapshot.plugins.length, output: `${head}\n${pushed.output}` }
 }
 
 export function apply(ctx) {
@@ -117,22 +117,16 @@ export function apply(ctx) {
     const routes = [
       { path: '/api/plugin-sync/status', methods: ['GET'], fetch: () => json(200, buildReport()) },
       {
-        path: '/api/plugin-sync/apply',
+        path: '/api/plugin-sync/pull',
         methods: ['POST'],
         requestBody: 'none',
-        fetch: () => runApply().then((body) => json(200, body)),
+        fetch: () => runPull().then((body) => json(200, body)),
       },
       {
-        path: '/api/plugin-sync/decide',
+        path: '/api/plugin-sync/push',
         methods: ['POST'],
-        requestBody: 'buffered',
-        fetch: (request) => request.json()
-          .then((body) => {
-            const result = runDecide(body)
-            if (result.ok === false) return json(400, result)
-            return json(200, { ...result, ...buildReport() })
-          })
-          .catch((error) => json(400, { ok: false, output: String(error?.message ?? error) })),
+        requestBody: 'none',
+        fetch: () => { try { return json(200, runPush()) } catch (error) { return json(500, { ok: false, output: String(error?.message ?? error) }) } },
       },
       {
         path: '/api/plugin-sync/log',
