@@ -66,6 +66,8 @@ window.__ModuleLoader__.load({
       workingPush: '正在写入并推送…',
       doneCheck: '已检查：本机 {local} 个 · Git {git} 个 · 待处理 {pending} 个',
       failed: '失败：{error}',
+      hostStale: '这个接口不存在（404）：宿主半还是旧版本，重启 DSH 后再试。',
+      badResponse: '服务器返回的不是 JSON（HTTP {status}）：{sample}',
       noUpstream: '这个仓库没有上游分支，无法推送或拉取。',
     }
     const en = {
@@ -103,6 +105,8 @@ window.__ModuleLoader__.load({
       workingPush: 'Writing and pushing…',
       doneCheck: 'Checked: {local} here · {git} in Git · {pending} to do',
       failed: 'Failed: {error}',
+      hostStale: 'This endpoint does not exist (404): the host half is still the old build. Restart DSH and try again.',
+      badResponse: 'The server did not answer with JSON (HTTP {status}): {sample}',
       noUpstream: 'This repository has no upstream branch, so there is nothing to push or pull.',
     }
 
@@ -141,6 +145,20 @@ window.__ModuleLoader__.load({
       return zh[key] ?? key
     }
 
+    /** Read JSON without pretending a 404 page is one. */
+    async function readJson(response, tr) {
+      const text = await response.text()
+      if (!response.ok) {
+        if (response.status === 404) throw new Error(tr('hostStale'))
+        throw new Error(fill(tr('badResponse'), { status: response.status, sample: text.slice(0, 80) }))
+      }
+      try {
+        return JSON.parse(text)
+      } catch {
+        throw new Error(fill(tr('badResponse'), { status: response.status, sample: text.slice(0, 80) }))
+      }
+    }
+
     function Panel({ t }) {
       const tr = useCallback((key) => translate(t, key), [t])
       const [report, setReport] = useState(null)
@@ -150,15 +168,15 @@ window.__ModuleLoader__.load({
       const load = useCallback(async () => {
         try {
           const response = await fetch(STATUS_URL, { cache: 'no-store' })
-          const body = await response.json()
+          const body = await readJson(response, tr)
           if (body === null || typeof body !== 'object') throw new Error('unexpected status body')
           setReport(body)
           return body
         } catch (error) {
-          setReport({ ok: false, error: String(error) })
+          setReport({ ok: false, error: String(error?.message ?? error) })
           return null
         }
-      }, [])
+      }, [tr])
 
       useEffect(() => {
         trail('panel-mounted', {})
@@ -186,14 +204,14 @@ window.__ModuleLoader__.load({
         setNote({ text: tr(key === 'pull' ? 'workingPull' : 'workingPush'), kind: 'run' })
         try {
           const response = await fetch(url, { method: 'POST' })
-          const body = await response.json()
+          const body = await readJson(response, tr)
           trail(key, { ok: body?.ok ?? null, changed: Array.isArray(body?.changed) ? body.changed.length : 0 })
           const text = typeof body?.output === 'string' && body.output.length > 0 ? body.output : tr('workingCheck')
           setNote({ text, kind: body?.ok === false ? 'err' : 'ok' })
           await load()
         } catch (error) {
           trail(`${key}-failed`, { error: String(error).slice(0, 200) })
-          setNote({ text: fill(tr('failed'), { error: String(error) }), kind: 'err' })
+          setNote({ text: fill(tr('failed'), { error: String(error?.message ?? error) }), kind: 'err' })
         } finally {
           setBusy('')
         }
@@ -289,7 +307,7 @@ window.__ModuleLoader__.load({
         trail('client-loaded', {})
         ctx.effect(() => {
           fetch(STATUS_URL, { cache: 'no-store' })
-            .then((response) => response.json())
+            .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
             .then((body) => trail('status-probe', {
               ok: body?.ok !== false,
               rows: body?.rows?.length ?? -1,
