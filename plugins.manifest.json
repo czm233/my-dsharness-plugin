@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "updatedAt": "2026-12-09T06:51:16.985Z",
+  "updatedAt": "2026-12-13T08:15:19.427Z",
   "plugins": [
     {
       "target": "@local/agent-workflow-board",
@@ -63,6 +63,11 @@
       "dir": "image-reject-heal"
     },
     {
+      "target": "@local/live-summary",
+      "kind": "local",
+      "dir": "live-summary"
+    },
+    {
       "target": "@local/plugin-sync",
       "kind": "local",
       "dir": "plugin-sync"
@@ -86,6 +91,11 @@
       "target": "@local/side-chat",
       "kind": "local",
       "dir": "side-chat"
+    },
+    {
+      "target": "@local/swarm-demo",
+      "kind": "local",
+      "dir": "swarm-demo"
     },
     {
       "target": "@local/turn-cost",
