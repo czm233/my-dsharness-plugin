@@ -30,6 +30,28 @@ function bindingsPath() {
   return path.join(storageDir(), 'bindings.json')
 }
 
+// temporary 诊断落盘（用完删除）：客户端每帧状态 / 每次点击与 select 结果。
+const PROBE_MAX_LINES = 400
+function probePath() {
+  return path.join(storageDir(), 'probe.jsonl')
+}
+
+function appendProbe(body) {
+  try {
+    const file = probePath()
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    const line = JSON.stringify({ at: new Date().toISOString(), ...body })
+    fs.appendFileSync(file, line + '\n', 'utf8')
+    // 只留最后若干行，避免诊断文件无限增长。
+    const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean)
+    if (lines.length > PROBE_MAX_LINES) {
+      fs.writeFileSync(file, lines.slice(-PROBE_MAX_LINES).join('\n') + '\n', 'utf8')
+    }
+  } catch {
+    /* 诊断失败不影响主流程 */
+  }
+}
+
 function readJson(file, fallback) {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -158,6 +180,14 @@ export function apply(ctx) {
                 presets: readPresets().map(({ id, name }) => ({ id, name })),
                 selected: currentPersonaId(sessionId),
               })
+            }
+            if (body.action === 'probe') {
+              if (body.sessionId !== undefined && typeof body.sessionId !== 'string') {
+                return json({ error: 'bad-session' }, 400)
+              }
+              const { action, ...rest } = body
+              appendProbe(rest)
+              return json({ ok: true })
             }
             if (body.action === 'select') {
               const presetId = typeof body.presetId === 'string' ? body.presetId : ''

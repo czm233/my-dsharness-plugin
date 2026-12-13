@@ -45,6 +45,21 @@ window.__ModuleLoader__.load({
       return response.json();
     }
 
+    // temporary 诊断（用完删除）：把渲染/点击时看到的状态落到插件存储里。
+    // 界面被禁用时按钮不派发事件，所以光看点击不够，必须连"这一帧到底是什么状态"一起记。
+    const probeLast = new Map();
+    function probe(payload) {
+      try {
+        fetch(PERSONA_API, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'probe', ...payload }),
+        }).catch(() => {});
+      } catch (error) {
+        /* 诊断不能影响界面 */
+      }
+    }
+
     // 档位胶囊：当前档高亮，点一下直接挂档。
     const chipBase = {
       appearance: 'none',
@@ -436,7 +451,7 @@ window.__ModuleLoader__.load({
     }
 
     function FlatModelPicker(props) {
-      const { locked, available, directory, load, select, t } = props;
+      const { locked, available, directory, load, select, t, sessionId } = props;
       const state = useDirectory(directory);
       React.useEffect(() => {
         if (available) load();
@@ -513,6 +528,7 @@ window.__ModuleLoader__.load({
       const busy = state.pending !== null;
       const disabled = !!locked || busy || !current;
       const pickEffort = (effort) => {
+        probe({ kind: 'click', sessionId, effort: effort ?? null, disabled, active: effectiveEffort ?? null });
         if (disabled) return;
         select({
           provider: current.provider,
@@ -521,10 +537,46 @@ window.__ModuleLoader__.load({
         });
       };
 
+      // temporary 诊断：这一帧的状态（签名不变不重复写）。
+      React.useEffect(() => {
+        const signature = JSON.stringify([
+          state.status,
+          state.pending !== null,
+          state.error ?? null,
+          state.current,
+          state.groups.length,
+          reasoning ? reasoning.efforts.map((level) => level.id) : null,
+          disabled,
+        ]);
+        if (probeLast.get(sessionId) === signature) return;
+        probeLast.set(sessionId, signature);
+        probe({
+          kind: 'render',
+          sessionId,
+          available,
+          status: state.status,
+          busy,
+          disabled,
+          current: state.current ?? null,
+          groups: state.groups.length,
+          providers: state.groups.map((group) => group.id),
+          modelFound: currentModel !== null,
+          reasoning: reasoning
+            ? { efforts: reasoning.efforts.map((level) => level.id), defaultEffort: reasoning.defaultEffort ?? null }
+            : null,
+          error: state.error ?? null,
+          chips: effortChips.map((chip) => chip.key),
+          activeKey: (effortChips.find((chip) => (chip.effort === undefined
+            ? effectiveEffort === undefined
+            : chip.effort === effectiveEffort)) || {}).key ?? null,
+        });
+      }, [sessionId, state.status, state.pending, state.error, state.current, state.groups, reasoning, disabled, available, currentModel, effortChips, busy]);
+
       // 档位铺成一排胶囊：当前档高亮，点一下直接挂档。
       return h(
         'div',
-        { style: rowStyle, 'data-composer-effort-chips': true },
+        { style: rowStyle, 'data-composer-effort-chips': true,
+          onPointerDownCapture: () => probe({ kind: 'pointerdown', sessionId, disabled }) },
         effortChips.length > 0 &&
           h(
             'div',
@@ -677,12 +729,26 @@ window.__ModuleLoader__.load({
                   // 子智能体会话照常拉目录（只读展示），但选不了。
                   return {
                     available,
+                    sessionId,
                     directory: directory.store,
                     load: () => {
                       directory.load().catch(() => {});
                     },
-                    select: (selection) =>
-                      available ? directory.select(selection) : Promise.resolve(undefined),
+                    select: (selection) => {
+                      if (!available) return Promise.resolve(undefined);
+                      probe({ kind: 'select-sent', sessionId, selection });
+                      const pending = directory.select(selection);
+                      pending
+                        .then((result) => probe({
+                          kind: 'select-result',
+                          sessionId,
+                          selection,
+                          ok: result === undefined ? 'undefined' : result.ok,
+                          error: result && result.error ? String(result.error.message ?? result.error) : null,
+                        }))
+                        .catch((error) => probe({ kind: 'select-threw', sessionId, selection, error: String(error && error.message || error) }));
+                      return pending;
+                    },
                     t,
                   };
                 },
