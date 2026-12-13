@@ -19,7 +19,7 @@ import { appendFileSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { applyToDisk } from './lib/apply.mjs'
-import { gitPull, gitPushList, readListFromGit, repoState } from './lib/git.mjs'
+import { fetchListFromRemote, gitPull, gitPushList, readListFromGit, repoState } from './lib/git.mjs'
 import {
   REPO_ROOT,
   compareStates,
@@ -78,6 +78,33 @@ function buildReport() {
   }
 }
 
+/**
+ * Compare this machine against the list the remote has *now*.
+ *
+ * The pull and push buttons both need this: HEAD can be days behind, so comparing
+ * against it makes a remote-only change look like "nothing to do".
+ */
+function runCheck() {
+  const profile = scanProfile()
+  if (!profile) return { ok: false, error: '找不到 profile。' }
+  const remote = fetchListFromRemote()
+  if (remote.list === null) return { ok: false, error: remote.error ?? '读不到远端清单。', behind: remote.behind ?? 0 }
+  const local = snapshotLocal({ repo: scanRepo(), profile })
+  const comparison = compareStates({ gitList: remote.list, local })
+  trace('check-remote', { behind: remote.behind ?? 0, pending: comparison.pending, extra: comparison.summary.extra })
+  return {
+    ok: true,
+    source: 'remote',
+    branch: remote.branch,
+    ahead: remote.ahead ?? 0,
+    behind: remote.behind ?? 0,
+    rows: comparison.rows,
+    summary: comparison.summary,
+    pending: comparison.pending,
+    consistent: comparison.consistent,
+  }
+}
+
 /** Pull the committed list, then make this machine match it. */
 async function runPull() {
   const profile = scanProfile()
@@ -127,6 +154,14 @@ export function apply(ctx) {
         methods: ['POST'],
         requestBody: 'none',
         fetch: () => { try { return json(200, runPush()) } catch (error) { return json(500, { ok: false, output: String(error?.message ?? error) }) } },
+      },
+      {
+        path: '/api/plugin-sync/check',
+        methods: ['POST'],
+        requestBody: 'none',
+        fetch: () => {
+          try { return json(200, runCheck()) } catch (error) { return json(500, { ok: false, error: String(error?.message ?? error) }) }
+        },
       },
       {
         path: '/api/plugin-sync/log',

@@ -23,7 +23,7 @@ import {
   snapshotLocal,
   writeManifest,
 } from '../lib/manifest.mjs'
-import { gitPull, gitPushList, readListFromGit } from '../lib/git.mjs'
+import { fetchListFromRemote, gitPull, gitPushList, readListFromGit } from '../lib/git.mjs'
 
 let checks = 0
 function check(name, fn) {
@@ -257,6 +257,44 @@ check('a commit that only exists here never reaches the remote', () => {
   assert.equal(run('status', '--porcelain'), '', 'no leftovers in the working tree')
 })
 
+check('a change pushed from the other machine is visible before this one pulls', () => {
+  // clone B pushes; clone A still sits on the old HEAD — exactly the case that used
+  // to make pull answer "两边一致，不需要拉取".
+  const root3 = mkdtempSync(join(tmpdir(), 'plugin-sync-remote-'))
+  const remote3 = join(root3, 'remote.git')
+  const a = join(root3, 'a')
+  const b = join(root3, 'b')
+  execFileSync('git', ['init', '--bare', '-b', 'main', remote3])
+  const g = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
+  mkdirSync(a)
+  g(a, 'init', '-b', 'main')
+  g(a, 'config', 'user.email', 'gate@example.invalid')
+  g(a, 'config', 'user.name', 'gate')
+  writeManifest(list([{ target: 'alpha', kind: 'npm' }]), a)
+  g(a, 'add', '-A')
+  g(a, 'commit', '-m', 'base')
+  g(a, 'remote', 'add', 'origin', remote3)
+  g(a, 'push', '-u', 'origin', 'main')
+  execFileSync('git', ['clone', remote3, b], { stdio: ['ignore', 'pipe', 'pipe'] })
+  g(b, 'config', 'user.email', 'gate@example.invalid')
+  g(b, 'config', 'user.name', 'gate')
+
+  // B switches a plugin off and pushes the list.
+  writeManifest(list([{ target: 'alpha', kind: 'npm' }, { target: 'beta', kind: 'npm', enabled: false }]), b)
+  const pushed = gitPushList(b, 'plugin-sync: 更新插件清单')
+  assert.equal(pushed.ok, true, pushed.output)
+
+  // A has not pulled: its committed list is stale, the remote one is not.
+  assert.deepEqual(readListFromGit(a).list.plugins.map((p) => p.target), ['alpha'])
+  const remote = fetchListFromRemote(a)
+  assert.equal(remote.behind, 1)
+  assert.deepEqual(remote.list.plugins.map((p) => p.target), ['alpha', 'beta'])
+
+  const cmp = compareStates({ gitList: remote.list, local: snapshotLocal({ repo, profile: profile({ alpha: '1.0.0' }, ['alpha']) }) })
+  assert.equal(cmp.rows.find((row) => row.target === 'beta').installed, false, 'the new entry is missing on this machine')
+  assert.ok(cmp.pending > 0, 'so the panel must not answer "nothing to do"')
+})
+
 /* ---------- the host half, loaded for real ---------- */
 
 const routes = []
@@ -267,11 +305,12 @@ const fakeChild = {
 const host = await import('../index.js')
 host.apply({ inject: (_services, callback) => callback(fakeChild) })
 
-check('the host registers four routes and no decide route', () => {
+check('the host registers five routes and no decide route', () => {
   assert.deepEqual(routes.map((r) => r.path), [
     '/api/plugin-sync/status',
     '/api/plugin-sync/pull',
     '/api/plugin-sync/push',
+    '/api/plugin-sync/check',
     '/api/plugin-sync/log',
   ])
 })
@@ -314,6 +353,7 @@ check('pull and push always go through compare and a confirmation', () => {
   assert.ok(source.includes("ask('pull')") && source.includes("ask('push')"), 'both buttons run the compare step first')
   assert.ok(source.includes('ps_confirm'), 'a confirmation block is rendered')
   assert.ok(source.includes('samePull') && source.includes('samePush'), 'identical sides skip the confirmation')
+  assert.ok(source.includes("fetch(CHECK_URL, { method: 'POST' })"), 'the confirmation compares against the remote, not stale HEAD')
   assert.ok(!source.includes("onClick: () => { void call(PUSH_URL"), 'push is never wired straight to the button')
 })
 

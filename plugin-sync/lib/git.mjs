@@ -42,6 +42,43 @@ export function readListFromGit(repoRoot = REPO_ROOT) {
   }
 }
 
+/**
+ * The list as the remote has it right now: fetch first, then read origin/<branch>.
+ * This is what pull and push must compare against — HEAD can be stale for days.
+ */
+export function fetchListFromRemote(repoRoot = REPO_ROOT) {
+  const branch = run(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: repoRoot, allowFail: true })
+  if (!branch.ok || branch.output === 'HEAD') return { list: null, error: '当前不在任何分支上。', branch: null }
+  const name = branch.output
+  const fetched = run(['fetch', '--quiet', 'origin', name], { cwd: repoRoot, allowFail: true })
+  const ref = `refs/remotes/origin/${name}`
+  const head = run(['rev-parse', '--verify', ref], { cwd: repoRoot, allowFail: true })
+  if (!head.ok) return { list: null, error: fetched.ok ? '远端没有这个分支。' : fetched.output.split('\n').pop(), branch: name }
+  const shown = run(['show', `${ref}:${MANIFEST_REL}`], { cwd: repoRoot, allowFail: true })
+  if (!shown.ok) return { list: null, error: '远端那版没有清单文件。', branch: name }
+  try {
+    const parsed = JSON.parse(shown.output)
+    const counts = run(['rev-list', '--left-right', '--count', `HEAD...${ref}`], { cwd: repoRoot, allowFail: true })
+    let ahead = 0
+    let behind = 0
+    if (counts.ok) {
+      const [left, right] = counts.output.split(/\s+/).map((n) => Number.parseInt(n, 10) || 0)
+      ahead = left
+      behind = right
+    }
+    return {
+      list: { format: parsed.format ?? 1, plugins: Array.isArray(parsed.plugins) ? parsed.plugins : [] },
+      branch: name,
+      ahead,
+      behind,
+      fetched: fetched.ok,
+      fetchError: fetched.ok ? null : fetched.output.split('\n').pop(),
+    }
+  } catch (error) {
+    return { list: null, error: `远端清单不是合法 JSON：${String(error?.message ?? error)}`, branch: name }
+  }
+}
+
 /** Branch, working-tree state of the list, and how far HEAD is from its upstream. */
 export function repoState(repoRoot = REPO_ROOT) {
   const branch = run(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: repoRoot, allowFail: true })

@@ -19,6 +19,7 @@ window.__ModuleLoader__.load({
     const STATUS_URL = '/api/plugin-sync/status'
     const PULL_URL = '/api/plugin-sync/pull'
     const PUSH_URL = '/api/plugin-sync/push'
+    const CHECK_URL = '/api/plugin-sync/check'
     const LOG_URL = '/api/plugin-sync/log'
 
     function trail(event, extra) {
@@ -72,6 +73,7 @@ window.__ModuleLoader__.load({
       yesPush: '确定推送',
       cancel: '取消',
       samePull: '两边一致，不需要拉取。',
+      behindNote: '\n远端比你多 {behind} 个提交。',
       samePush: '两边一致，没有要推送的。',
       hostStale: '这个接口不存在（404）：宿主半还是旧版本，重启 DSH 后再试。',
       badResponse: '服务器返回的不是 JSON（HTTP {status}）：{sample}',
@@ -118,6 +120,7 @@ window.__ModuleLoader__.load({
       yesPush: 'Push',
       cancel: 'Cancel',
       samePull: 'Both sides match; nothing to pull.',
+      behindNote: '\nThe remote has {behind} commit(s) you do not have.',
       samePush: 'Both sides match; nothing to push.',
       hostStale: 'This endpoint does not exist (404): the host half is still the old build. Restart DSH and try again.',
       badResponse: 'The server did not answer with JSON (HTTP {status}): {sample}',
@@ -222,7 +225,15 @@ window.__ModuleLoader__.load({
         setBusy('check')
         setNote({ text: tr('workingCheck'), kind: 'run' })
         setConfirm(null)
-        const body = await load()
+        let body = null
+        try {
+          const response = await fetch(CHECK_URL, { method: 'POST' })
+          body = await readJson(response, tr)
+        } catch (error) {
+          setBusy('')
+          setNote({ text: fill(tr('failed'), { error: String(error?.message ?? error) }), kind: 'err' })
+          return
+        }
         setBusy('')
         if (body === null || body.ok === false) {
           setNote({ text: fill(tr('failed'), { error: body?.error ?? '' }), kind: 'err' })
@@ -235,15 +246,16 @@ window.__ModuleLoader__.load({
           return
         }
         setNote(null)
+        const remoteNote = (body.behind ?? 0) > 0 ? fill(tr('behindNote'), { behind: body.behind }) : ''
         setConfirm({
           key,
-          text: fill(tr(key === 'pull' ? 'askPull' : 'askPush'), {
+          text: `${fill(tr(key === 'pull' ? 'askPull' : 'askPush'), {
             n,
             missing: summary.missing ?? 0,
             off: summary.off ?? 0,
             on: summary.on ?? 0,
             extra: summary.extra ?? 0,
-          }),
+          })}${remoteNote}`,
         })
       }, [load, tr])
 
