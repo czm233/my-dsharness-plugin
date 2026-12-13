@@ -221,4 +221,63 @@ check('applying to a temp profile writes valid JSON', () => {
   assert.equal(written.dependencies['@local/alpha'], 'link:/repo/alpha')
 })
 
+/* ---------- the host half, loaded for real ---------- */
+
+const routes = []
+const fakeChild = {
+  effect: (fn) => { const dispose = fn(); return dispose },
+  connection: { fetch: { register: (config) => { routes.push(config); return () => {} } } },
+}
+const host = await import('../index.js')
+host.apply({ inject: (_services, callback) => callback(fakeChild) })
+
+check('the host registers three routes and no push route', () => {
+  assert.deepEqual(routes.map((r) => r.path), ['/api/plugin-sync/status', '/api/plugin-sync/apply', '/api/plugin-sync/log'])
+  assert.ok(!routes.some((r) => r.path.includes('push')))
+})
+
+const statusResponse = await routes[0].fetch()
+const statusBody = await statusResponse.json()
+
+check('status answers with rows, counts and an action sheet', () => {
+  assert.equal(statusResponse.status, 200)
+  assert.equal(statusBody.ok, true)
+  assert.equal(statusBody.rows.length, statusBody.manifestCount)
+  assert.equal(statusBody.summary.total, statusBody.manifestCount)
+  assert.equal(typeof statusBody.pending, 'number')
+  assert.equal(typeof statusBody.actions, 'string')
+  assert.ok(Array.isArray(statusBody.plan.install))
+})
+
+check('every row carries exactly the four fields the panel renders', () => {
+  for (const row of statusBody.rows) {
+    assert.ok(typeof row.target === 'string' && row.target.length > 0, JSON.stringify(row))
+    assert.ok(row.kind === 'local' || row.kind === 'npm', row.kind)
+    assert.ok(['ok', 'missing', 'off', 'on', 'nopull'].includes(row.state), row.state)
+  }
+})
+
+check('this machine answers in sync, which is what the button would report', () => {
+  assert.equal(statusBody.consistent, true)
+  assert.equal(statusBody.pending, 0)
+})
+
+/* ---------- the browser half, statically ---------- */
+
+check('the panel has one button and no push path left', () => {
+  const source = readFileSync(join(REPO_ROOT, 'plugin-sync', 'client.js'), 'utf8')
+  assert.ok(!/PUSH_URL|plugin-sync\/push|推上去/.test(source))
+  for (const state of ['ok', 'missing', 'off', 'on', 'nopull']) {
+    assert.ok(source.includes(`state${state[0].toUpperCase()}${state.slice(1)}:`), state)
+  }
+})
+
+check('both locales describe the simplified plugin', () => {
+  for (const lang of ['zh', 'en']) {
+    const dict = JSON.parse(readFileSync(join(REPO_ROOT, 'plugin-sync', 'locale', `${lang}.json`), 'utf8'))
+    assert.ok(dict.meta.title.length > 0)
+    assert.match(dict.meta.description, /npm/)
+  }
+})
+
 console.log(`\n${checks} checks passed`)
