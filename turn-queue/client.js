@@ -1856,7 +1856,10 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'sessions', 'uiSession', 'contextMenus', 'locale', 'workspaces'],
+      // 'uiSession.sessionStatus' is its own service in DSH 0.3: injecting the
+      // parent 'uiSession' alone makes every read throw "cannot get property
+      // without inject", which takes the whole header strip down.
+      inject: ['slots', 'sessions', 'uiSession', 'uiSession.sessionStatus', 'contextMenus', 'locale', 'workspaces'],
       apply(ctx) {
         const t = typeof ctx.locale?.bind === 'function'
           ? ctx.locale.bind(NS)
