@@ -92,8 +92,8 @@
         "zh": "插件同步"
       },
       "description": {
-        "en": "Treats the repo manifest as the single list of which plugins every machine should have and which should be running: the settings page shows gaps, 'Push up' writes this machine's state into the list (add-only; uninstalling here is recorded as off), and 'Follow the list' installs/enables/disables (never uninstalls). Nothing runs on its own — no timers, no background follow; only a button click acts.",
-        "zh": "把仓库里的插件清单当作所有电脑「该装哪些、哪些开着」的唯一标准：设置页列出本机与清单的缺/旧/多/已禁用/该禁用，「推上去」把本机状态写进清单并提交（只加不减，本机卸载只记成禁用），「跟随清单」在你点击时执行（装缺的、关该关的、开该开的，永不卸载）。插件不做任何后台动作，不点就不执行。"
+        "en": "One list (plugins.manifest.json) says which plugins every machine should have and which should run. The settings page shows the difference and a single button follows it: install what is missing (this repo as links, third-party from npm), switch on and off — never uninstalls, never compares versions. Updates belong to the plugin market's Git source.",
+        "zh": "一份清单（仓库根 plugins.manifest.json）决定所有电脑「该装哪些插件、哪些该开着」。设置页只列清单与本机的差异，一个按钮按清单补齐：装缺的（自己的走本机仓库 link，第三方按包名从 npm 装）、该开的开、该关的关。从不卸载，也不比较版本——升级交给插件市场的 Git 源。"
       },
       "repository": {
         "url": "https://github.com/czm233/my-dsharness-plugin",
@@ -127,6 +127,16 @@
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
             "commit": "a0e430435e9702dbe2b20f221cd618c71fe8db55",
+            "path": "plugin-sync"
+          }
+        },
+        {
+          "version": "1.0.0",
+          "publishTimestamp": 1797163871,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "fdb73ab59cc3b0a5ae64d2f6201a50e2e2b2ea4b",
             "path": "plugin-sync"
           }
         }
