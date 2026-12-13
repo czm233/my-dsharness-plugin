@@ -61,7 +61,7 @@ function buildReport() {
 
 async function runApply() {
   const profile = scanProfile()
-  if (!profile) return { ok: false, output: '找不到 profile，无法跟随清单。' }
+  if (!profile) return { ok: false, output: '找不到 profile，无法按清单补齐。' }
   const report = diff({ manifest: readManifest(), repo: scanRepo(), profile })
   const result = await applyToDisk({ rows: report.rows, profileDir: profile.dir })
   trace('apply', {
