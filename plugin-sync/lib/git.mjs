@@ -8,17 +8,19 @@
 // staged diff before the commit, and the push itself is a plain `git push`.
 
 import { execFileSync } from 'node:child_process'
+import { join } from 'node:path'
+import { unlinkSync } from 'node:fs'
 import { REPO_ROOT, MANIFEST_REL } from './manifest.mjs'
 
 const GIT = 'git'
 
-function run(args, { cwd = REPO_ROOT, allowFail = false } = {}) {
+function run(args, { cwd = REPO_ROOT, allowFail = false, env = {} } = {}) {
   try {
     const stdout = execFileSync(GIT, args, {
       cwd,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...env },
     })
     return { ok: true, output: stdout.trim() }
   } catch (error) {
@@ -70,8 +72,8 @@ export function gitPull(repoRoot = REPO_ROOT) {
   return { ok: pulled.ok, output: pulled.output || '已是最新。' }
 }
 
-/** Stage the one file, refuse suspicious content, commit, push. */
-export function gitPushList(repoRoot = REPO_ROOT, message = 'plugin-sync: 更新插件清单') {
+/** Stage the one file and refuse suspicious content. Returns an outcome or null when nothing changed. */
+function stageList(repoRoot) {
   const add = run(['add', '--', MANIFEST_REL], { cwd: repoRoot, allowFail: true })
   if (!add.ok) return { ok: false, output: add.output }
 
@@ -93,24 +95,88 @@ export function gitPushList(repoRoot = REPO_ROOT, message = 'plugin-sync: 更新
   }
 
   const nothing = run(['diff', '--cached', '--quiet', '--', MANIFEST_REL], { cwd: repoRoot, allowFail: true })
-  if (nothing.ok) {
-    const pushed = run(['push'], { cwd: repoRoot, allowFail: true })
+  return nothing.ok ? null : { ok: true }
+}
+
+/** Build a commit on top of `parent` whose tree is the parent's tree with only the list replaced. */
+function commitListOnTopOf(repoRoot, parent, message) {
+  const blob = run(['hash-object', '-w', '--', MANIFEST_REL], { cwd: repoRoot, allowFail: true })
+  if (!blob.ok) return { ok: false, output: blob.output }
+  const gitDir = run(['rev-parse', '--absolute-git-dir'], { cwd: repoRoot, allowFail: true })
+  if (!gitDir.ok) return { ok: false, output: gitDir.output }
+  const indexFile = join(gitDir.output, `plugin-sync-index-${process.pid}`)
+  const env = { GIT_INDEX_FILE: indexFile }
+  try {
+    run(['read-tree', parent], { cwd: repoRoot, env })
+    run(['update-index', '--add', '--cacheinfo', `100644,${blob.output},${MANIFEST_REL}`], { cwd: repoRoot, env })
+    const tree = run(['write-tree'], { cwd: repoRoot, env })
+    if (!tree.ok) return { ok: false, output: tree.output }
+    const commit = run(['commit-tree', tree.output, '-p', parent, '-m', message], { cwd: repoRoot, allowFail: true })
+    if (!commit.ok) return { ok: false, output: commit.output }
+    return { ok: true, commit: commit.output }
+  } finally {
+    try { unlinkSync(indexFile) } catch { /* best effort */ }
+  }
+}
+
+/**
+ * Push the list and nothing else.
+ *
+ * The commit that lands on the remote is built on top of the remote head, so
+ * other commits that exist only on this machine never travel with it. When the
+ * local branch is ahead, the remote commit and the local branch are reconciled
+ * with a merge afterwards — the list content is identical on both sides, so that
+ * merge is clean.
+ */
+export function gitPushList(repoRoot = REPO_ROOT, message = 'plugin-sync: 更新插件清单') {
+  const branch = run(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: repoRoot, allowFail: true })
+  if (!branch.ok || branch.output === 'HEAD') return { ok: false, output: '当前不在任何分支上，无法推送清单。' }
+  const name = branch.output
+
+  const fetched = run(['fetch', '--quiet', 'origin', name], { cwd: repoRoot, allowFail: true })
+  const remoteRef = `refs/remotes/origin/${name}`
+  const remoteHead = run(['rev-parse', '--verify', remoteRef], { cwd: repoRoot, allowFail: true })
+  if (!fetched.ok && !remoteHead.ok) return { ok: false, output: `读不到远端分支：${fetched.output}` }
+
+  const staged = stageList(repoRoot)
+  if (staged === null) return { ok: false, committed: false, output: '清单没有变化，无需推送。' }
+  if (staged.ok === false) return { ok: false, committed: false, output: staged.output }
+
+  const localCommit = run(['commit', '-m', message, '--', MANIFEST_REL], { cwd: repoRoot, allowFail: true })
+  if (!localCommit.ok) return { ok: false, committed: false, output: `提交失败：${localCommit.output}` }
+
+  const head = run(['rev-parse', 'HEAD'], { cwd: repoRoot, allowFail: true })
+  const parent = remoteHead.ok ? remoteHead.output : head.output
+
+  // Nothing unpushed locally: the ordinary push already carries only this commit.
+  if (!remoteHead.ok || parent === head.output) {
+    const pushed = run(['push', 'origin', `HEAD:refs/heads/${name}`], { cwd: repoRoot, allowFail: true })
     return {
       ok: pushed.ok,
-      committed: false,
-      output: pushed.ok ? '清单没有变化，已确认远端与本地一致。' : `清单没有变化，但 git push 失败：${pushed.output}`,
+      committed: true,
+      output: pushed.ok ? `已提交并推送：${localCommit.output.split('\n')[0]}` : `已本地提交，但推送失败：${pushed.output}`,
     }
   }
 
-  const commit = run(['commit', '-m', message, '--', MANIFEST_REL], { cwd: repoRoot, allowFail: true })
-  if (!commit.ok) return { ok: false, committed: false, output: `提交失败：${commit.output}` }
+  // Local has commits the remote lacks: put the list on top of the remote head instead.
+  const synthetic = commitListOnTopOf(repoRoot, parent, message)
+  if (!synthetic.ok) return { ok: false, committed: true, output: `已本地提交，但无法只推清单：${synthetic.output}` }
 
-  const pushed = run(['push'], { cwd: repoRoot, allowFail: true })
+  const pushed = run(['push', 'origin', `${synthetic.commit}:refs/heads/${name}`], { cwd: repoRoot, allowFail: true })
+  if (!pushed.ok) return { ok: false, committed: true, output: `已本地提交，但推送失败：${pushed.output}` }
+
+  const merged = run(['merge', '--no-edit', '--no-stat', remoteRef], { cwd: repoRoot, allowFail: true })
+  if (!merged.ok) {
+    run(['merge', '--abort'], { cwd: repoRoot, allowFail: true })
+    return {
+      ok: true,
+      committed: true,
+      output: `清单已推到远端（只带这一个文件）。本地合并远端时遇到冲突，已中止合并，其余本地提交原样保留。`,
+    }
+  }
   return {
-    ok: pushed.ok,
+    ok: true,
     committed: true,
-    output: pushed.ok
-      ? `已提交并推送：${commit.output.split('\n')[0]}`
-      : `已本地提交，但推送失败：${pushed.output}`,
+    output: `清单已推送（只带这一个文件，本地其它未推送提交没有上去）。`,
   }
 }

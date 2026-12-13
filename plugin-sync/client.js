@@ -66,6 +66,13 @@ window.__ModuleLoader__.load({
       workingPush: '正在写入并推送…',
       doneCheck: '已检查：本机 {local} 个 · Git {git} 个 · 待处理 {pending} 个',
       failed: '失败：{error}',
+      askPull: 'Git 与本地有 {n} 处不同（待安装 {missing} · 待打开 {off} · 待关闭 {on}）。拉取会照 Git 清单改本机的插件开关，确定吗？',
+      askPush: '本地与 Git 有 {n} 处不同（待安装 {missing} · 待打开 {off} · 待关闭 {on} · 本机多出 {extra}）。推送会覆盖远端清单，确定吗？',
+      yesPull: '确定拉取',
+      yesPush: '确定推送',
+      cancel: '取消',
+      samePull: '两边一致，不需要拉取。',
+      samePush: '两边一致，没有要推送的。',
       hostStale: '这个接口不存在（404）：宿主半还是旧版本，重启 DSH 后再试。',
       badResponse: '服务器返回的不是 JSON（HTTP {status}）：{sample}',
       noUpstream: '这个仓库没有上游分支，无法推送或拉取。',
@@ -105,6 +112,13 @@ window.__ModuleLoader__.load({
       workingPush: 'Writing and pushing…',
       doneCheck: 'Checked: {local} here · {git} in Git · {pending} to do',
       failed: 'Failed: {error}',
+      askPull: 'Git and this machine differ in {n} places (to install {missing} · to switch on {off} · to switch off {on}). Pulling changes this machine to match Git. Continue?',
+      askPush: 'This machine and Git differ in {n} places (to install {missing} · to switch on {off} · to switch off {on} · only here {extra}). Pushing overwrites the list in Git. Continue?',
+      yesPull: 'Pull',
+      yesPush: 'Push',
+      cancel: 'Cancel',
+      samePull: 'Both sides match; nothing to pull.',
+      samePush: 'Both sides match; nothing to push.',
       hostStale: 'This endpoint does not exist (404): the host half is still the old build. Restart DSH and try again.',
       badResponse: 'The server did not answer with JSON (HTTP {status}): {sample}',
       noUpstream: 'This repository has no upstream branch, so there is nothing to push or pull.',
@@ -133,6 +147,9 @@ window.__ModuleLoader__.load({
       .ps_note.run { opacity: .85; color: var(--dsw-alias-link); }
       .ps_note.ok { opacity: .85; color: #2f9e57; }
       .ps_note.err { opacity: .9; color: #c0563e; }
+      .ps_confirm { border: 1px solid rgba(201,132,42,.55); border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+      .ps_confirm_text { font-size: 12px; color: #c9842a; line-height: 1.5; }
+      .ps_btn.primary { border-color: #c9842a; color: #c9842a; }
     `
 
     function fill(template, values) {
@@ -164,6 +181,7 @@ window.__ModuleLoader__.load({
       const [report, setReport] = useState(null)
       const [note, setNote] = useState(null)
       const [busy, setBusy] = useState('')
+      const [confirm, setConfirm] = useState(null)
 
       const load = useCallback(async () => {
         try {
@@ -199,8 +217,39 @@ window.__ModuleLoader__.load({
         })
       }, [load, tr])
 
+      // Compare first, then ask. Pull and push never happen without this step.
+      const ask = useCallback(async (key) => {
+        setBusy('check')
+        setNote({ text: tr('workingCheck'), kind: 'run' })
+        setConfirm(null)
+        const body = await load()
+        setBusy('')
+        if (body === null || body.ok === false) {
+          setNote({ text: fill(tr('failed'), { error: body?.error ?? '' }), kind: 'err' })
+          return
+        }
+        const summary = body.summary ?? {}
+        const n = (summary.missing ?? 0) + (summary.off ?? 0) + (summary.on ?? 0) + (key === 'push' ? summary.extra ?? 0 : 0)
+        if (n === 0) {
+          setNote({ text: tr(key === 'pull' ? 'samePull' : 'samePush'), kind: 'ok' })
+          return
+        }
+        setNote(null)
+        setConfirm({
+          key,
+          text: fill(tr(key === 'pull' ? 'askPull' : 'askPush'), {
+            n,
+            missing: summary.missing ?? 0,
+            off: summary.off ?? 0,
+            on: summary.on ?? 0,
+            extra: summary.extra ?? 0,
+          }),
+        })
+      }, [load, tr])
+
       const call = useCallback(async (url, key) => {
         setBusy(key)
+        setConfirm(null)
         setNote({ text: tr(key === 'pull' ? 'workingPull' : 'workingPush'), kind: 'run' })
         try {
           const response = await fetch(url, { method: 'POST' })
@@ -259,8 +308,17 @@ window.__ModuleLoader__.load({
           h('span', { className: 'ps_counts' }, counts)),
         h('div', { className: 'ps_actions' },
           button('check', 'check', () => { void check() }),
-          button('pull', 'pull', () => { void call(PULL_URL, 'pull') }),
-          button('push', 'push', () => { void call(PUSH_URL, 'push') }, report.gitSource !== 'git')),
+          button('pull', 'pull', () => { void ask('pull') }),
+          button('push', 'push', () => { void ask('push') }, report.gitSource !== 'git')),
+        confirm === null ? null : h('div', { className: 'ps_confirm' },
+          h('div', { className: 'ps_confirm_text' }, confirm.text),
+          h('div', { className: 'ps_actions' },
+            h('button', {
+              type: 'button',
+              className: 'ps_btn primary',
+              onClick: () => { void call(confirm.key === 'pull' ? PULL_URL : PUSH_URL, confirm.key) },
+            }, tr(confirm.key === 'pull' ? 'yesPull' : 'yesPush')),
+            h('button', { type: 'button', className: 'ps_btn', onClick: () => setConfirm(null) }, tr('cancel')))),
         note === null ? null : h('div', { className: `ps_note ${note.kind}` }, note.text),
         h('div', { className: 'ps_repo' }, repoLine),
         rows.length === 0

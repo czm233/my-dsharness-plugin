@@ -67,9 +67,10 @@
 
 - **跨机插件清单（2026-12-09 制定；2026-12-13 改为以 Git 为准）**：仓库根 `plugins.manifest.json` 是所有电脑「该装哪些、哪些该开」的唯一标准，**以 Git 里提交的那一版为准**（面板读 `HEAD:`，不看工作区）。设置 › 插件同步 只有三个按钮：
   - **检查并对比**：读本机 profile（装了哪些、开着哪些）与 Git 清单，逐条列出 待安装 / 待打开 / 待关闭 / 本机多出。
-  - **拉取 Git 配置**：`git pull --ff-only`，然后照清单装缺的（`@local/*` 写 `link:`、第三方按包名从 npm 装）、该开的开、该关的关，跑 `pnpm install`；**从不卸载**。
-  - **推送到 Git**：把本机实况写成清单（关着的写 `enabled:false`），只 `git add` 这一个文件，暂存区里若有别的文件或疑似链接/凭证就中止，然后 commit + `git push`。**`git push` 推的是整个分支**——本地其它待推提交会一起上去。
+  - **拉取 Git 配置**：点之前先自动跑一次对比，两边有差异才弹确认「拉取会照 Git 清单改本机插件开关」；确认后 `git pull --ff-only`，再照清单装缺的（`@local/*` 写 `link:`、第三方按包名从 npm 装）、该开的开、该关的关，跑 `pnpm install`；**从不卸载**。
+  - **推送到 Git**：同样先自动对比再确认「推送会覆盖远端清单」。确认后把本机实况写成清单（关着的写 `enabled:false`），只 `git add` 这一个文件，暂存区里若有别的文件或疑似链接/凭证就中止；推送时**只把清单这一个提交送上去**——该提交以远端当前提交为父（`commit-tree` 合成），本地其它未推送的提交不会跟随，推完把远端提交 merge 回本地。
   - 清单的开/关由本机实况产生，所以在 DSH 插件页手动关掉的插件，点一次「推送到 Git」就变成全局关闭；反过来另一台点「拉取 Git 配置」就照它执行。
+  - **这个插件只管清单一个文件**：不推插件源码、不管冲突、不管别的改动；本地未提交的内容永远留在本机。
   - 没有定时器、没有后台 git，不点就不执行。门禁 `node plugin-sync/test/sim.mjs`。
 - **本机已装插件总表**：[INSTALLED-PLUGINS.md](INSTALLED-PLUGINS.md) 维护 desktop profile 全部已装插件（自研/第三方/官方内置）的本机版本与 index.json 登记对照；新增/升级/卸载插件时在同一改动单元里更新它，另一台电脑按它补装。
 
@@ -156,7 +157,7 @@
 | session-highlight | 0.1.1 | UI·会话高亮;纯外观,不改任何功能,只注入一条样式表,把左栏当前会话那一行从「和悬停同色」改成品牌蓝底+左边缘 3px 色条+蓝色加粗标题;选择器走 `role=treeitem`+`data-row-key="session:<id>"`+`aria-selected="true"`,不用 workspace 包里按构建哈希变化的 `JoiKIa_*` 类名;颜色取主题变量 `--dsw-alias-link`(浅色 deepseek-500/深色 deepseek-400),深色主题自动跟随;门禁:`node session-highlight/test/dom-sim.cjs`(校验注入与卸载,并对 app.asar 里 workspace 的产物做 DOM 契约检查,DSH 改了行结构会直接报错) |
 | image-reject-heal | 0.1.4 | 补丁·图片被拒自愈：内核在图片被网关判不当后无自愈出口(4xx 不重试、请求重放历史),本补丁在 `agent/request-error` 上遮蔽含图那段(切点只落在人发消息,0.1.2 起保住本轮新消息)、留一行提示并重试一次,每轮上限 2;内核能自愈后应卸载;门禁 `node --test image-reject-heal/test/sim.mjs` |
 | branch-switcher | 0.4.0 | 补丁·分支切换：内核新会话面板里的分支名只是灰字（点击只弹提示），没有「这个会话针对哪个分支」的入口。做法就是用户在发消息前自己打的那句话：同一槽位（`conversation.hero.options`）的分支按钮+菜单列出本地分支，选一条就往草稿最前面放一句「我接下来要改的分支是 X。」（用 `inputActions.setDraft`，已有同类句子就替换不叠加，草稿其余内容原样保留）。宿主只剩只读的 status（`git for-each-ref` + `git worktree list`），不换工作目录、不建工作区、不建工作树、不 checkout——0.1 的 checkout、0.2 的新建工作区、0.3 的偷换会话目录都已废。客户端探针写 `~/Library/Application Support/dsh-branch-switcher/client-events.jsonl`（client-loaded / probe）；内核自己能记录目标分支后应卸载；门禁 `node branch-switcher/test/sim.mjs`（真实临时仓库跑 inspect/RPC + 最小 React 运行时渲染真实 client.js，exit 0） |
-| plugin-sync | 2.0.2 | 插件同步（2.0.2 面板遇到 404/非 JSON 时给「宿主半还是旧版本，重启 DSH」而不是 JSON 解析报错；2.0.1 三个按钮提到页面顶部，工作中有「正在…」+按钮置灰、完成后按钮下方给结果行）：仓库根 `plugins.manifest.json` 是「该装哪些、哪些该开」的唯一标准，面板读的是 **Git 里提交的版本**。三个按钮——**检查并对比**（本机装了/开着哪些 vs Git 清单，标出待安装/待打开/待关闭/本机多出）、**拉取 Git 配置**（`git pull --ff-only` 后照清单装缺的、开该开的、关该关的，跑 `pnpm install`，从不卸载）、**推送到 Git**（本机实况写清单，只 `git add` 这一个文件、暂存区有杂项或疑似凭证就中止，commit 后 push；注意 push 推的是整个分支，本地其它待推提交会一起上去）。清单里的开关由本机实况产生，所以手动关掉的插件推一次即全局关闭。不比较版本，无定时器、无后台 git，不点就不执行。命令与界面共用 `plugin-sync/lib/manifest.mjs` + `lib/git.mjs`；门禁 `node plugin-sync/test/sim.mjs`（24 项：快照/对比/计划/写盘 + 真实临时裸仓跑 push、拒绝杂项、pull 往返 + 真实加载宿主半断言四条路由与对比表 + 客户端「按钮在表格之前、三个正在…文案」）；客户端探针 `~/Library/Application Support/dsh-plugin-sync/client-events.jsonl`。 |
+| plugin-sync | 2.1.0 | 插件同步（2.1.0 拉取/推送都先自动对比再弹确认；推送只推清单那一个提交——以远端当前提交为父合成 commit，本地其余未推送提交不跟上去，推完 merge 回本地；2.0.2 遇到 404/非 JSON 给「宿主半是旧版本」；2.0.1 三按钮置顶、带进行中与完成反馈）：仓库根 `plugins.manifest.json` 是「该装哪些、哪些该开」的唯一标准，面板读的是 **Git 里提交的版本**。三个按钮——**检查并对比**（本机装了/开着哪些 vs Git 清单，标出待安装/待打开/待关闭/本机多出）、**拉取 Git 配置**（`git pull --ff-only` 后照清单装缺的、开该开的、关该关的，跑 `pnpm install`，从不卸载）、**推送到 Git**（本机实况写清单，只 `git add` 这一个文件、暂存区有杂项或疑似凭证就中止，commit 后 push；注意 push 推的是整个分支，本地其它待推提交会一起上去）。清单里的开关由本机实况产生，所以手动关掉的插件推一次即全局关闭。不比较版本，无定时器、无后台 git，不点就不执行。命令与界面共用 `plugin-sync/lib/manifest.mjs` + `lib/git.mjs`；门禁 `node plugin-sync/test/sim.mjs`（26 项：快照/对比/计划/写盘 + 真实临时裸仓跑 push、拒绝杂项、pull 往返、只推清单（本地独有提交不上远端） + 真实加载宿主半断言四条路由与对比表 + 客户端「按钮在表格之前、三个正在…文案、拉取/推送必过对比与确认」）；客户端探针 `~/Library/Application Support/dsh-plugin-sync/client-events.jsonl`。 |
 
 **已移除**: quote-selection(0.5.7,2026-11-19 删除;DSH 官方已内置划词引用,插件不再维护;源码与历史版本见 git 历史,PITFALLS #13 保留作经验记录);session-inspector(0.1.0,2026-12-08 删除;巡检功能已于 2026-12-04 并入 turn-queue 的 `inspector.js`/`judge.js`,独立插件是废弃前身,另一台机器不要装,最后提交 `9acb30f`)。
 

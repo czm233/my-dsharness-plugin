@@ -217,6 +217,46 @@ check('pull brings the committed list down to the other machine', () => {
   assert.equal(read.list.plugins.some((p) => p.target === 'dsh-mermaid'), true)
 })
 
+/* ---------- push carries the list, not this machine\'s other commits ---------- */
+
+check('a commit that only exists here never reaches the remote', () => {
+  const root2 = mkdtempSync(join(tmpdir(), 'plugin-sync-only-'))
+  const remote2 = join(root2, 'remote.git')
+  const work = join(root2, 'work')
+  execFileSync('git', ['init', '--bare', '-b', 'main', remote2])
+  mkdirSync(work)
+  const run = (...args) => execFileSync('git', args, { cwd: work, encoding: 'utf8' }).trim()
+  run('init', '-b', 'main')
+  run('config', 'user.email', 'gate@example.invalid')
+  run('config', 'user.name', 'gate')
+  writeFileSync(join(work, 'plugins.manifest.json'), JSON.stringify(list([{ target: 'old', kind: 'npm' }])))
+  writeFileSync(join(work, 'README.md'), 'base\n')
+  run('add', '-A')
+  run('commit', '-m', 'base')
+  run('remote', 'add', 'origin', remote2)
+  run('push', '-u', 'origin', 'main')
+  const base = run('rev-parse', 'HEAD')
+
+  // Local-only work that must stay here.
+  writeFileSync(join(work, 'local-only-plugin.mjs'), 'export const x = 1\n')
+  run('add', '-A')
+  run('commit', '-m', 'local only')
+  const localOnly = run('rev-parse', 'HEAD')
+
+  writeManifest(list([{ target: 'new', kind: 'npm' }]), work)
+  const pushed = gitPushList(work, 'plugin-sync: 更新插件清单')
+  assert.equal(pushed.ok, true, pushed.output)
+
+  const at = (...args) => execFileSync('git', args, { cwd: remote2, encoding: 'utf8' }).trim()
+  assert.equal(at('rev-parse', 'main^'), base, 'the pushed commit sits directly on the old remote head')
+  assert.equal(at('rev-list', 'main').split('\n').includes(localOnly), false, 'the local-only commit is not on the remote')
+  assert.equal(at('ls-tree', '--name-only', 'main').split('\n').includes('local-only-plugin.mjs'), false)
+  assert.equal(JSON.parse(at('show', 'main:plugins.manifest.json')).plugins[0].target, 'new')
+  assert.equal(run('rev-list', 'HEAD').split('\n').includes(at('rev-parse', 'main')), true, 'this branch merged the pushed commit back')
+  assert.equal(run('rev-list', 'HEAD').split('\n').includes(localOnly), true, 'its own commit is still here')
+  assert.equal(run('status', '--porcelain'), '', 'no leftovers in the working tree')
+})
+
 /* ---------- the host half, loaded for real ---------- */
 
 const routes = []
@@ -267,6 +307,14 @@ check('the panel has exactly the three buttons and no tick boxes', () => {
   }
   assert.ok(!source.includes('/api/plugin-sync/decide'))
   assert.ok(!source.includes("type: 'checkbox'"))
+})
+
+check('pull and push always go through compare and a confirmation', () => {
+  const source = readFileSync(join(REPO_ROOT, 'plugin-sync', 'client.js'), 'utf8')
+  assert.ok(source.includes("ask('pull')") && source.includes("ask('push')"), 'both buttons run the compare step first')
+  assert.ok(source.includes('ps_confirm'), 'a confirmation block is rendered')
+  assert.ok(source.includes('samePull') && source.includes('samePush'), 'identical sides skip the confirmation')
+  assert.ok(!source.includes("onClick: () => { void call(PUSH_URL"), 'push is never wired straight to the button')
 })
 
 check('the buttons sit above the table and report their own progress', () => {
