@@ -29,7 +29,7 @@
 | ui-subagent-settled | UI·子代理任务收尾 | 0.1.1 | ✓ 0.1.1 |
 | quick-ask | 临时提问 | 0.2.2 | ✓ 0.2.2 |
 | swarm-demo | 施工演示 | 0.2.2 | ✓ 0.2.2 |
-| plugin-sync | 插件同步 | 0.3.0 | ✓ 0.3.0 |
+| plugin-sync | 插件同步 | 1.0.0 | ✓ 1.0.0（本轮重写：只留清单+按清单补齐） |
 | live-summary | 实时总结 | 0.2.3 | ✓ 0.2.3 |
 | vision-bridge | 视觉桥 | 0.7.1 | ✓ 0.7.1 |
 
@@ -54,22 +54,19 @@
 
 ## 跨机同步（plugins.manifest.json）
 
-仓库根的 `plugins.manifest.json` 是**所有电脑应装哪些插件、是否启用**的唯一清单，只记名单、不记版本（版本永远读各自 checkout 的 package.json，所以升版本不动清单）。条目可带 `"enabled": false` 表示所有电脑都应禁用（缺省＝启用）。这个插件**不卸载任何插件**：`apply` 只打印要做的事，装/卸都交会话执行。它**只有明确说「同步到所有电脑」时才会变**：平时不改、不提交，工作区保持干净。
+仓库根的 `plugins.manifest.json` 是**所有电脑应装哪些插件、是否启用**的唯一清单，只记名单与启停，不记版本、也不比较版本（升级由 DSH 插件市场的 Git 源负责）。条目可带 `"enabled": false` 表示所有电脑都应禁用（缺省＝启用）。本插件**从不卸载**，也从不动版本。
 
-- 查差异：`node scripts/sync-plugins.mjs status`（0=一致 1=有差异 2=找不到 profile）
-- 跟随清单要做的事：`node scripts/sync-plugins.mjs apply`（只打印，不执行；装/卸仍走 plugin_manager）
-- 把本机新装的加进清单、提交并推送到远端：`node scripts/sync-plugins.mjs push`（**只加不减**；推前自动扫凭证与「删除插件文件」的改动，命中就中止；`--no-push` 只本地提交）
-- 从清单里删掉一项（唯一会减少清单的入口，须用户明说）：`node scripts/sync-plugins.mjs remove <插件名>`
-- 跟随清单：设置页按钮，或后台每 5 分钟自动（工作区干净才拉）；只装缺的、关该关的、开该开的，**永不卸载**；改前备份到 `~/.dsh/backups/`，改完需重启 DSH
-- 设置页「插件同步」显示同一份比对结果，两个按钮对应最后两条动作。
+- 查差异：`node scripts/sync-plugins.mjs`（0=一致 1=有差异 2=找不到 profile）
+- 按清单补齐：`node scripts/sync-plugins.mjs --apply`（或设置页「按清单补齐」）；装缺的、开该开的、关该关的，改前备份到 `~/.dsh/backups/`，改完跑 `pnpm install`，需重启 DSH 才载入
+- 第三方插件也由这个按钮装（按包名从 npm 取），不再提示手动装
+- 清单本身人手改、跟代码一起提交；插件没有「推上去」这一步
 
 ## 另一台电脑补装步骤
 
 **最快路径**：把 [SYNC-PROMPT.md](SYNC-PROMPT.md) 里的提示词整段粘给那台电脑的 DSH，它用 `node scripts/check-installed.mjs` 判定（退出码 0 = 装齐）并自己补齐。下面是手工做法。
 
 1. 本仓库 `git pull`，确认 `cordis.patch.yml` 的 `plugin-market.indexes` 已登记本仓库 raw 地址（详见 [WINDOWS-SETUP.md](WINDOWS-SETUP.md)）；
-2. 商店里逐个安装上表全部自研插件（target = 目录名）；
-3. 按 npm 包名安装 3 个第三方插件；
-4. 安装即自动写入 profile 的 bundles 登记表，重载界面生效。
+2. 设置 › 插件同步 里点一次「按清单补齐」：自己的插件按 `link:` 接上、第三方按包名从 npm 装，顺手按清单开关；
+3. 首次装完重启 DSH 才载入。
 
 > 补丁类：补的是内核缺口，不是功能。内核自己能在图片被拒后自愈时，image-reject-heal 应卸载；内核的新会话面板自己能选择分支目录时，branch-switcher 应卸载。

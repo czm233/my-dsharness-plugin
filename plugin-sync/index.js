@@ -1,38 +1,26 @@
 /**
  * Host half of 插件同步 (plugin-sync).
  *
- * The comparison itself is pure logic in ./lib/manifest.mjs; the CLI
- * `scripts/sync-plugins.mjs` is the same code path, so the settings page and
- * the terminal can never disagree. This half only exposes two routes:
+ * The list lives in plugins.manifest.json; comparing it with this machine and
+ * applying it is pure logic in ./lib/manifest.mjs and ./lib/apply.mjs, shared
+ * with the `scripts/sync-plugins.mjs` CLI. This half only exposes three routes:
  *
- * - GET  /api/plugin-sync/status  → the full diff (rows, summary, action sheet)
- * - POST /api/plugin-sync/push    → run `sync-plugins.mjs push` (writes the
- *                                   manifest from this machine and commits it
- *                                   locally; never pushes to the remote)
+ * - GET  /api/plugin-sync/status  → rows, summary, and the action sheet
+ * - POST /api/plugin-sync/apply   → follow the list: install missing, switch on
+ *                                   and off, then run pnpm install
+ * - POST /api/plugin-sync/log     → bounded client diagnostics
  *
- * Nothing runs on its own: no timers, no background git, no auto-follow. The
- * only way anything here executes is a click on a button in the settings page
- * (or the same CLI command run by hand).
+ * Nothing runs on its own: no timers, no background git, no auto-follow. Versions
+ * are never compared — the plugin market reports updates for the Git source.
  */
 
-import { execFile } from 'node:child_process'
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import {
-  REPO_ROOT,
-  applyPlanToProfile,
-  diff,
-  planActions,
-  readManifest,
-  renderActions,
-  scanProfile,
-  scanRepo,
-} from './lib/manifest.mjs'
+import { applyToDisk } from './lib/apply.mjs'
+import { REPO_ROOT, diff, planActions, readManifest, renderActions, scanProfile, scanRepo } from './lib/manifest.mjs'
 
-const SCRIPT = join(REPO_ROOT, 'scripts', 'sync-plugins.mjs')
 const LOG_DIR = join(homedir(), 'Library', 'Application Support', 'dsh-plugin-sync')
-const BACKUP_DIR = join(homedir(), '.dsh', 'backups')
 const LOG_FILE = join(LOG_DIR, 'client-events.jsonl')
 
 /** Bounded client diagnostics: proves whether the settings section reached the page. */
@@ -49,105 +37,39 @@ function json(status, body) {
 
 function buildReport() {
   const profile = scanProfile()
-  if (!profile) {
-    return { ok: false, error: 'profile-missing', repoRoot: REPO_ROOT }
-  }
+  if (!profile) return { ok: false, error: 'profile-missing', repoRoot: REPO_ROOT }
   const report = diff({ manifest: readManifest(), repo: scanRepo(), profile })
+  const plan = planActions(report.rows)
   return {
     ok: true,
     repoRoot: REPO_ROOT,
     profileDir: profile.dir,
     consistent: report.consistent,
     summary: report.summary,
+    pending: report.pending,
     rows: report.rows,
+    plan: {
+      install: plan.install.map((row) => row.target),
+      enable: plan.enable.map((row) => row.target),
+      disable: plan.disable.map((row) => row.target),
+      skipped: plan.skipped,
+    },
     actions: renderActions(report),
     manifestCount: report.manifest.plugins.length,
   }
 }
 
-// Async on purpose: the host is a single-threaded Node process, and a blocking
-// git call here would stall every other request the settings page is making.
-/** Run pnpm install inside the profile so the rewritten registration takes effect. */
-function runPnpm(profileDirPath) {
-  const pnpm = join(homedir(), '.dsh', 'dsh-runtimes', 'dsh-primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.cjs')
-  if (!existsSync(pnpm)) return Promise.resolve({ ok: false, output: `找不到 pnpm：${pnpm}（登记表已改，需要手动 pnpm install）` })
-  return new Promise((resolve) => {
-    execFile(process.execPath, [pnpm, 'install'], {
-      cwd: profileDirPath,
-      encoding: 'utf8',
-      timeout: 180_000,
-      env: { ...process.env, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
-    }, (error, stdout, stderr) => {
-      const text = [stdout, stderr, error?.message].filter(Boolean).join('\n').trim()
-      resolve({ ok: !error, output: text.slice(-2000) })
-    })
-  })
-}
-
-/**
- * Follow the list on this machine: install missing plugins, switch off the ones
- * the list marks off, switch on the ones it wants running. Never uninstalls.
- */
 async function runApply() {
-  const report = buildReport()
-  if (report.ok === false) return { ok: false, output: '找不到 profile，无法跟随清单。' }
-
-  const { rows } = diff({ manifest: readManifest(), repo: scanRepo(), profile: scanProfile() })
-  const plan = planActions(rows)
-  if (plan.total === 0) return { ok: true, changed: [], skipped: [], output: '已经和清单一致，没有要做的。' }
-
-  const profileDirPath = report.profileDir
-  const pkgFile = join(profileDirPath, 'package.json')
-  let pkg = null
-  try {
-    pkg = JSON.parse(readFileSync(pkgFile, 'utf8'))
-  } catch (error) {
-    return { ok: false, output: `读不了 profile 登记表：${String(error.message ?? error)}` }
-  }
-
-  let backup = ''
-  try {
-    mkdirSync(BACKUP_DIR, { recursive: true })
-    backup = join(BACKUP_DIR, `package.json.bak-${new Date().toISOString().replace(/[:.]/g, '-')}-plugin-sync`)
-    copyFileSync(pkgFile, backup)
-  } catch (error) {
-    return { ok: false, output: `备份 profile 失败，已停止：${String(error.message ?? error)}` }
-  }
-
-  const { pkg: next, changed, skipped } = applyPlanToProfile({ pkg, rows })
-  if (changed.length === 0) {
-    return { ok: true, changed, skipped, output: '没有可以自动执行的项（第三方插件需要手动安装）。' }
-  }
-
-  try {
-    writeFileSync(pkgFile, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
-  } catch (error) {
-    return { ok: false, output: `写登记表失败：${String(error.message ?? error)}` }
-  }
-
-  const pnpm = await runPnpm(profileDirPath)
-  const lines = []
-  const label = { install: '装上', enable: '启用', disable: '关闭' }
-  for (const item of changed) lines.push(`- ${label[item.action] ?? item.action} ${item.target}`)
-  for (const item of skipped) lines.push(`- 跳过 ${item.target}（${item.reason}）`)
-  if (pnpm.ok) lines.push('依赖已就绪。需要重启 DSH 客户端才会载入这些变化。')
-  else lines.push(`登记表已改，但 pnpm install 没成功：${pnpm.output.split('\n').pop()}`)
-  trace('apply', { changed: changed.length, skipped: skipped.length, pnpmOk: pnpm.ok })
-  return { ok: pnpm.ok, changed, skipped, backup, output: lines.join('\n') }
-}
-
-function runPush() {
-  return new Promise((resolve) => {
-    execFile(process.execPath, [SCRIPT, 'push'], {
-      cwd: REPO_ROOT,
-      encoding: 'utf8',
-      timeout: 180_000,
-      env: { ...process.env, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
-    }, (error, stdout, stderr) => {
-      const text = [stdout, stderr, error?.message].filter(Boolean).join('\n').trim().slice(0, 4000)
-      resolve({ ok: !error, output: text })
-    })
+  const profile = scanProfile()
+  if (!profile) return { ok: false, output: '找不到 profile，无法跟随清单。' }
+  const report = diff({ manifest: readManifest(), repo: scanRepo(), profile })
+  const result = await applyToDisk({ rows: report.rows, profileDir: profile.dir })
+  trace('apply', {
+    ok: result.ok,
+    changed: result.changed?.length ?? 0,
+    skipped: result.skipped?.length ?? 0,
   })
+  return result
 }
 
 export function apply(ctx) {
@@ -155,13 +77,12 @@ export function apply(ctx) {
 
   ctx.inject(['connection'], (child) => {
     const routes = [
-      { path: '/api/plugin-sync/status', methods: ['GET'], fetch: () => json(200, buildReport()), name: 'plugin-sync: status' },
+      { path: '/api/plugin-sync/status', methods: ['GET'], fetch: () => json(200, buildReport()) },
       {
         path: '/api/plugin-sync/apply',
         methods: ['POST'],
         requestBody: 'none',
         fetch: () => runApply().then((body) => json(200, body)),
-        name: 'plugin-sync: apply',
       },
       {
         path: '/api/plugin-sync/log',
@@ -174,14 +95,6 @@ export function apply(ctx) {
             return new Response(null, { status: 204 })
           })
           .catch(() => new Response(null, { status: 204 })),
-        name: 'plugin-sync: log',
-      },
-      {
-        path: '/api/plugin-sync/push',
-        methods: ['POST'],
-        requestBody: 'none',
-        fetch: () => runPush().then((body) => json(200, body)),
-        name: 'plugin-sync: push',
       },
     ]
     for (const route of routes) {
@@ -193,7 +106,7 @@ export function apply(ctx) {
           fetch: route.fetch,
         })
         return () => { if (typeof dispose === 'function') dispose() }
-      }, route.name)
+      }, `${route.path}: route`)
     }
   })
 }

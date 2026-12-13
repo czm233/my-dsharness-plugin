@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Plugin sync",
-    "description": "Treats the repo manifest as the single list of plugins every machine should have: the settings page shows what is missing, behind, or extra here. 'Push' writes this machine's state into the list and commits it; 'Follow the list' installs what is missing and switches off what should be off (never uninstalls). The list records which plugins, never versions; the plugin does nothing in the background — nothing runs unless you click."
+    "description": "One list (plugins.manifest.json at the repo root) decides which plugins every machine should have and which should run. The settings page only shows the difference and one button follows the list: install what is missing (this repo as links, third-party from npm), switch on and off. Versions are never compared — the plugin market's Git source owns updates. Nothing is uninstalled and nothing runs on its own."
   }
 }
