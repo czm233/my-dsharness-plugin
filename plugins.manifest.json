@@ -1,7 +1,11 @@
 {
   "format": 1,
-  "updatedAt": "2026-12-13T08:15:19.427Z",
+  "updatedAt": "2026-12-13T13:32:59.749Z",
   "plugins": [
+    {
+      "target": "@linxin666/dsh-client-ui-skill-explorer",
+      "kind": "npm"
+    },
     {
       "target": "@local/agent-workflow-board",
       "kind": "local",
@@ -10,7 +14,8 @@
     {
       "target": "@local/agy-provider",
       "kind": "local",
-      "dir": "agy-provider"
+      "dir": "agy-provider",
+      "enabled": false
     },
     {
       "target": "@local/auto-expand-thinking",
@@ -41,11 +46,6 @@
       "target": "@local/czm-dsh-game-studio",
       "kind": "local",
       "dir": "czm-dsh-game-studio"
-    },
-    {
-      "target": "dsh-bark-notifications",
-      "kind": "local",
-      "dir": "dsh-bark-notifications"
     },
     {
       "target": "@local/dsh-full-access-default",
@@ -123,12 +123,14 @@
       "dir": "vision-bridge"
     },
     {
-      "target": "@linxin666/dsh-client-ui-skill-explorer",
-      "kind": "npm"
+      "target": "@xiaoso/dsh-workflow-lite",
+      "kind": "npm",
+      "enabled": false
     },
     {
-      "target": "@xiaoso/dsh-workflow-lite",
-      "kind": "npm"
+      "target": "dsh-bark-notifications",
+      "kind": "local",
+      "dir": "dsh-bark-notifications"
     },
     {
       "target": "dsh-doyourweb",
