@@ -295,6 +295,47 @@ check('a change pushed from the other machine is visible before this one pulls',
   assert.ok(cmp.pending > 0, 'so the panel must not answer "nothing to do"')
 })
 
+check('pull still works when this branch has commits of its own', () => {
+  // The old ff-only pull failed as soon as the local branch carried any commit,
+  // which is the normal state while the plugin itself is being developed.
+  const root4 = mkdtempSync(join(tmpdir(), 'plugin-sync-diverge-'))
+  const remote4 = join(root4, 'remote.git')
+  const a = join(root4, 'a')
+  execFileSync('git', ['init', '--bare', '-b', 'main', remote4])
+  mkdirSync(a)
+  const g = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
+  g(a, 'init', '-b', 'main')
+  g(a, 'config', 'user.email', 'gate@example.invalid')
+  g(a, 'config', 'user.name', 'gate')
+  writeManifest(list([{ target: 'alpha', kind: 'npm' }]), a)
+  g(a, 'add', '-A')
+  g(a, 'commit', '-m', 'base')
+  g(a, 'remote', 'add', 'origin', remote4)
+  g(a, 'push', '-u', 'origin', 'main')
+
+  // Another machine pushes a list change.
+  const other = join(root4, 'other')
+  execFileSync('git', ['clone', remote4, other], { stdio: ['ignore', 'pipe', 'pipe'] })
+  g(other, 'config', 'user.email', 'gate@example.invalid')
+  g(other, 'config', 'user.name', 'gate')
+  writeManifest(list([{ target: 'alpha', kind: 'npm' }, { target: 'beta', kind: 'npm' }]), other)
+  g(other, 'add', '-A')
+  g(other, 'commit', '-m', 'other machine: list')
+  g(other, 'push')
+
+  // This branch has its own commit, so the branches diverge.
+  writeFileSync(join(a, 'note.txt'), 'local work\n')
+  g(a, 'add', '-A')
+  g(a, 'commit', '-m', 'local work')
+  const before = g(a, 'rev-parse', 'HEAD')
+
+  const pulled = gitPull(a)
+  assert.equal(pulled.ok, true, pulled.output)
+  assert.deepEqual(readListFromGit(a).list.plugins.map((p) => p.target), ['alpha', 'beta'])
+  assert.equal(g(a, 'rev-list', 'HEAD').split('\n').includes(before), true, 'the local commit survives')
+  assert.equal(readFileSync(join(a, 'note.txt'), 'utf8'), 'local work\n')
+})
+
 /* ---------- the host half, loaded for real ---------- */
 
 const routes = []

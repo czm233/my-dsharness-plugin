@@ -101,12 +101,34 @@ export function repoState(repoRoot = REPO_ROOT) {
   }
 }
 
-/** `git pull --ff-only`: never merges or rebases on its own. */
+/**
+ * Bring the remote list down.
+ *
+ * Fast-forwards when this branch has nothing of its own; otherwise merges, because
+ * "ff-only" fails the moment this machine has any local commit — which is normal
+ * here (plugin development). A merge that conflicts is aborted and reported.
+ */
 export function gitPull(repoRoot = REPO_ROOT) {
-  const state = repoState(repoRoot)
-  if (state.hasUpstream === false) return { ok: false, output: '当前分支没有上游（upstream），拉取无从谈起。' }
-  const pulled = run(['pull', '--ff-only'], { cwd: repoRoot, allowFail: true })
-  return { ok: pulled.ok, output: pulled.output || '已是最新。' }
+  const branch = run(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: repoRoot, allowFail: true })
+  if (!branch.ok || branch.output === 'HEAD') return { ok: false, output: '当前不在任何分支上。' }
+  const name = branch.output
+  const ref = `refs/remotes/origin/${name}`
+
+  const fetched = run(['fetch', '--quiet', 'origin', name], { cwd: repoRoot, allowFail: true })
+  const remote = run(['rev-parse', '--verify', ref], { cwd: repoRoot, allowFail: true })
+  if (!remote.ok) return { ok: false, output: fetched.ok ? '远端没有这个分支。' : `拉取失败：${fetched.output.split('\n').pop()}` }
+
+  const behind = run(['rev-list', '--count', `HEAD..${ref}`], { cwd: repoRoot, allowFail: true })
+  if (behind.ok && behind.output === '0') return { ok: true, output: '已是最新。' }
+
+  const fast = run(['merge', '--ff-only', ref], { cwd: repoRoot, allowFail: true })
+  if (fast.ok) return { ok: true, output: '已更新到远端最新。' }
+
+  const merged = run(['merge', '--no-edit', '--no-stat', ref], { cwd: repoRoot, allowFail: true })
+  if (merged.ok) return { ok: true, output: '已合并远端改动。' }
+
+  run(['merge', '--abort'], { cwd: repoRoot, allowFail: true })
+  return { ok: false, output: `远端和本地改到了同一个地方，已中止合并（本地什么都没动）：${merged.output.split('\n').slice(-2).join(' ')}` }
 }
 
 /** Stage the one file and refuse suspicious content. Returns an outcome or null when nothing changed. */

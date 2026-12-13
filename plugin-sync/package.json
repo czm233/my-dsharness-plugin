@@ -1,6 +1,6 @@
 {
   "name": "@local/plugin-sync",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "private": true,
   "type": "module",
   "description": "插件同步：清单以 Git 为准。设置页三个按钮——检查并对比（本机装了/开着哪些 vs Git 清单）、拉取 Git 配置（git pull 后照清单装缺的、该开的开、该关的关）、推送到 Git（把本机实况写成清单、只提交这一个文件并 push）。不比较版本，不卸载，不点就不执行。",

@@ -195,6 +195,16 @@
             "commit": "9e18e4218a6bda49cbf74eb3175c8d1a79193911",
             "path": "plugin-sync"
           }
+        },
+        {
+          "version": "2.2.1",
+          "publishTimestamp": 1797168941,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "221ce6c8447245c00e03e56bcd8141f3439752d0",
+            "path": "plugin-sync"
+          }
         }
       ]
     },
