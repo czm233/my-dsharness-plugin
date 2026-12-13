@@ -81,6 +81,12 @@
           "en": "Tools",
           "zh": "工具"
         }
+      },
+      "dev": {
+        "title": {
+          "en": "Development",
+          "zh": "开发"
+        }
       }
     }
   },
@@ -2539,7 +2545,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "commit": "bb47897",
+            "commit": "bb478973d95f4904a7ca9551d01ac6b0955daff4",
             "path": "turn-queue"
           }
         },
@@ -2549,7 +2555,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "commit": "44e4842",
+            "commit": "44e4842d34eb28e022ab0dcd7aeef7015304c24b",
             "path": "turn-queue"
           }
         }
@@ -2703,7 +2709,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "commit": "44e4842",
+            "commit": "44e4842d34eb28e022ab0dcd7aeef7015304c24b",
             "path": "dsh-bark-notifications"
           }
         }
@@ -3053,7 +3059,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "commit": "76f6051",
+            "commit": "76f6051dfb231cab7b6574f68b0429a44606a0dd",
             "path": "branch-switcher"
           }
         }
@@ -3142,7 +3148,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "commit": "c0b02d7",
+            "commit": "c0b02d7a9fbd749f55957d9d5ba463c516a1b576",
             "path": "quick-ask"
           }
         },
@@ -3152,7 +3158,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "commit": "bb47897",
+            "commit": "bb478973d95f4904a7ca9551d01ac6b0955daff4",
             "path": "quick-ask"
           }
         }
@@ -3285,7 +3291,13 @@
         },
         {
           "version": "0.2.2",
-          "commit": "d9b4a92a058b4ee6a95545b9c7b9751c374b328b"
+          "publishTimestamp": 1796889774,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "d9b4a92a058b4ee6a95545b9c7b9751c374b328b",
+            "path": "swarm-demo"
+          }
         }
       ],
       "version": "0.2.2"
