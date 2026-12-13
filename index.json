@@ -92,8 +92,8 @@
         "zh": "插件同步"
       },
       "description": {
-        "en": "One list (plugins.manifest.json) decides which plugins every machine installs and runs — and the decision is made on this page: two boxes per row (install, run) written straight into the list without committing. One button then follows it: install what is missing (this repo as links, third-party from npm), switch on and off. No version comparison, no uninstalling, nothing automatic.",
-        "zh": "一份清单（仓库根 plugins.manifest.json）决定所有电脑该装哪些、哪些该开，而勾选就在这个面板里：每行「装」「开」两个勾，勾完直接写清单、不自动提交。然后一个「按清单补齐」照单执行——装缺的（自己的走本机仓库 link，别人家的按包名从 npm 装）、该开的开、该关的关。不比较版本、不卸载、不点就不动。"
+        "en": "Git is the source of truth. Three buttons: compare this machine (installed, running) against the list committed in Git; pull from Git and make this machine match it (install, switch on, switch off — never uninstall); push this machine to Git (write the list, commit that one file, push). No version comparison, nothing automatic.",
+        "zh": "清单以 Git 为准，三个按钮：检查并对比（本机装了哪些、开着哪些，跟 Git 清单逐条比）；拉取 Git 配置（git pull 后照清单装缺的、开该开的、关该关的，从不卸载）；推送到 Git（本机实况写成清单，只提交这一个文件并推送）。不比较版本，没有后台动作。"
       },
       "repository": {
         "url": "https://github.com/czm233/my-dsharness-plugin",
@@ -147,6 +147,16 @@
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
             "commit": "62275366506788e443f68432e10fc130c300c9ba",
+            "path": "plugin-sync"
+          }
+        },
+        {
+          "version": "2.0.0",
+          "publishTimestamp": 1797165319,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "28d3a0ad64aa8cf160c21dad3ba9bf9c854a9d0d",
             "path": "plugin-sync"
           }
         }
