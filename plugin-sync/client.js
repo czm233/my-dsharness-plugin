@@ -1,10 +1,13 @@
 // Browser half of 插件同步 (plugin-sync): one section in Settings.
 //
-// It shows the list against this machine (GET /api/plugin-sync/status) and has
-// one button: 按清单补齐 (POST /api/plugin-sync/apply), which installs what is
-// missing, switches the rest on or off, and then asks pnpm to rebuild the
-// profile. There is no version column and no push: the plugin market owns
-// updates, and the list is edited by hand and committed like any other file.
+// The list decides what every machine installs and runs, and this page is where
+// that decision is made: every row has two boxes — 装 (put it on the list) and
+// 开 (should it run). Ticking a box writes plugins.manifest.json through
+// POST /api/plugin-sync/decide; nothing is committed automatically.
+//
+// The one button 按清单补齐 then does the work on this machine: install what is
+// missing (this repo as links, third-party from npm), switch on and off, and ask
+// pnpm to rebuild the profile.
 
 window.__ModuleLoader__.load({
   id: '@local/plugin-sync',
@@ -16,6 +19,7 @@ window.__ModuleLoader__.load({
     const NS = 'pluginSync'
     const STATUS_URL = '/api/plugin-sync/status'
     const APPLY_URL = '/api/plugin-sync/apply'
+    const DECIDE_URL = '/api/plugin-sync/decide'
     const LOG_URL = '/api/plugin-sync/log'
 
     function trail(event, extra) {
@@ -33,7 +37,6 @@ window.__ModuleLoader__.load({
       title: '插件同步',
       loading: '读取中…',
       noProfile: '找不到 profile：这台机器的 DSH 可能还没启动过。',
-      manifest: '清单',
       badgeOk: '与清单一致',
       badgePending: '有变化',
       apply: '按清单补齐',
@@ -41,6 +44,8 @@ window.__ModuleLoader__.load({
       empty: '清单是空的。',
       colPlugin: '插件',
       colSource: '来源',
+      colInstall: '装',
+      colRun: '开',
       colState: '状态',
       srcLocal: '本机仓库',
       srcNpm: 'npm',
@@ -48,15 +53,15 @@ window.__ModuleLoader__.load({
       stateMissing: '待安装',
       stateOff: '待打开',
       stateOn: '待关闭',
-      stateNopull: '仓库里没有',
+      stateUnlisted: '未列入',
       counts: '清单 {n} 个 · 一致 {ok} 个 · 待处理 {pending} 个',
+      saveFailed: '没写进清单：{error}',
     }
     const en = {
       nav: 'Plugin sync',
       title: 'Plugin sync',
       loading: 'Reading…',
       noProfile: 'No profile found: DSH may never have started on this machine.',
-      manifest: 'List',
       badgeOk: 'In sync',
       badgePending: 'Changes',
       apply: 'Follow the list',
@@ -64,6 +69,8 @@ window.__ModuleLoader__.load({
       empty: 'The list is empty.',
       colPlugin: 'Plugin',
       colSource: 'Source',
+      colInstall: 'Install',
+      colRun: 'Run',
       colState: 'State',
       srcLocal: 'This repo',
       srcNpm: 'npm',
@@ -71,8 +78,9 @@ window.__ModuleLoader__.load({
       stateMissing: 'to install',
       stateOff: 'to switch on',
       stateOn: 'to switch off',
-      stateNopull: 'not in this checkout',
+      stateUnlisted: 'not listed',
       counts: '{n} listed · {ok} in sync · {pending} to do',
+      saveFailed: 'Not written to the list: {error}',
     }
 
     const CSS = `
@@ -86,8 +94,11 @@ window.__ModuleLoader__.load({
       .ps_table { width: 100%; border-collapse: collapse; }
       .ps_table th, .ps_table td { text-align: left; padding: 4px 8px; border-bottom: 1px solid rgba(127,127,127,.18); }
       .ps_table th { font-weight: 500; opacity: .6; font-size: 12px; }
+      .ps_table td.box, .ps_table th.box { width: 34px; text-align: center; }
+      .ps_box { cursor: pointer; accent-color: var(--dsw-alias-link); }
+      .ps_box:disabled { cursor: default; opacity: .35; }
       .ps_st { font-size: 12px; }
-      .ps_st.missing, .ps_st.off, .ps_st.on, .ps_st.nopull { color: #c9842a; }
+      .ps_st.missing, .ps_st.off, .ps_st.on, .ps_st.unlisted { color: #c9842a; }
       .ps_st.ok { opacity: .65; }
       .ps_actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
       .ps_btn { padding: 4px 12px; border-radius: 6px; border: 1px solid rgba(127,127,127,.35); background: transparent; color: inherit; cursor: pointer; font-size: 13px; }
@@ -111,6 +122,7 @@ window.__ModuleLoader__.load({
       const [report, setReport] = useState(null)
       const [note, setNote] = useState('')
       const [busy, setBusy] = useState(false)
+      const [saving, setSaving] = useState('')
 
       const load = useCallback(async () => {
         try {
@@ -128,6 +140,38 @@ window.__ModuleLoader__.load({
         void load()
       }, [load])
 
+      const decide = useCallback(async (row, patch) => {
+        const next = {
+          key: row.key,
+          target: row.target,
+          dir: row.dir ?? null,
+          kind: row.kind,
+          install: patch.install ?? row.inList,
+          enabled: patch.enabled ?? row.enabled,
+        }
+        setSaving(row.key)
+        try {
+          const response = await fetch(DECIDE_URL, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(next),
+          })
+          const body = await response.json()
+          if (body?.ok === false) {
+            setNote(fill(tr('saveFailed'), { error: body.output ?? body.error ?? '' }))
+            return
+          }
+          trail('decide', { key: row.key, install: next.install, enabled: next.enabled })
+          setNote('')
+          if (body !== null && typeof body === 'object' && Array.isArray(body.decisions)) setReport(body)
+          else await load()
+        } catch (error) {
+          setNote(fill(tr('saveFailed'), { error: String(error) }))
+        } finally {
+          setSaving('')
+        }
+      }, [load, tr])
+
       const apply = useCallback(async () => {
         setBusy(true)
         setNote(tr('applying'))
@@ -137,7 +181,6 @@ window.__ModuleLoader__.load({
           trail('apply-done', {
             ok: body?.ok ?? null,
             changed: Array.isArray(body?.changed) ? body.changed.length : 0,
-            skipped: Array.isArray(body?.skipped) ? body.skipped.length : 0,
           })
           setNote(typeof body?.output === 'string' ? body.output : '')
           await load()
@@ -158,9 +201,9 @@ window.__ModuleLoader__.load({
             report.error === 'profile-missing' ? tr('noProfile') : String(report.error ?? '')))
       }
 
-      const rows = Array.isArray(report.rows) ? report.rows : []
+      const rows = Array.isArray(report.decisions) ? report.decisions : []
       const consistent = report.consistent === true
-      const counts = fill(zh.counts, {
+      const counts = fill(tr('counts'), {
         n: report.manifestCount ?? 0,
         ok: report.summary?.ok ?? 0,
         pending: report.pending ?? 0,
@@ -178,10 +221,28 @@ window.__ModuleLoader__.load({
             h('thead', null, h('tr', null,
               h('th', null, tr('colPlugin')),
               h('th', null, tr('colSource')),
+              h('th', { className: 'box' }, tr('colInstall')),
+              h('th', { className: 'box' }, tr('colRun')),
               h('th', null, tr('colState')))),
-            h('tbody', null, rows.map((row, index) => h('tr', { key: `${row.kind ?? 'x'}:${row.target ?? index}` },
+            h('tbody', null, rows.map((row) => h('tr', { key: row.key },
               h('td', null, String(row.target ?? '')),
               h('td', null, row.kind === 'npm' ? tr('srcNpm') : tr('srcLocal')),
+              h('td', { className: 'box' }, h('input', {
+                type: 'checkbox',
+                className: 'ps_box',
+                checked: row.inList === true,
+                disabled: saving === row.key,
+                'aria-label': `${tr('colInstall')} ${row.target}`,
+                onChange: (event) => { void decide(row, { install: event.target.checked, enabled: row.enabled }) },
+              })),
+              h('td', { className: 'box' }, h('input', {
+                type: 'checkbox',
+                className: 'ps_box',
+                checked: row.inList === true && row.enabled === true,
+                disabled: row.inList !== true || saving === row.key,
+                'aria-label': `${tr('colRun')} ${row.target}`,
+                onChange: (event) => { void decide(row, { install: true, enabled: event.target.checked }) },
+              })),
               h('td', null, h('span', { className: `ps_st ${row.state ?? ''}` }, tr(`state${String(row.state ?? '').replace(/^./, (c) => c.toUpperCase())}`))))))),
         h('div', { className: 'ps_actions' },
           h('button', { type: 'button', className: 'ps_btn', disabled: busy || consistent, onClick: () => { void apply() } }, tr('apply'))),
@@ -219,7 +280,7 @@ window.__ModuleLoader__.load({
             .then((response) => response.json())
             .then((body) => trail('status-probe', {
               ok: body?.ok !== false,
-              rows: body?.rows?.length ?? -1,
+              rows: body?.decisions?.length ?? -1,
               pending: body?.pending ?? null,
             }))
             .catch((error) => trail('status-probe', { ok: false, error: String(error).slice(0, 200) }))

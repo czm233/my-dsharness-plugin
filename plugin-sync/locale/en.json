@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Plugin sync",
-    "description": "One list (plugins.manifest.json at the repo root) decides which plugins every machine should have and which should run. The settings page only shows the difference and one button follows the list: install what is missing (this repo as links, third-party from npm), switch on and off. Versions are never compared — the plugin market's Git source owns updates. Nothing is uninstalled and nothing runs on its own."
+    "description": "One list (plugins.manifest.json at the repo root) decides which plugins every machine installs and runs, and the ticking happens right here: two boxes per row, install and run, written straight into the list without committing anything. Then a single button follows it — install what is missing (this repo as links, third-party from npm), switch on and off. Versions are never compared: the plugin market's Git source owns updates. Nothing is uninstalled and nothing runs on its own."
   }
 }

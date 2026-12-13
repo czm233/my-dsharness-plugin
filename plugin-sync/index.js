@@ -18,7 +18,18 @@ import { appendFileSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { applyToDisk } from './lib/apply.mjs'
-import { REPO_ROOT, diff, planActions, readManifest, renderActions, scanProfile, scanRepo } from './lib/manifest.mjs'
+import {
+  REPO_ROOT,
+  applyDecision,
+  decisionRows,
+  diff,
+  planActions,
+  readManifest,
+  renderActions,
+  scanProfile,
+  scanRepo,
+  writeManifest,
+} from './lib/manifest.mjs'
 
 const LOG_DIR = join(homedir(), 'Library', 'Application Support', 'dsh-plugin-sync')
 const LOG_FILE = join(LOG_DIR, 'client-events.jsonl')
@@ -38,7 +49,9 @@ function json(status, body) {
 function buildReport() {
   const profile = scanProfile()
   if (!profile) return { ok: false, error: 'profile-missing', repoRoot: REPO_ROOT }
-  const report = diff({ manifest: readManifest(), repo: scanRepo(), profile })
+  const manifest = readManifest()
+  const repo = scanRepo()
+  const report = diff({ manifest, repo, profile })
   const plan = planActions(report.rows)
   return {
     ok: true,
@@ -48,6 +61,7 @@ function buildReport() {
     summary: report.summary,
     pending: report.pending,
     rows: report.rows,
+    decisions: decisionRows({ manifest, repo, profile }),
     plan: {
       install: plan.install.map((row) => row.target),
       enable: plan.enable.map((row) => row.target),
@@ -57,6 +71,30 @@ function buildReport() {
     actions: renderActions(report),
     manifestCount: report.manifest.plugins.length,
   }
+}
+
+/**
+ * Record one decision from the panel into plugins.manifest.json. This never
+ * commits: the list is a tracked file, the user decides when it goes into git.
+ */
+function runDecide(body) {
+  const target = typeof body?.target === 'string' ? body.target.trim() : ''
+  if (target.length === 0) return { ok: false, output: '缺少插件名。' }
+  const decision = {
+    key: typeof body?.key === 'string' && body.key.length > 0
+      ? body.key
+      : typeof body?.dir === 'string' && body.dir.length > 0 ? `dir:${body.dir}` : `pkg:${target}`,
+    target,
+    dir: typeof body?.dir === 'string' && body.dir.length > 0 ? body.dir : null,
+    kind: body?.kind === 'npm' ? 'npm' : 'local',
+    install: body?.install === true,
+    enabled: body?.enabled !== false,
+  }
+  const manifest = readManifest()
+  const next = applyDecision({ manifest, decision })
+  writeManifest(next)
+  trace('decide', { key: decision.key, install: decision.install, enabled: decision.enabled, count: next.plugins.length })
+  return { ok: true, manifestCount: next.plugins.length }
 }
 
 async function runApply() {
@@ -83,6 +121,18 @@ export function apply(ctx) {
         methods: ['POST'],
         requestBody: 'none',
         fetch: () => runApply().then((body) => json(200, body)),
+      },
+      {
+        path: '/api/plugin-sync/decide',
+        methods: ['POST'],
+        requestBody: 'buffered',
+        fetch: (request) => request.json()
+          .then((body) => {
+            const result = runDecide(body)
+            if (result.ok === false) return json(400, result)
+            return json(200, { ...result, ...buildReport() })
+          })
+          .catch((error) => json(400, { ok: false, output: String(error?.message ?? error) })),
       },
       {
         path: '/api/plugin-sync/log',

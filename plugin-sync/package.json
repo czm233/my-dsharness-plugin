@@ -1,9 +1,9 @@
 {
   "name": "@local/plugin-sync",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
-  "description": "插件同步：把仓库根 plugins.manifest.json 当作所有电脑「该装哪些插件、哪些该开」的唯一清单。设置页列出清单与本机的差异，一个「按清单补齐」装缺的（自己的用 link，别人家的用 npm）、该开的开、该关的关，再从不动版本——升级交给 DSH 插件市场的 Git 源。没有任何后台或自动执行。",
+  "description": "插件同步：一份清单（仓库根 plugins.manifest.json）决定所有电脑该装哪些插件、哪些该开。设置页每行两个勾——装、开——直接写清单，且只写文件不提交；勾完点「按清单补齐」就照清单执行：装缺的（自己的走 link，别人家的走 npm）、该开的开、该关的关。不比较版本（升级交给插件市场的 Git 源），不卸载，不点就不动。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

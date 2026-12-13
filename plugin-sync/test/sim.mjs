@@ -11,7 +11,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   REPO_ROOT,
+  applyDecision,
   applyPlanToProfile,
+  decisionRows,
+  writeManifest,
   bundleKeysFor,
   diff,
   planActions,
@@ -231,8 +234,8 @@ const fakeChild = {
 const host = await import('../index.js')
 host.apply({ inject: (_services, callback) => callback(fakeChild) })
 
-check('the host registers three routes and no push route', () => {
-  assert.deepEqual(routes.map((r) => r.path), ['/api/plugin-sync/status', '/api/plugin-sync/apply', '/api/plugin-sync/log'])
+check('the host registers four routes and no push route', () => {
+  assert.deepEqual(routes.map((r) => r.path), ['/api/plugin-sync/status', '/api/plugin-sync/apply', '/api/plugin-sync/decide', '/api/plugin-sync/log'])
   assert.ok(!routes.some((r) => r.path.includes('push')))
 })
 
@@ -249,7 +252,7 @@ check('status answers with rows, counts and an action sheet', () => {
   assert.ok(Array.isArray(statusBody.plan.install))
 })
 
-check('every row carries exactly the four fields the panel renders', () => {
+check('every row carries exactly the fields the plan renders', () => {
   for (const row of statusBody.rows) {
     assert.ok(typeof row.target === 'string' && row.target.length > 0, JSON.stringify(row))
     assert.ok(row.kind === 'local' || row.kind === 'npm', row.kind)
@@ -267,7 +270,7 @@ check('this machine answers in sync, which is what the button would report', () 
 check('the panel has one button and no push path left', () => {
   const source = readFileSync(join(REPO_ROOT, 'plugin-sync', 'client.js'), 'utf8')
   assert.ok(!/PUSH_URL|plugin-sync\/push|推上去/.test(source))
-  for (const state of ['ok', 'missing', 'off', 'on', 'nopull']) {
+  for (const state of ['ok', 'missing', 'off', 'on', 'unlisted']) {
     assert.ok(source.includes(`state${state[0].toUpperCase()}${state.slice(1)}:`), state)
   }
 })
@@ -278,6 +281,101 @@ check('both locales describe the simplified plugin', () => {
     assert.ok(dict.meta.title.length > 0)
     assert.match(dict.meta.description, /npm/)
   }
+})
+
+/* ---------- the list is edited from the panel ---------- */
+
+const decisions = decisionRows({
+  manifest: manifest([{ target: '@local/alpha', kind: 'local', dir: 'alpha' }]),
+  repo,
+  profile: profile({ '@local/alpha': 'link:/x/alpha', '@local/beta': 'link:/x/beta' }, ['@local/alpha', '@local/beta']),
+})
+
+check('a listed and running plugin is ok, an installed one not listed is unlisted', () => {
+  const alpha = decisions.find((row) => row.target === '@local/alpha')
+  const beta = decisions.find((row) => row.target === '@local/beta')
+  assert.equal(alpha.state, 'ok')
+  assert.equal(alpha.inList, true)
+  assert.equal(beta.inList, false)
+  assert.equal(beta.state, 'unlisted')
+  assert.equal(beta.installed, true)
+})
+
+check('a repo plugin neither listed nor installed still gets a row', () => {
+  const ghost = decisionRows({
+    manifest: manifest([]),
+    repo: [{ name: '@local/ghost', dir: 'ghost' }],
+    profile: profile({}, []),
+  })
+  assert.equal(ghost.length, 1)
+  assert.equal(ghost[0].inList, false)
+  assert.equal(ghost[0].installed, false)
+})
+
+check('unchecking 装 removes the entry and nothing else', () => {
+  const before = manifest([
+    { target: '@local/alpha', kind: 'local', dir: 'alpha' },
+    { target: '@local/beta', kind: 'local', dir: 'beta' },
+  ])
+  const after = applyDecision({ manifest: before, decision: { key: 'dir:alpha', target: '@local/alpha', dir: 'alpha', kind: 'local', install: false } })
+  assert.deepEqual(after.plugins.map((p) => p.target), ['@local/beta'])
+  assert.equal(before.plugins.length, 2, 'the input list is left alone')
+})
+
+check('checking 装 adds a local entry with its directory', () => {
+  const after = applyDecision({
+    manifest: manifest([]),
+    decision: { key: 'dir:beta', target: '@local/beta', dir: 'beta', kind: 'local', install: true, enabled: true },
+  })
+  assert.deepEqual(after.plugins, [{ target: '@local/beta', kind: 'local', dir: 'beta' }])
+})
+
+check('checking 装 off writes enabled:false, checking it on drops the flag', () => {
+  const off = applyDecision({
+    manifest: manifest([]),
+    decision: { key: 'pkg:dsh-mermaid', target: 'dsh-mermaid', dir: null, kind: 'npm', install: true, enabled: false },
+  })
+  assert.deepEqual(off.plugins, [{ target: 'dsh-mermaid', kind: 'npm', enabled: false }])
+  const on = applyDecision({ manifest: off, decision: { key: 'pkg:dsh-mermaid', target: 'dsh-mermaid', dir: null, kind: 'npm', install: true, enabled: true } })
+  assert.deepEqual(on.plugins, [{ target: 'dsh-mermaid', kind: 'npm' }])
+})
+
+check('rewriting keeps every other entry in place', () => {
+  const before = manifest([
+    { target: '@local/alpha', kind: 'local', dir: 'alpha' },
+    { target: 'dsh-mermaid', kind: 'npm' },
+  ])
+  const after = applyDecision({ manifest: before, decision: { key: 'pkg:dsh-mermaid', target: 'dsh-mermaid', dir: null, kind: 'npm', install: true, enabled: false } })
+  assert.deepEqual(after.plugins[0], { target: '@local/alpha', kind: 'local', dir: 'alpha' })
+  assert.equal(after.plugins[1].enabled, false)
+})
+
+check('writeManifest lands a parseable file and stamps updatedAt', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'plugin-sync-list-'))
+  writeFileSync(join(dir, 'package.json'), '{}')
+  const written = writeManifest(manifest([{ target: 'dsh-mermaid', kind: 'npm', enabled: false }]), dir)
+  assert.equal(written.plugins.length, 1)
+  const onDisk = JSON.parse(readFileSync(join(dir, 'plugins.manifest.json'), 'utf8'))
+  assert.equal(onDisk.format, 1)
+  assert.equal(typeof onDisk.updatedAt, 'string')
+  assert.deepEqual(onDisk.plugins, [{ target: 'dsh-mermaid', kind: 'npm', enabled: false }])
+  assert.deepEqual(readManifest(dir).plugins, onDisk.plugins)
+})
+
+check('status carries the decision table the panel ticks', () => {
+  assert.ok(Array.isArray(statusBody.decisions))
+  assert.equal(statusBody.decisions.length, statusBody.manifestCount)
+  for (const row of statusBody.decisions) {
+    for (const field of ['key', 'target', 'inList', 'enabled', 'installed', 'running', 'state']) {
+      assert.ok(field in row, `${field} missing on ${row.target}`)
+    }
+  }
+})
+
+check('the panel ticks two boxes per row and posts them to /decide', () => {
+  const source = readFileSync(join(REPO_ROOT, 'plugin-sync', 'client.js'), 'utf8')
+  assert.ok(source.includes('/api/plugin-sync/decide'))
+  assert.ok((source.match(/type: 'checkbox'/g) ?? []).length === 2)
 })
 
 console.log(`\n${checks} checks passed`)

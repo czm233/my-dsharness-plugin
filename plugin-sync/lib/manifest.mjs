@@ -8,7 +8,7 @@
 // be on. Nothing here compares versions: the plugin market already reports
 // updates for the Git source, so "newer" is simply "installed".
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -255,4 +255,113 @@ export function renderActions({ rows }) {
   for (const row of plan.skipped) lines.push(`- 跳过 ${row.target}（本机仓库里没有这个目录，先 git pull）`)
   if (lines.length === 0) return '已经和清单一致。'
   return lines.join('\n')
+}
+/* ---------- decisions: the list is edited from the panel ---------- */
+
+/** Identity of a list entry: the repo directory for this repo's plugins, else the package name. */
+export function entryKey(entry) {
+  return typeof entry.dir === 'string' && entry.dir.length > 0 ? `dir:${entry.dir}` : `pkg:${entry.target}`
+}
+
+/**
+ * Everything the user can decide about, in one table: listed plugins, plugins
+ * installed here but not listed, and repo plugins neither listed nor installed.
+ *
+ * `inList` is the 装 checkbox, `enabled` the 开 checkbox (only meaningful once
+ * the plugin is listed), `state` is what following the list would change.
+ */
+export function decisionRows({ manifest = readManifest(), repo = scanRepo(), profile = scanProfile() } = {}) {
+  if (!profile) return null
+  const byName = new Map(repo.map((p) => [p.name, p]))
+  const byDir = new Map(repo.map((p) => [p.dir, p]))
+  const rows = new Map()
+
+  const add = (row) => { if (!rows.has(row.key)) rows.set(row.key, row) }
+
+  for (const entry of manifest.plugins) {
+    const kind = entry.kind === 'npm' ? 'npm' : 'local'
+    const dir = typeof entry.dir === 'string' ? entry.dir : null
+    const plugin = kind === 'local' ? ((dir === null ? null : byDir.get(dir)) ?? byName.get(entry.target) ?? null) : null
+    const keys = plugin === null ? new Set([entry.target]) : bundleKeysFor(plugin.name, plugin.dir)
+    const running = listedInBundles(profile.bundles, keys)
+    add({
+      key: entryKey(entry),
+      target: plugin === null ? entry.target : plugin.name,
+      dir: plugin === null ? dir : plugin.dir,
+      kind,
+      inList: true,
+      enabled: entry.enabled !== false,
+      installed: depKeyFor(profile.deps, keys) !== null,
+      running,
+    })
+  }
+
+  for (const [dep, spec] of Object.entries(profile.deps)) {
+    if (dep.startsWith('@deepseek-ai/')) continue
+    const dir = dep.startsWith('@local/') ? dep.slice('@local/'.length) : null
+    // A repo plugin may be registered under its plain name (dsh-bark-notifications).
+    const plugin = dir === null ? byName.get(dep) ?? null : byDir.get(dir) ?? null
+    const key = plugin === null ? (dir === null ? `pkg:${dep}` : `dir:${dir}`) : `dir:${plugin.dir}`
+    if (rows.has(key)) continue
+    const keys = plugin === null ? new Set([dep]) : bundleKeysFor(plugin.name, plugin.dir)
+    const running = listedInBundles(profile.bundles, keys)
+    add({
+      key,
+      target: plugin === null ? dep : plugin.name,
+      dir: plugin === null ? null : plugin.dir,
+      kind: dir === null ? 'npm' : 'local',
+      inList: false,
+      enabled: running,
+      installed: true,
+      running,
+      spec: typeof spec === 'string' ? spec : null,
+    })
+  }
+
+  for (const plugin of repo) {
+    const key = `dir:${plugin.dir}`
+    if (rows.has(key)) continue
+    add({ key, target: plugin.name, dir: plugin.dir, kind: 'local', inList: false, enabled: true, installed: false, running: false })
+  }
+
+  const out = [...rows.values()].map((row) => {
+    let state
+    if (!row.inList) state = 'unlisted'
+    else if (!row.installed) state = 'missing'
+    else if (row.running === row.enabled) state = 'ok'
+    else state = row.enabled ? 'off' : 'on'
+    return { ...row, state }
+  })
+  out.sort((a, b) => (a.inList === b.inList ? a.target.localeCompare(b.target) : a.inList ? -1 : 1))
+  return out
+}
+
+/**
+ * Apply one decision to the list. Unchecking 装 only removes the entry — it
+ * never uninstalls anything; unchecking 开 writes `enabled: false`.
+ */
+export function applyDecision({ manifest, decision }) {
+  const plugins = Array.isArray(manifest?.plugins) ? manifest.plugins.map((p) => ({ ...p })) : []
+  const index = plugins.findIndex((entry) => entryKey(entry) === decision.key)
+  if (decision.install !== true) {
+    if (index >= 0) plugins.splice(index, 1)
+    return { format: manifest?.format ?? 1, plugins }
+  }
+  const entry = { target: decision.target, kind: decision.kind === 'npm' ? 'npm' : 'local' }
+  if (typeof decision.dir === 'string' && decision.dir.length > 0) entry.dir = decision.dir
+  if (decision.enabled === false) entry.enabled = false
+  if (index >= 0) plugins[index] = entry
+  else plugins.push(entry)
+  return { format: manifest?.format ?? 1, plugins }
+}
+
+/** Write the list back. The caller decides whether to commit it — this never runs git. */
+export function writeManifest(manifest, repoRoot = REPO_ROOT) {
+  const body = {
+    format: manifest?.format ?? 1,
+    updatedAt: new Date().toISOString(),
+    plugins: Array.isArray(manifest?.plugins) ? manifest.plugins : [],
+  }
+  writeFileSync(join(repoRoot, MANIFEST_REL), `${JSON.stringify(body, null, 2)}\n`, 'utf8')
+  return body
 }
