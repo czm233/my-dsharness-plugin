@@ -61,6 +61,12 @@ window.__ModuleLoader__.load({
       repo: '分支 {branch} · 领先 {ahead} · 落后 {behind}',
       repoDirty: ' · 清单有未提交改动',
       repoNoUpstream: ' · 没有上游分支',
+      workingCheck: '正在检查…',
+      workingPull: '正在拉取并应用…',
+      workingPush: '正在写入并推送…',
+      doneCheck: '已检查：本机 {local} 个 · Git {git} 个 · 待处理 {pending} 个',
+      failed: '失败：{error}',
+      noUpstream: '这个仓库没有上游分支，无法推送或拉取。',
     }
     const en = {
       nav: 'Plugin sync',
@@ -92,6 +98,12 @@ window.__ModuleLoader__.load({
       repo: 'branch {branch} · ahead {ahead} · behind {behind}',
       repoDirty: ' · list has uncommitted changes',
       repoNoUpstream: ' · no upstream branch',
+      workingCheck: 'Checking…',
+      workingPull: 'Pulling and applying…',
+      workingPush: 'Writing and pushing…',
+      doneCheck: 'Checked: {local} here · {git} in Git · {pending} to do',
+      failed: 'Failed: {error}',
+      noUpstream: 'This repository has no upstream branch, so there is nothing to push or pull.',
     }
 
     const CSS = `
@@ -114,6 +126,9 @@ window.__ModuleLoader__.load({
       .ps_btn:hover:not(:disabled) { border-color: var(--dsw-alias-link); color: var(--dsw-alias-link); }
       .ps_btn:disabled { opacity: .5; cursor: default; }
       .ps_note { opacity: .75; font-size: 12px; white-space: pre-wrap; }
+      .ps_note.run { opacity: .85; color: var(--dsw-alias-link); }
+      .ps_note.ok { opacity: .85; color: #2f9e57; }
+      .ps_note.err { opacity: .9; color: #c0563e; }
     `
 
     function fill(template, values) {
@@ -129,7 +144,7 @@ window.__ModuleLoader__.load({
     function Panel({ t }) {
       const tr = useCallback((key) => translate(t, key), [t])
       const [report, setReport] = useState(null)
-      const [note, setNote] = useState('')
+      const [note, setNote] = useState(null)
       const [busy, setBusy] = useState('')
 
       const load = useCallback(async () => {
@@ -138,8 +153,10 @@ window.__ModuleLoader__.load({
           const body = await response.json()
           if (body === null || typeof body !== 'object') throw new Error('unexpected status body')
           setReport(body)
+          return body
         } catch (error) {
           setReport({ ok: false, error: String(error) })
+          return null
         }
       }, [])
 
@@ -148,18 +165,35 @@ window.__ModuleLoader__.load({
         void load()
       }, [load])
 
+      const check = useCallback(async () => {
+        setBusy('check')
+        setNote({ text: tr('workingCheck'), kind: 'run' })
+        const body = await load()
+        setBusy('')
+        if (body === null || body.ok === false) {
+          setNote({ text: fill(tr('failed'), { error: body?.error ?? '' }), kind: 'err' })
+          return
+        }
+        trail('check-done', { local: body.localCount, git: body.gitCount, pending: body.pending })
+        setNote({
+          text: fill(tr('doneCheck'), { local: body.localCount ?? 0, git: body.gitCount ?? 0, pending: body.pending ?? 0 }),
+          kind: 'ok',
+        })
+      }, [load, tr])
+
       const call = useCallback(async (url, key) => {
         setBusy(key)
-        setNote(tr(key === 'pull' ? 'pulling' : 'pushing'))
+        setNote({ text: tr(key === 'pull' ? 'workingPull' : 'workingPush'), kind: 'run' })
         try {
           const response = await fetch(url, { method: 'POST' })
           const body = await response.json()
           trail(key, { ok: body?.ok ?? null, changed: Array.isArray(body?.changed) ? body.changed.length : 0 })
-          setNote(typeof body?.output === 'string' ? body.output : '')
+          const text = typeof body?.output === 'string' && body.output.length > 0 ? body.output : tr('workingCheck')
+          setNote({ text, kind: body?.ok === false ? 'err' : 'ok' })
           await load()
         } catch (error) {
           trail(`${key}-failed`, { error: String(error).slice(0, 200) })
-          setNote(String(error))
+          setNote({ text: fill(tr('failed'), { error: String(error) }), kind: 'err' })
         } finally {
           setBusy('')
         }
@@ -191,12 +225,25 @@ window.__ModuleLoader__.load({
       const localText = (row) => (row.installed ? (row.running ? tr('localOn') : tr('localOff')) : tr('localNone'))
       const gitText = (row) => (row.inGit ? (row.gitEnabled ? tr('localOn') : tr('localOff')) : tr('gitNone'))
 
+      const button = (key, label, onClick, extraDisabled) => h('button', {
+        type: 'button',
+        className: 'ps_btn',
+        disabled: busy !== '' || extraDisabled === true,
+        'aria-busy': busy === key ? 'true' : undefined,
+        onClick,
+      }, busy === key ? tr(`working${key[0].toUpperCase()}${key.slice(1)}`) : tr(label))
+
       return h('div', { className: 'ps_wrap' },
         h('div', { className: 'ps_head' },
           h('span', { className: 'ps_title' }, tr('title')),
           h('span', { className: `ps_badge ${consistent ? 'ok' : 'pending'}` },
             consistent ? tr('badgeOk') : tr('badgePending')),
           h('span', { className: 'ps_counts' }, counts)),
+        h('div', { className: 'ps_actions' },
+          button('check', 'check', () => { void check() }),
+          button('pull', 'pull', () => { void call(PULL_URL, 'pull') }),
+          button('push', 'push', () => { void call(PUSH_URL, 'push') }, report.gitSource !== 'git')),
+        note === null ? null : h('div', { className: `ps_note ${note.kind}` }, note.text),
         h('div', { className: 'ps_repo' }, repoLine),
         rows.length === 0
           ? h('div', { className: 'ps_note' }, tr('empty'))
@@ -211,12 +258,7 @@ window.__ModuleLoader__.load({
               h('td', null, localText(row)),
               h('td', null, gitText(row)),
               h('td', null, h('span', { className: `ps_st ${row.state ?? ''}` },
-                tr(`state${String(row.state ?? '').replace(/^./, (c) => c.toUpperCase())}`))))))),
-        h('div', { className: 'ps_actions' },
-          h('button', { type: 'button', className: 'ps_btn', disabled: busy !== '' || report.gitSource !== 'git', onClick: () => { void call(PUSH_URL, 'push') } }, tr('push')),
-          h('button', { type: 'button', className: 'ps_btn', disabled: busy !== '', onClick: () => { void call(PULL_URL, 'pull') } }, tr('pull')),
-          h('button', { type: 'button', className: 'ps_btn', disabled: busy !== '', onClick: () => { void load() } }, tr('check'))),
-        note.length > 0 ? h('div', { className: 'ps_note' }, note) : null)
+                tr(`state${String(row.state ?? '').replace(/^./, (c) => c.toUpperCase())}`))))))))
     }
 
     // Error boundary: one broken render must not take the settings page down.

@@ -269,6 +269,14 @@ check('the panel has exactly the three buttons and no tick boxes', () => {
   assert.ok(!source.includes("type: 'checkbox'"))
 })
 
+check('the buttons sit above the table and report their own progress', () => {
+  const source = readFileSync(join(REPO_ROOT, 'plugin-sync', 'client.js'), 'utf8')
+  assert.ok(source.indexOf("className: 'ps_actions'") < source.indexOf("className: 'ps_table'"), 'buttons must render before the table')
+  assert.ok(source.includes("aria-busy"))
+  for (const key of ['workingCheck', 'workingPull', 'workingPush']) assert.ok(source.includes(key), key)
+  assert.ok(source.includes("note.kind"), 'the result line carries a state class')
+})
+
 check('no version comparison survives in the module', () => {
   const source = readFileSync(join(REPO_ROOT, 'plugin-sync', 'lib', 'manifest.mjs'), 'utf8')
   assert.ok(!/compareVersions|outdated|repoVersion|localVersion/.test(source))
