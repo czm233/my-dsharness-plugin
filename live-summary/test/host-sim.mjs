@@ -117,10 +117,9 @@ eventsById.set('s1', [userEvent('修一下登录重试'), turnStart(2), assistan
 const enable = await routes.get('/api/live-summary/enable').fetch(post('/api/live-summary/enable', { sessionId: 's1' }))
 const enabled = await enable.json()
 check('enable returns a live record', enabled.enabled === true && enabled.loading === false)
-check('enable keeps no summary yet', enabled.now === '')
+check('enable already carries the first summary', enabled.now === '正在跑测试', JSON.stringify(enabled))
 
 await settle()
-check('opening starts the summary right away', llmCalls >= 1, String(llmCalls))
 const seeded = await getState('s1')
 await advance(1600)
 check('seed sees the running turn', seeded.running === true, JSON.stringify(seeded))

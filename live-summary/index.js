@@ -208,7 +208,7 @@ export function apply(ctx) {
       record.lastEventAt = Date.now()
       record.nextAt = 0
       trace('seed', { id: record.id, running: folded.running, lines: folded.lines.length })
-      void refresh(record, folded)
+      await refresh(record, folded)
     } catch (error) {
       record.seedRetryAt = Date.now() + RETRY
       trace('seed-failed', { id: record.id, error: String(error?.message ?? error) })
@@ -327,7 +327,7 @@ export function apply(ctx) {
         }
         records.set(id, record)
         saveEnabled()
-        void seed(record)
+        await seed(record)
         trace('enable', { id })
       }
       return json(200, stateOf(record))
@@ -352,7 +352,7 @@ export function apply(ctx) {
       if (record === undefined) return json(404, { error: '这个会话没有开实时总结' })
       if (!record.loading) {
         record.nextAt = 0
-        void refresh(record)
+        await refresh(record)
       }
       return json(200, stateOf(record))
     }, 'live-summary: refresh route')

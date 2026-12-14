@@ -19,7 +19,6 @@ window.__ModuleLoader__.load({
     const WIDTH = 348
     const GAP = 16
     const POLL_MS = 1500
-    const FAST_MS = 400
 
     const zh = {
       'menu.open': '实时总结',
@@ -404,17 +403,14 @@ window.__ModuleLoader__.load({
         if (sessionId === null) return undefined
         let alive = true
         let timer = 0
-        let tries = 0
         const poll = async () => {
           if (!alive) return
-          tries += 1
           const model = resolveSessionModel(ctx, sessionId)
           const query = new URLSearchParams({ session: sessionId })
           if (model !== null) {
             query.set('provider', model.provider)
             query.set('model', model.model)
           }
-          let fast = tries < 10
           try {
             const response = await fetch(`${STATE_URL}?${query.toString()}`, { headers: { accept: 'application/json' } })
             if (!response.ok) throw new Error(`HTTP ${response.status}`)
@@ -424,14 +420,13 @@ window.__ModuleLoader__.load({
               if (!enabling.has(sessionId)) { closeCard(sessionId); return }
             } else {
               patchCard(sessionId, { state: data, pollError: null })
-              if (data?.loading !== true && typeof data?.now === 'string' && data.now.length > 0) fast = false
             }
           } catch (error) {
             if (!alive) return
             patchCard(sessionId, { pollError: String(error?.message ?? error) })
           }
           if (!alive) return
-          timer = window.setTimeout(() => { void poll() }, fast ? FAST_MS : POLL_MS)
+          timer = window.setTimeout(() => { void poll() }, POLL_MS)
         }
         void poll()
         return () => { alive = false; window.clearTimeout(timer) }
@@ -554,7 +549,11 @@ window.__ModuleLoader__.load({
               method: 'POST',
               headers: { 'content-type': 'application/json' },
               body: JSON.stringify({ sessionId }),
-            }).catch(() => {})
+            }).then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
+              .then((data) => {
+                if (data?.enabled === true) patchCard(sessionId, { state: data, pollError: null })
+              })
+              .catch(() => {})
           },
         }, h(RefreshIcon)),
         h('button', {
