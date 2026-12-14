@@ -687,6 +687,8 @@ Host 一死，客户端所有 RPC 全部静默失败，用户看到的就是「�
 
 **内核缺口（未修，需官方）**：取消只有「请求」一档，没有「超时宣判」——超过 N 秒没动静就该由宿主当场判这一轮结束，后台等待自生自灭。见 #41 的规则形态。
 
+**已并入自用 fork（2026-12-14）**：用户换成 `czm233/czm-doyourweb`（本机 `/Users/czm/githubProject/czm-doyourweb`）后，补丁正式进了源码，不再只改 `lib/host.js`：新增 `src/timeout.js`（`boundedWait` + `STOP_TIMEOUT_MS=8s`），`src/bridge.js` 的 `page()`/断开清理、`src/host.js` 的七个工具入口与初始上下文读取全部改为有上限并跟随 signal，提交 `5e5e391`（版本 0.2.11）。顺带修掉旧补丁的一个隐性缺陷：`bridge.js` 里引用的是 `this.stopTimeoutMs`，而该字段当时只定义在 `BrowserEngine` 上 → 桥接侧超时值为 `undefined`，`setTimeout(…, undefined)` 退化成 0ms，一旦碰上正在清理的标签就立刻报「清理没有结束」。现在 `BrowserBridge` 构造参数自带 `stopTimeoutMs`。门禁：`node --test test/timeout.test.mjs` + `test/bridge.test.mjs` 的「cleanup 永不返回也不挂回合」用例。**`patches/` 与 `scripts/apply-doyourweb-stop-timeout.sh` 自此只对 npm 版 0.2.9 有意义**，fork 版本重装/重建不需要再打。
+
 ## 43. 「施工演示」做成了成品回放：用户要的是边做边演，看到的是一次演完就静止（2026-12-10，swarm-demo 0.1.0→0.2.0）
 
 **现象**：0.1.0 装上后，用户打开演示页只看到「一个已经建好的网站被光标演了一遍」，演完就结束；再改代码没有任何反应。用户的原话：「我想让他边做边演示，他都做不到。」
