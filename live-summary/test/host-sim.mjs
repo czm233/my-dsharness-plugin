@@ -120,6 +120,7 @@ check('enable returns a live record', enabled.enabled === true && enabled.loadin
 check('enable keeps no summary yet', enabled.now === '')
 
 await settle()
+check('opening starts the summary right away', llmCalls >= 1, String(llmCalls))
 const seeded = await getState('s1')
 await advance(1600)
 check('seed sees the running turn', seeded.running === true, JSON.stringify(seeded))

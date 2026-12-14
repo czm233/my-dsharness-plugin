@@ -206,19 +206,20 @@ export function apply(ctx) {
       record.running = folded.running
       record.task = folded.task
       record.lastEventAt = Date.now()
-      record.nextAt = Date.now() + 1500
+      record.nextAt = 0
       trace('seed', { id: record.id, running: folded.running, lines: folded.lines.length })
+      void refresh(record, folded)
     } catch (error) {
       record.seedRetryAt = Date.now() + RETRY
       trace('seed-failed', { id: record.id, error: String(error?.message ?? error) })
     }
   }
 
-  async function refresh(record) {
+  async function refresh(record, preloaded = null) {
     if (record.loading) return
     record.loading = true
     try {
-      const folded = foldSession(await readEvents(record.id))
+      const folded = preloaded === null ? foldSession(await readEvents(record.id)) : preloaded
       record.running = folded.running
       record.task = folded.task
       if (folded.lines.length === 0) {
@@ -349,7 +350,10 @@ export function apply(ctx) {
       const id = typeof body?.sessionId === 'string' ? body.sessionId : ''
       const record = records.get(id)
       if (record === undefined) return json(404, { error: '这个会话没有开实时总结' })
-      if (!record.loading) record.nextAt = Date.now()
+      if (!record.loading) {
+        record.nextAt = 0
+        void refresh(record)
+      }
       return json(200, stateOf(record))
     }, 'live-summary: refresh route')
 
