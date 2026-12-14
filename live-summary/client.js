@@ -122,6 +122,7 @@ window.__ModuleLoader__.load({
     const listeners = new Set()
     let state = { cards: new Map(), version: 0 }
     const enabling = new Set()
+    const disabling = new Set()
 
     function emit() {
       state = { ...state, version: state.version + 1 }
@@ -237,11 +238,12 @@ window.__ModuleLoader__.load({
 
     function disableSession(sessionId) {
       dropCard(sessionId)
+      disabling.add(sessionId)
       void fetch(DISABLE_URL, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ sessionId }),
-      }).catch(() => {})
+      }).catch(() => {}).finally(() => { disabling.delete(sessionId) })
       trail('card-close', { sessionId })
     }
 
@@ -311,7 +313,7 @@ window.__ModuleLoader__.load({
           try {
             const data = await readState(ctx, sessionId)
             if (!alive) return
-            if (data?.enabled === true) {
+            if (data?.enabled === true && !disabling.has(sessionId)) {
               if (cardOf(sessionId) === null) putCard(sessionId, { state: data, pollError: null })
               return
             }
