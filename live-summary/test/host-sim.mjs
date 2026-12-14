@@ -103,12 +103,17 @@ const userEvent = (text, seq = 1) => ({
   type: 'user/message', seq, surfaceOp: 'append',
   data: { content: [{ type: 'text', text }], source: { kind: 'user' } },
 })
-const turnStart = (seq) => ({ type: 'turn/start', seq, data: { turn: 1 } })
-const turnEnd = (seq) => ({ type: 'turn/end', seq, data: { turn: 1 } })
+const turnStart = (seq, time = Date.now()) => ({ type: 'turn/start', seq, time, data: { turn: 1 } })
+const turnEnd = (seq) => ({ type: 'turn/end', seq, time: Date.now(), data: { turn: 1 } })
 const assistantEvent = (text, seq) => ({
   type: 'assistant/message', seq, surfaceOp: 'append',
   data: { message: { role: 'assistant', content: [{ type: 'text', text }] } },
 })
+eventsById.set('s2', [
+  userEvent('自动总结测试', 1),
+  turnStart(2, Date.now() - 61_000),
+  assistantEvent('正在跑一个超过一分钟的任务', 3),
+])
 
 check('routes registered', ['state', 'enable', 'disable', 'refresh', 'settings', 'log'].every((name) => routes.has(`/api/live-summary/${name}`)))
 check('state is off before enabling', (await getState('s1')).enabled === false)
@@ -183,6 +188,34 @@ check('state is off after disable', (await getState('s1')).enabled === false)
 const callsAfter = llmCalls
 await settle()
 check('disabled sessions stop refreshing', llmCalls === callsAfter)
+
+const autoCalls = llmCalls
+handlers.get('session/event')({ header: { id: 's2' } }, turnStart(4))
+await settle()
+check('a fresh turn does not auto-enable', (await getState('s2')).enabled === false)
+
+handlers.get('session/event')({ header: { id: 's2' } }, turnStart(5, Date.now() - 61_000))
+await settle()
+check('a turn over a minute auto-enables the summary', (await getState('s2')).enabled === true)
+check('auto-enable starts a summary', llmCalls > autoCalls)
+
+await routes.get('/api/live-summary/disable').fetch(post('/api/live-summary/disable', { sessionId: 's2' }))
+await settle()
+check('a manual off is not undone in the same turn', (await getState('s2')).enabled === false)
+
+handlers.get('session/event')({ header: { id: 's2' } }, turnEnd(6))
+handlers.get('session/event')({ header: { id: 's2' } }, turnStart(7, Date.now() - 61_000))
+await settle()
+check('the next long turn auto-enables again', (await getState('s2')).enabled === true)
+
+handlers.get('session/event')({ header: { id: 's3' } }, turnStart(8, Date.now() - 30_000))
+handlers.get('session/event')({ header: { id: 's3' } }, turnEnd(9))
+await settle()
+check('a turn that ends before the minute stays off', (await getState('s3')).enabled === false)
+
+handlers.get('session/event')({ header: { id: 'sub', origin: 'subagent' } }, turnStart(10, Date.now() - 61_000))
+await settle()
+check('subagent turns do not auto-enable', (await getState('sub')).enabled === false)
 
 if (failures > 0) {
   console.log(`\n${failures} check(s) failed`)

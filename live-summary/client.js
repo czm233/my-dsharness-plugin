@@ -14,6 +14,7 @@ window.__ModuleLoader__.load({
     const LOG_URL = '/api/live-summary/log'
 
     const POLL_MS = 1500
+    const IDLE_POLL_MS = 4000
     const TOGGLE_EVENT = 'dsh-live-summary:toggle'
 
     const zh = {
@@ -294,6 +295,7 @@ window.__ModuleLoader__.load({
       const snap = useSyncExternalStore(subscribe, snapshot, snapshot)
       const card = snap.cards.get(sessionId) ?? null
       const [tick, setTick] = useState(0)
+      const active = card !== null
 
       useEffect(() => {
         const timer = window.setInterval(() => setTick((value) => value + 1), 300)
@@ -302,21 +304,24 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         if (typeof sessionId !== 'string' || sessionId.length === 0) return undefined
-        if (cardOf(sessionId) !== null) return undefined
+        if (active) return undefined
         let alive = true
-        void (async () => {
+        let timer = 0
+        const check = async () => {
           try {
             const data = await readState(ctx, sessionId)
             if (!alive) return
-            if (data?.enabled === true && cardOf(sessionId) === null) {
-              putCard(sessionId, { state: data, pollError: null })
+            if (data?.enabled === true) {
+              if (cardOf(sessionId) === null) putCard(sessionId, { state: data, pollError: null })
+              return
             }
           } catch {}
-        })()
-        return () => { alive = false }
-      }, [sessionId])
+          if (alive) timer = window.setTimeout(() => { void check() }, IDLE_POLL_MS)
+        }
+        void check()
+        return () => { alive = false; window.clearTimeout(timer) }
+      }, [sessionId, active])
 
-      const active = card !== null
       useEffect(() => {
         if (!active) return undefined
         if (typeof sessionId !== 'string' || sessionId.length === 0) return undefined

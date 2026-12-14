@@ -14,6 +14,7 @@ const RETRY = 30_000
 const SILENCE = 10 * 60_000
 const FIRST_DELAY = 3_000
 const TIMEOUT = 60_000
+const AUTO_AFTER = 60_000
 
 const DEFAULTS = { provider: '', model: '', maxTokens: 600 }
 
@@ -81,6 +82,7 @@ export function apply(ctx) {
   if (typeof ctx.inject !== 'function') return
 
   const records = new Map()
+  const autoTurns = new Map()
   let titleService
 
   const titleOf = (session) => {
@@ -104,6 +106,26 @@ export function apply(ctx) {
     trace('restore', { count: ids.length })
   }
 
+  const autoEligible = (session) => {
+    const header = session?.header
+    if (header?.origin === 'subagent') return false
+    if (Number(header?.delegationDepth) > 0) return false
+    return true
+  }
+
+  const modelHintFromEvents = (events) => {
+    let hint = null
+    for (const event of events) {
+      if (event?.type !== 'request/header') continue
+      const config = event.data?.header?.config
+      if (typeof config?.provider === 'string' && config.provider.length > 0
+        && typeof config?.model === 'string' && config.model.length > 0) {
+        hint = { provider: config.provider, model: config.model }
+      }
+    }
+    return hint
+  }
+
   function makeRecord(id) {
     return {
       id,
@@ -111,6 +133,7 @@ export function apply(ctx) {
       running: false,
       loading: false,
       seeded: false,
+      seeding: false,
       seedRetryAt: 0,
       error: null,
       data: null,
@@ -200,8 +223,13 @@ export function apply(ctx) {
   }
 
   async function seed(record) {
+    if (record.seeding) return
+    record.seeding = true
     try {
-      const folded = foldSession(await readEvents(record.id))
+      const events = await readEvents(record.id)
+      const hint = modelHintFromEvents(events)
+      if (record.modelHint === null && hint !== null) record.modelHint = hint
+      const folded = foldSession(events)
       record.seeded = true
       record.running = folded.running
       record.task = folded.task
@@ -212,6 +240,8 @@ export function apply(ctx) {
     } catch (error) {
       record.seedRetryAt = Date.now() + RETRY
       trace('seed-failed', { id: record.id, error: String(error?.message ?? error) })
+    } finally {
+      record.seeding = false
     }
   }
 
@@ -256,24 +286,40 @@ export function apply(ctx) {
     try {
       const id = session?.header?.id
       if (typeof id !== 'string' || id.length === 0) return
-      const record = records.get(id)
-      if (record === undefined) return
-      const title = titleOf(session)
-      if (title.length > 0) record.title = title
+      const now = Date.now()
       const type = event?.type
-      record.lastEventAt = Date.now()
+      const record = records.get(id)
+      if (record !== undefined) {
+        const title = titleOf(session)
+        if (title.length > 0) record.title = title
+        record.lastEventAt = now
+        if (type === 'turn/start') {
+          record.running = true
+          record.seeded = true
+          record.turns += 1
+          if (record.nextAt === 0) record.nextAt = now + FIRST_DELAY
+        } else if (type === 'turn/end') {
+          record.running = false
+          record.nextAt = now
+        }
+      }
       if (type === 'turn/start') {
-        record.running = true
-        record.seeded = true
-        record.turns += 1
-        if (record.nextAt === 0) record.nextAt = Date.now() + FIRST_DELAY
+        if (record === undefined && autoEligible(session)) {
+          autoTurns.set(id, { startedAt: Number.isFinite(event?.time) ? event.time : now })
+        } else {
+          autoTurns.delete(id)
+        }
       } else if (type === 'turn/end') {
-        record.running = false
-        record.nextAt = Date.now()
+        autoTurns.delete(id)
       }
     } catch (error) {
       trace('event-failed', { error: String(error?.stack ?? error) })
     }
+  })
+
+  ctx.on('session/disposed', (session) => {
+    const id = session?.header?.id
+    if (typeof id === 'string' && id.length > 0) autoTurns.delete(id)
   })
 
   const timer = setInterval(() => {
@@ -289,6 +335,19 @@ export function apply(ctx) {
         trace('silence', { id: record.id })
       }
       if (!record.loading && record.nextAt > 0 && now >= record.nextAt) void refresh(record)
+    }
+    for (const [id, turn] of autoTurns) {
+      if (records.has(id)) {
+        autoTurns.delete(id)
+        continue
+      }
+      if (now - turn.startedAt < AUTO_AFTER) continue
+      autoTurns.delete(id)
+      const record = makeRecord(id)
+      records.set(id, record)
+      saveEnabled()
+      trace('auto-enable', { id, waited: now - turn.startedAt })
+      void seed(record)
     }
   }, 1000)
   if (typeof ctx.effect === 'function') ctx.effect(() => () => clearInterval(timer), 'live-summary: tick')
@@ -320,6 +379,7 @@ export function apply(ctx) {
       if (id.length === 0) return json(400, { error: 'missing sessionId' })
       let record = records.get(id)
       if (record === undefined) {
+        autoTurns.delete(id)
         record = makeRecord(id)
         if (typeof body?.provider === 'string' && typeof body?.model === 'string'
           && body.provider.length > 0 && body.model.length > 0) {
@@ -338,6 +398,7 @@ export function apply(ctx) {
       try { body = await request.json() } catch { body = {} }
       const id = typeof body?.sessionId === 'string' ? body.sessionId : ''
       if (id.length === 0) return json(400, { error: 'missing sessionId' })
+      autoTurns.delete(id)
       records.delete(id)
       saveEnabled()
       trace('disable', { id })

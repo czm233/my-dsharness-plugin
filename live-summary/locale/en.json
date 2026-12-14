@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Live summary",
-    "description": "See what a long session is doing right now: right-click a session in the sidebar and turn on Live summary, and its Session panel gains a section that re-summarises every 30 seconds — what is happening now, what this task has finished, and whether anything is stuck. Right-click again to turn it off and the section disappears; sessions you never turned on show nothing and spend nothing. It only reads what happened after the task you last gave it, not the whole transcript; when the session stops and waits for you, the last result stays and shows how long it has been idle. Uses the session model by default, and can be pinned to a cheaper model in settings."
+    "description": "See what a long session is doing right now: right-click a session in the sidebar and turn on Live summary, and its Session panel gains a section that re-summarises every 30 seconds — what is happening now, what this task has finished, and whether anything is stuck. A turn that runs past one minute turns the section on automatically (subagent sessions excluded); right-click again to turn it off and the section disappears. It only reads what happened after the task you last gave it, not the whole transcript; when the session stops and waits for you, the last result stays and shows how long it has been idle. Uses the session model by default, and can be pinned to a cheaper model in settings."
   }
 }
