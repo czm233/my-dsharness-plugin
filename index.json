@@ -3287,7 +3287,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "commit": "6d6ce29033d06bd659418f882c475aa810f02a41",
+            "commit": "91f324056a254d92cfe106b28c8e6a61da62200a",
             "path": "live-summary"
           }
         }
