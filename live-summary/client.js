@@ -66,7 +66,7 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = `
- .ls_body{display:flex;flex-direction:column;gap:12px;padding:2px 2px 4px;
+ .ls_body{display:flex;flex-direction:column;gap:12px;padding:2px 6px 5px;
    color:var(--dsw-alias-label-primary);
    font:var(--dsw-font-xxs-12,12px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif)}
  .ls_now{display:flex;flex-direction:column;gap:5px;padding:10px 11px 11px;border-radius:10px;
