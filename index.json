@@ -3191,8 +3191,8 @@
         "zh": "实时总结"
       },
       "description": {
-        "en": "A small always-on card that says what a long session is doing right now: right-click a session in the sidebar to open it. Every 30 seconds it re-summarises the current task — what is happening now, what this task has finished, and whether anything is stuck. It only reads what happened after the task you last gave it, not the whole transcript; when the session stops and waits for you, the last result stays and shows how long it has been idle. Uses the session's own model by default, and can be pinned to a cheaper model in settings. Closing the card stops everything.",
-        "zh": "长会话里随时看得见它在干什么：在左侧会话列表里右键一个会话开启，会话区右侧沟槽浮出一张小卡片，每 30 秒重新总结一次——现在在做什么、这个任务已经做完什么、有没有卡住。只看你最后布置的那个任务之后的内容，不翻整段聊天记录；会话停下来等你输入时保留最后一次结果，并标出已空闲多久。默认用当前会话的模型，也可以在设置里固定成别的小模型。关闭卡片即完全停止，不在后台花钱。"
+        "en": "See what a long session is doing right now: right-click a session in the sidebar and turn on Live summary, and its Session panel gains a section that re-summarises every 30 seconds — what is happening now, what this task has finished, and whether anything is stuck. Right-click again to turn it off and the section disappears; sessions you never turned on show nothing and spend nothing. Uses the session model by default, and can be pinned to a cheaper model in settings.",
+        "zh": "长会话里随时看得见它在干什么：在左侧会话列表里右键一个会话，把「实时总结」打开，该会话的会话面板里就多出一节，每 30 秒重新总结一次——现在在做什么、这个任务已经做完什么、有没有卡住。再右键一次即关闭，面板里随之消失；没打开的会话不会显示，也不在后台花钱。默认用当前会话的模型，也可以在设置里固定成别的小模型。"
       },
       "repository": {
         "url": "https://github.com/czm233/my-dsharness-plugin",
@@ -3203,11 +3203,11 @@
         "keywords": [
           "dsh",
           "summary",
-          "floating",
-          "card",
           "session",
           "progress",
-          "live"
+          "live",
+          "panel",
+          "session-panel"
         ]
       },
       "versions": [
@@ -3268,6 +3268,16 @@
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
             "commit": "4170fe4b8f4ed00a1d82aacae0cb2b5deda3a9fe",
+            "path": "live-summary"
+          }
+        },
+        {
+          "version": "0.3.0",
+          "publishTimestamp": 1797220219,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "a1acf1ee8002697d4f34099eef412af9273136bd",
             "path": "live-summary"
           }
         }
