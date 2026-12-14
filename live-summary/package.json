@@ -1,9 +1,9 @@
 {
   "name": "@local/live-summary",
-  "version": "0.2.5",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "实时总结：从左栏会话右键开启，浮窗每 30 秒汇总「现在在做什么 / 已完成 / 卡点」，只看最后一个任务之后的过程。",
+  "description": "实时总结：在左侧会话右键开关，开启后该会话的会话面板出现「实时总结」一节，每 30 秒汇总「现在在做什么 / 已完成 / 卡点」，只看最后一个任务之后的过程。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
