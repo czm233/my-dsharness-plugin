@@ -1175,15 +1175,19 @@ async function openFor(payload) {
 export function apply(ctx) {
   ctx.inject(['sessionQuery', 'connection'], (child) => {
     child.effect(() => {
+      // requestBody is required (DSH 0.3.0-rc.2): without it the bridge hands the
+      // route a bodyless Request and serve() answers 400 before reading the envelope.
       const disposables = [
         child.connection.fetch.register({
           path: ROUTE,
           methods: ['POST'],
+          requestBody: 'buffered',
           fetch: (request) => serve(request),
         }),
         child.connection.fetch.register({
           path: ASSET_ROUTE,
           methods: ['GET'],
+          requestBody: 'buffered',
           fetch: (request) => serveAsset(request),
         }),
       ]

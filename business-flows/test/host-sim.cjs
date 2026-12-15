@@ -120,8 +120,23 @@ async function main() {
   const route = routes.get('POST /api/business-flows/rpc')
   ok(route !== undefined, 'rpc route registered')
 
+  // DSH 0.3.0-rc.2 hands an exact Fetch route a bodyless Request unless it declares
+  // requestBody: 'buffered'; the plugin then answers 400 before it reads the envelope.
+  for (const [key, exact] of routes) {
+    ok(exact.requestBody === 'buffered', `${key} declares requestBody: 'buffered'`)
+  }
+
+  /** The Request the DSH node:http bridge hands an exact route (http-bridge.ts). */
+  function bridgeRequest(route, method, envelope) {
+    const url = `http://PLACEHOLDER.example.com${route.path}`
+    const headers = { 'content-type': 'application/json' }
+    return route.requestBody === 'buffered'
+      ? new Request(url, { method, headers, body: JSON.stringify(envelope) })
+      : new Request(url, { method, headers, signal: new AbortController().signal })
+  }
+
   async function rpc(payload) {
-    const response = await route.fetch({ json: async () => ({ rpcId: 'sim', payload }) })
+    const response = await route.fetch(bridgeRequest(route, 'POST', { rpcId: 'sim', payload }))
     const body = await response.json()
     ok(body && typeof body === 'object' && body.type === 'server-response', 'rpc envelope')
     return body.result
