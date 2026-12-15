@@ -1,6 +1,6 @@
 {
   "name": "@local/czm-dsh-game-studio",
-  "version": "0.1.0-czm.1",
+  "version": "0.1.1-czm.1",
   "private": true,
   "description": "Describe a small 2D/3D game in one sentence, playtest in headless Chrome, swap in AI art, export WeChat Mini Games (< 4 MB), and publish to GitHub Pages. Forked from ZSeven-W/dsh-game-studio 0.1.0-rc.6 (MIT), maintained by czm233.",
   "license": "MIT",
@@ -70,7 +70,8 @@
     "setup:agy": "node scripts/install-hosts.mjs agy",
     "setup:grok": "node scripts/install-hosts.mjs grok",
     "setup:all": "node scripts/install-hosts.mjs all",
-    "verify:codex": "node scripts/install-hosts.mjs verify-codex"
+    "verify:codex": "node scripts/install-hosts.mjs verify-codex",
+    "verify:host-load": "node scripts/verify-host-load.mjs"
   },
   "dsh": {
     "bundle": {

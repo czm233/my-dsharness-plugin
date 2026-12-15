@@ -1,7 +1,23 @@
 // src/index.ts
 import { readFile as readFile13 } from "node:fs/promises";
 import { basename as basename6, relative as relative3 } from "node:path";
-import { defineTool } from "@deepseek-ai/dsh-tools";
+import { createRequire as createRequire4 } from "node:module";
+// DSH 把 @deepseek-ai/dsh-tools 内联进 app.asar，磁盘上的插件用裸包名解析不到，
+// 只能到宿主的加载上下文（asar 内）解析；解析失败直接报错，不静默降级。
+var require4 = createRequire4(import.meta.url);
+function resolveRuntimePackage(name, hostId) {
+  try {
+    return require4.resolve(name, { paths: [process.execPath, process.cwd()] });
+  } catch (error) {
+    throw new Error(
+      `[${hostId}] 无法从 DSH 宿主解析 ${name}：${error?.message ?? error}。` +
+        `插件必须与 DSH 桌面端同版本安装（当前 DSH 内联的是另一版本）；请重装本插件或升级 DSH。`,
+    );
+  }
+}
+var defineTool = require4(
+  resolveRuntimePackage("@deepseek-ai/dsh-tools", "czm-dsh-game-studio"),
+).defineTool;
 
 // src/assets.ts
 import { copyFile, readdir as readdir4, readFile as readFile7, rm as rm3 } from "node:fs/promises";
