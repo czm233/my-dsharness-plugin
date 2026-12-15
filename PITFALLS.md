@@ -712,3 +712,23 @@ Host 一死，客户端所有 RPC 全部静默失败，用户看到的就是「�
   3. **客户端脚本被进程内缓存**：`clientJs()` 把源码缓存在模块变量里，`remove_bundle`+`install_bundle` 复用同一模块实例 → 装回的还是旧脚本，改了等于没改。
 - 解法：首帧就把整页演一遍（时间预算 9s）；去掉阈值改时间预算（5s），超预算的部分直接摆上；客户端按 `mtime` 读文件；页面在后台时不排动画队列；客户端把 capture/first-open/settle/bump 上报到宿主落盘（`$TMPDIR/swarm-demo-report.log`），出问题时先看这份记录，不要靠猜。
 - 教训：**「有多少块」不是决定演不演的依据，「用户看不看得见」才是**；诊断链路必须由 AI 自己拿得到（上报落盘），不能靠用户的截图猜。
+
+## 45. DSH 0.3.0-rc.2：`connection.fetch.register` 不写 `requestBody` 就拿不到请求体，插件自己回 400（2026-12-15，business-flows 1.0.5→1.0.6）
+
+- **现象**：业务流程面板顶部「读取失败：transport failure for /api/business-flows/rpc: HTTP 400」；插件列表里它是启用且活跃的，没有崩溃日志。
+- **根因**（读的是当机 asar 里的源码 `dsh-client-connection/src/http-bridge.ts` + `rpc-host.ts`）：`/api` 的 node:http 桥先问路由 `requestBodyMode`，精确路由按自己登记的 `requestBody` 回答；既不是 `'buffered'` 也不是 `'streaming'` 时，桥构造出来的是一个**不带请求体**的 `Request`。业务流程两处 `fetch.register({ path, methods, fetch })` 没写 `requestBody`（`ConnectionFetchRoute` 里它是必填），于是 `serve()` 的 `request.json()` 抛错，走进自己的 `catch` 回 `400 body is not JSON`；客户端把非 2xx 一律报成 transport failure。
+- **判据**：精确路由上只有路由自己的 `fetch` 会回 400（其余分支是 401/403/404/413/415/500），看到 400 就去查该路由的 handler，不用怀疑登录态和网关。
+- **修法**：两处都补 `requestBody: 'buffered'`（GET 的截图路由同样要写）。当时全仓 25 处 `fetch.register` 只有这两处漏了。
+- **防回归**：`host-sim.cjs` 断言每个登记的路由都声明 `requestBody: 'buffered'`，并按桥的方式构造**真实 `Request`** 再喂给 handler（修前 exit 1，修后 exit 0）。旧用例喂的是带 `json()` 方法的假对象，永远发现不了这个问题。
+- 升级指南里没有这一条（当机 `docs/upgrade-guide/README.md` 搜 `requestBody` / `Fetch route` 为 0 条）。
+
+## 46. DSH 0.3 下重装 link 插件：`remove_bundle` 报 `bundle-in-use`，包被停在「已停用」（2026-12-15，business-flows 1.0.6）
+
+- **现象**：照 §3.5 的老流程 `remove_bundle` → `install_bundle` 重装，三步都没成：
+  1. `remove_bundle` 报 `bundle-in-use`，但 `changed: true`——取消选择已经落盘，包处于停用；
+  2. `install_bundle`（填仓库子目录）报 `already-installed`；
+  3. `set_bundle enabled:true` 把选择恢复了，但 `application: restart-required`、`restartReason: package-moved`；`set_plugin enabled:true` 同样 restart-required。
+- **根因**（`dsh-plugin-manager/src/index.ts` 的 `removeBundle`）：它先取消选择并重载，再检查该包的行是否还有活着的 fiber，有就抛 `bundle-in-use`。本次重载后那一行是 `enabled: true, fiberPhase: active`、`readOnlyReason: unaddressable`（行已不在任何 patch 层里，插件却还在跑旧代码），于是卡在半路。这个 fiber 为什么没被热替换掉**没查清**：HMR 的 `reconcileProfile` 会把改动过的模块换掉或标成 pending，具体走了哪条要看 Host 日志，而桌面版本机的 Host 日志没有落盘到文件。
+- **工具自带的指引**：原地改了文件要重载，用 `set_plugin enabled:true` 作用在它的行上；要装另一个版本才先 `remove_bundle`。所以 link 安装的自研插件改完 index.js/package.json，**先试 `set_plugin enabled:true`，不要一上来就 remove+install**。这条指引的热重载效果本次没验证到（已经先踩了 `bundle-in-use`，只能重启）。
+- **踩到 `bundle-in-use` 之后怎么收场**：`set_bundle enabled:true` 把选择恢复（该包会挪到 profile bundles 列表末尾，内容不变），然后**重启 DSH**；重启后从磁盘重新加载，装的是当前文件。
+- **对 §3.5 的影响**：那张表里「index.js/host.js/package.json → remove+install」是 DSH 0.3.0-rc.2 之前积累的经验，现在按上面这条走；表本身还没改。
