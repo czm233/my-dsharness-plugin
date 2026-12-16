@@ -1400,11 +1400,11 @@
       "versions": [
         {
           "version": "0.5.1",
-          "publishTimestamp": 1797391990,
+          "publishTimestamp": 1797392084,
           "source": {
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "commit": "19c79f188a238970aa844eeb26da1ddd42967416",
+            "commit": "5d7f727b7d3644efaa5044c8abd370c9e4b89853",
             "path": "side-chat"
           }
         },
