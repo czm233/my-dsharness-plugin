@@ -13,9 +13,8 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
-export const MANIFEST_FILE = join(REPO_ROOT, 'plugins.manifest.json')
 export const MANIFEST_REL = 'plugins.manifest.json'
+export const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 const SKIP_DIRS = new Set(['.git', '.dsh-backups', '.workflow-lite', 'scripts', 'node_modules'])
 
@@ -30,6 +29,96 @@ function readJson(file) {
   } catch {
     return null
   }
+}
+
+function isDirectory(dir) {
+  try {
+    return statSync(dir).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+function expandHome(value) {
+  return resolve(value.replace(/^~(?=$|[\\/])/, homedir()))
+}
+
+/** The nearest enclosing checkout, starting at `start` and walking up. */
+function repoAbove(start) {
+  let dir = resolve(start)
+  for (;;) {
+    if (isDirectory(dir) && existsSync(join(dir, '.git'))) return dir
+    const up = dirname(dir)
+    if (up === dir) return null
+    dir = up
+  }
+}
+
+/**
+ * Where the list's checkout is.
+ *
+ * This plugin is installed both ways: linked into the repo itself (its own
+ * location is inside the checkout), and from Git like any package (its location
+ * is a copy under the profile's node_modules, far from any checkout). So the
+ * repository is searched for instead of assumed:
+ *
+ *   1. DSH_PLUGIN_SYNC_REPO, when set;
+ *   2. `repoRoot` in ~/.dsh/storages/plugin-sync/config.json;
+ *   3. the checkout this copy is installed inside;
+ *   4. a checkout the profile links to (every `link:` dependency that sits in a
+ *      repo carrying the list) — which is how an installed-from-Git copy finds
+ *      the very checkout the other plugins are linked from.
+ *
+ * `source` names which step answered, so the status payload can say it.
+ */
+export function resolveRepoRoot({
+  start = PACKAGE_ROOT,
+  env = process.env,
+  configFile = join(homedir(), '.dsh', 'storages', 'plugin-sync', 'config.json'),
+  profile = profileDir(),
+} = {}) {
+  const fromEnv = env.DSH_PLUGIN_SYNC_REPO
+  if (typeof fromEnv === 'string' && fromEnv.trim() !== '') {
+    const root = repoAbove(expandHome(fromEnv.trim()))
+    if (root !== null) return { root, source: 'env' }
+  }
+
+  const configured = readJson(configFile)?.repoRoot
+  if (typeof configured === 'string' && configured.trim() !== '') {
+    const root = repoAbove(expandHome(configured.trim()))
+    if (root !== null) return { root, source: 'config' }
+  }
+
+  const inside = repoAbove(start)
+  if (inside !== null) return { root: inside, source: 'install' }
+
+  const deps = readJson(join(profile, 'package.json'))?.dependencies ?? {}
+  let fallback = null
+  for (const spec of Object.values(deps)) {
+    if (typeof spec !== 'string' || !spec.startsWith('link:')) continue
+    // `resolve`, not `join`: a `link:` spec is usually absolute, and join would
+    // paste it under the profile instead of replacing it.
+    const root = repoAbove(resolve(profile, spec.slice('link:'.length)))
+    if (root === null) continue
+    if (existsSync(join(root, MANIFEST_REL))) return { root, source: 'profile-link' }
+    // A checkout older than the list is still the right checkout: pull brings
+    // the list down, and that is the only way out of that state.
+    fallback ??= root
+  }
+  if (fallback !== null) return { root: fallback, source: 'profile-link' }
+
+  return { root: resolve(start), source: 'none' }
+}
+
+const resolvedRepo = resolveRepoRoot()
+export const REPO_ROOT = resolvedRepo.root
+/** How REPO_ROOT was found: env / config / install / profile-link / none. */
+export const REPO_SOURCE = resolvedRepo.source
+export const MANIFEST_FILE = join(REPO_ROOT, MANIFEST_REL)
+
+/** What to say when no checkout was found, and where to point it by hand. */
+export function repoMissingHint(root = REPO_ROOT, source = REPO_SOURCE) {
+  return `找不到 Git 仓库：${root}（来源：${source}）。把仓库路径写进 ~/.dsh/storages/plugin-sync/config.json 的 repoRoot，或设环境变量 DSH_PLUGIN_SYNC_REPO。`
 }
 
 /** Plugins checked out in this repo: { dir, name }. */

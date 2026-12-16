@@ -10,9 +10,27 @@
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { unlinkSync } from 'node:fs'
-import { REPO_ROOT, MANIFEST_REL } from './manifest.mjs'
+import { MANIFEST_REL, REPO_ROOT, repoMissingHint } from './manifest.mjs'
 
 const GIT = 'git'
+
+/**
+ * The current branch, or the reason there is none.
+ *
+ * The two reasons read differently: a copy installed from Git has no checkout
+ * around it at all (`not a git repository`), while a checkout really can sit on
+ * a detached HEAD. Saying which one it is saves the reader from hunting for a
+ * branch that was never the problem.
+ */
+function branchOf(repoRoot) {
+  const branch = run(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: repoRoot, allowFail: true })
+  if (!branch.ok) {
+    if (/not a git repository/i.test(branch.output)) return { ok: false, output: repoMissingHint(repoRoot) }
+    return { ok: false, output: branch.output.split('\n').pop() }
+  }
+  if (branch.output === 'HEAD') return { ok: false, output: '当前不在任何分支上。' }
+  return { ok: true, name: branch.output }
+}
 
 function run(args, { cwd = REPO_ROOT, allowFail = false, env = {} } = {}) {
   try {
@@ -47,9 +65,9 @@ export function readListFromGit(repoRoot = REPO_ROOT) {
  * This is what pull and push must compare against — HEAD can be stale for days.
  */
 export function fetchListFromRemote(repoRoot = REPO_ROOT) {
-  const branch = run(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: repoRoot, allowFail: true })
-  if (!branch.ok || branch.output === 'HEAD') return { list: null, error: '当前不在任何分支上。', branch: null }
-  const name = branch.output
+  const branch = branchOf(repoRoot)
+  if (!branch.ok) return { list: null, error: branch.output, branch: null }
+  const name = branch.name
   const fetched = run(['fetch', '--quiet', 'origin', name], { cwd: repoRoot, allowFail: true })
   const ref = `refs/remotes/origin/${name}`
   const head = run(['rev-parse', '--verify', ref], { cwd: repoRoot, allowFail: true })
@@ -109,9 +127,9 @@ export function repoState(repoRoot = REPO_ROOT) {
  * here (plugin development). A merge that conflicts is aborted and reported.
  */
 export function gitPull(repoRoot = REPO_ROOT) {
-  const branch = run(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: repoRoot, allowFail: true })
-  if (!branch.ok || branch.output === 'HEAD') return { ok: false, output: '当前不在任何分支上。' }
-  const name = branch.output
+  const branch = branchOf(repoRoot)
+  if (!branch.ok) return { ok: false, output: branch.output }
+  const name = branch.name
   const ref = `refs/remotes/origin/${name}`
 
   const fetched = run(['fetch', '--quiet', 'origin', name], { cwd: repoRoot, allowFail: true })
@@ -188,9 +206,9 @@ function commitListOnTopOf(repoRoot, parent, message) {
  * merge is clean.
  */
 export function gitPushList(repoRoot = REPO_ROOT, message = 'plugin-sync: 更新插件清单') {
-  const branch = run(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: repoRoot, allowFail: true })
-  if (!branch.ok || branch.output === 'HEAD') return { ok: false, output: '当前不在任何分支上，无法推送清单。' }
-  const name = branch.output
+  const branch = branchOf(repoRoot)
+  if (!branch.ok) return { ok: false, output: `${branch.output.replace(/。$/, '')}，无法推送清单。` }
+  const name = branch.name
 
   const fetched = run(['fetch', '--quiet', 'origin', name], { cwd: repoRoot, allowFail: true })
   const remoteRef = `refs/remotes/origin/${name}`

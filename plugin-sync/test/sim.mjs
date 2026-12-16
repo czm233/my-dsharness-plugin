@@ -18,6 +18,7 @@ import {
   planActions,
   readManifest,
   renderActions,
+  resolveRepoRoot,
   scanProfile,
   scanRepo,
   snapshotLocal,
@@ -440,6 +441,81 @@ check('both locales describe the Git-first plugin', () => {
     assert.ok(dict.meta.title.length > 0)
     assert.match(dict.meta.description, /Git/)
   }
+})
+
+/* ---------- finding the checkout, installed either way ---------- */
+
+function scratchRepo(root) {
+  mkdirSync(join(root, '.git'), { recursive: true })
+  writeFileSync(join(root, 'plugins.manifest.json'), JSON.stringify({ format: 1, plugins: [] }), 'utf8')
+  return root
+}
+
+function scratchProfile(root, deps) {
+  const dir = join(root, 'profile')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies: deps }), 'utf8')
+  return dir
+}
+
+check('linked into the repo: the checkout this copy sits in is used', () => {
+  const box = mkdtempSync(join(tmpdir(), 'ps-resolve-'))
+  const repo = scratchRepo(join(box, 'repo'))
+  const start = join(repo, 'plugin-sync')
+  mkdirSync(start, { recursive: true })
+  const found = resolveRepoRoot({ start, env: {}, configFile: join(box, 'missing.json'), profile: join(box, 'nope') })
+  assert.equal(found.root, repo)
+  assert.equal(found.source, 'install')
+})
+
+check('installed from Git: a linked dependency names the checkout', () => {
+  const box = mkdtempSync(join(tmpdir(), 'ps-resolve-'))
+  const repo = scratchRepo(join(box, 'repo'))
+  const start = join(box, 'profile', 'node_modules', '@local', 'plugin-sync')
+  mkdirSync(start, { recursive: true })
+  const profile = scratchProfile(box, { '@local/side-chat': `link:${join(repo, 'side-chat')}` })
+  const found = resolveRepoRoot({ start, env: {}, configFile: join(box, 'missing.json'), profile })
+  assert.equal(found.root, repo)
+  assert.equal(found.source, 'profile-link')
+})
+
+check('an explicit setting wins over everything else', () => {
+  const box = mkdtempSync(join(tmpdir(), 'ps-resolve-'))
+  const repo = scratchRepo(join(box, 'repo'))
+  const start = join(box, 'node_modules', '@local', 'plugin-sync')
+  mkdirSync(start, { recursive: true })
+  const fromEnv = resolveRepoRoot({ start, env: { DSH_PLUGIN_SYNC_REPO: repo }, configFile: join(box, 'missing.json') })
+  assert.deepEqual([fromEnv.root, fromEnv.source], [repo, 'env'])
+  const configFile = join(box, 'config.json')
+  writeFileSync(configFile, JSON.stringify({ repoRoot: repo }), 'utf8')
+  const fromConfig = resolveRepoRoot({ start, env: {}, configFile })
+  assert.deepEqual([fromConfig.root, fromConfig.source], [repo, 'config'])
+})
+
+check('nothing found is reported as nothing, not as a detached branch', () => {
+  const box = mkdtempSync(join(tmpdir(), 'ps-resolve-'))
+  const start = join(box, 'node_modules', '@local', 'plugin-sync')
+  mkdirSync(start, { recursive: true })
+  const found = resolveRepoRoot({
+    start,
+    env: {},
+    configFile: join(box, 'missing.json'),
+    profile: scratchProfile(box, { '@local/side-chat': '1.0.0' }),
+  })
+  assert.equal(found.source, 'none')
+  assert.equal(found.root, start)
+})
+
+check('a linked checkout older than the list still wins over giving up', () => {
+  const box = mkdtempSync(join(tmpdir(), 'ps-resolve-'))
+  const repo = join(box, 'repo')
+  mkdirSync(join(repo, '.git'), { recursive: true })
+  mkdirSync(join(repo, 'side-chat'), { recursive: true })
+  const start = join(box, 'profile', 'node_modules', '@local', 'plugin-sync')
+  mkdirSync(start, { recursive: true })
+  const profile = scratchProfile(box, { '@local/side-chat': `link:${join(repo, 'side-chat')}` })
+  const found = resolveRepoRoot({ start, env: {}, configFile: join(box, 'missing.json'), profile })
+  assert.deepEqual([found.root, found.source], [repo, 'profile-link'])
 })
 
 console.log(`\n${checks} checks passed`)

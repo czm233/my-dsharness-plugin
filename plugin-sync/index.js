@@ -22,10 +22,12 @@ import { applyToDisk } from './lib/apply.mjs'
 import { fetchListFromRemote, gitPull, gitPushList, readListFromGit, repoState } from './lib/git.mjs'
 import {
   REPO_ROOT,
+  REPO_SOURCE,
   compareStates,
   diff,
   planActions,
   renderActions,
+  repoMissingHint,
   scanProfile,
   scanRepo,
   snapshotLocal,
@@ -49,7 +51,13 @@ function json(status, body) {
 
 function buildReport() {
   const profile = scanProfile()
-  if (!profile) return { ok: false, error: 'profile-missing', repoRoot: REPO_ROOT }
+  if (!profile) return { ok: false, error: 'profile-missing', repoRoot: REPO_ROOT, repoSource: REPO_SOURCE }
+  // Installed from Git: there is no checkout around this copy, so nothing below
+  // can run. Say where the checkout has to be pointed instead of failing as if a
+  // branch were detached.
+  if (REPO_SOURCE === 'none') {
+    return { ok: false, error: repoMissingHint(), repoRoot: REPO_ROOT, repoSource: REPO_SOURCE, profileDir: profile.dir }
+  }
   const repo = scanRepo()
   const git = readListFromGit()
   const local = snapshotLocal({ repo, profile })
@@ -58,6 +66,7 @@ function buildReport() {
   return {
     ok: true,
     repoRoot: REPO_ROOT,
+    repoSource: REPO_SOURCE,
     profileDir: profile.dir,
     gitSource: git.source,
     gitError: git.error ?? null,
@@ -87,6 +96,7 @@ function buildReport() {
 function runCheck() {
   const profile = scanProfile()
   if (!profile) return { ok: false, error: '找不到 profile。' }
+  if (REPO_SOURCE === 'none') return { ok: false, error: repoMissingHint() }
   const remote = fetchListFromRemote()
   if (remote.list === null) return { ok: false, error: remote.error ?? '读不到远端清单。', behind: remote.behind ?? 0 }
   const local = snapshotLocal({ repo: scanRepo(), profile })
@@ -109,6 +119,7 @@ function runCheck() {
 async function runPull() {
   const profile = scanProfile()
   if (!profile) return { ok: false, output: '找不到 profile，无法拉取。' }
+  if (REPO_SOURCE === 'none') return { ok: false, output: repoMissingHint() }
   const pulled = gitPull()
   if (!pulled.ok) return { ok: false, output: `拉取失败：${pulled.output}` }
 
@@ -128,6 +139,7 @@ async function runPull() {
 function runPush() {
   const profile = scanProfile()
   if (!profile) return { ok: false, output: '找不到 profile，无法推送。' }
+  if (REPO_SOURCE === 'none') return { ok: false, output: repoMissingHint() }
   const snapshot = snapshotLocal({ repo: scanRepo(), profile })
   writeManifest(snapshot)
   const on = snapshot.plugins.filter((plugin) => plugin.enabled !== false).length
