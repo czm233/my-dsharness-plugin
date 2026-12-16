@@ -156,6 +156,7 @@ function createWorld() {
   let serial = 0
   const calls = { fork: [], retain: [], retainOptions: [], release: [], create: [] }
   const deadChildren = new Set()
+  const readyGates = new Map()
   let failNextFork = false
   let holdNextForkFlag = false
   let heldResolve = null
@@ -195,9 +196,12 @@ function createWorld() {
       calls.retain.push(target)
       calls.retainOptions.push(options)
       const id = typeof target === 'string' ? target : target.childSessionId
+      const gate = readyGates.get(id)
       const reference = {
         sessionId: id,
-        ready: deadChildren.has(id) ? Promise.reject(new Error(`session/not-found: ${id}`)) : Promise.resolve(),
+        ready: deadChildren.has(id)
+          ? Promise.reject(new Error(`session/not-found: ${id}`))
+          : gate === undefined ? Promise.resolve() : gate.promise,
         release() { calls.release.push(id) },
       }
       if (deadChildren.has(id)) reference.ready.catch(() => {})
@@ -220,6 +224,7 @@ function createWorld() {
   return {
     byId, calls, list, sessions, deadChildren, diagnostics,
     markDead(id) { deadChildren.add(id) },
+    gateReady(id) { const gate = Promise.withResolvers(); readyGates.set(id, gate); return () => { readyGates.delete(id); gate.resolve() } },
     failNextFork() { failNextFork = true },
     holdNextFork() { holdNextForkFlag = true },
     releaseFork() { const resolve = heldResolve; heldResolve = null; if (resolve) resolve() },
@@ -345,6 +350,19 @@ async function main() {
     retainOpts && retainOpts.facets && retainOpts.facets.conversation === true, JSON.stringify(retainOpts))
   check('渲染的是 child-1', childOf(a1) === 'child-1', String(childOf(a1)))
   check('不再调用已退役的创建路由', world.calls.create.length === 0, JSON.stringify(world.calls.create))
+
+  console.log('[3b] 会话 open 未完成：先显示加载态，open 完成后才挂会话树（0.5.1 首帧空白修复）')
+  storage.set(branchStorageKey('E', 'tab1'), 'child-gate')
+  const releaseGate = world.gateReady('child-gate')
+  const e1 = mount(first.ForkChatTab, tabProps('E', 'tab1'))
+  await settle()
+  check('open 未完成时是加载态', isBusy(e1) === true)
+  check('open 未完成时不挂会话树', childOf(e1) === undefined, String(childOf(e1)))
+  releaseGate()
+  await settle()
+  check('open 完成后渲染 child-gate', childOf(e1) === 'child-gate', String(childOf(e1)))
+  e1.unmount()
+  await settle()
 
   console.log('[4] fork 失败：映射不落、错误面板可重试，重试成功后渲染')
   world.failNextFork()

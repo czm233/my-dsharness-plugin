@@ -278,13 +278,19 @@ window.__ModuleLoader__.load({
           forgetBranch(key)
           return undefined
         }
-        reference.ready.catch(() => {
+        // Mount the official conversation only after the session finished
+        // opening. Mounting it against a reference whose page is still loading
+        // paints an empty transcript (only the history-start pill) that the
+        // chat store never backfills; a later remount of the very same tab
+        // shows everything. Waiting for `ready` removes that first-paint race.
+        reference.ready.then(() => {
+          if (!cancelled) setBound({ childId, reference })
+        }).catch(() => {
           if (!cancelled) {
             forgetBranch(key)
             setBound(null)
           }
         })
-        if (!cancelled) setBound({ childId, reference })
         return () => {
           cancelled = true
           try { reference.release() } catch (_alreadyReleased) { /* noop */ }
