@@ -732,3 +732,13 @@ Host 一死，客户端所有 RPC 全部静默失败，用户看到的就是「�
 - **工具自带的指引**：原地改了文件要重载，用 `set_plugin enabled:true` 作用在它的行上；要装另一个版本才先 `remove_bundle`。所以 link 安装的自研插件改完 index.js/package.json，**先试 `set_plugin enabled:true`，不要一上来就 remove+install**。这条指引的热重载效果本次没验证到（已经先踩了 `bundle-in-use`，只能重启）。
 - **踩到 `bundle-in-use` 之后怎么收场**：`set_bundle enabled:true` 把选择恢复（该包会挪到 profile bundles 列表末尾，内容不变），然后**重启 DSH**；重启后从磁盘重新加载，装的是当前文件。
 - **对 §3.5 的影响**：那张表里「index.js/host.js/package.json → remove+install」是 DSH 0.3.0-rc.2 之前积累的经验，现在按上面这条走；表本身还没改。
+
+## 47. 侧边对话右栏整块空白，只剩「已到会话开头」（2026-12-16，side-chat 0.5.1）
+
+- **现象**：打开侧边对话标签后，右栏只有顶部一条「已到会话开头」，下面全空；输入区、状态栏（N 轮 M 步）正常。同一个分支会话在主区打开时内容完整。把右栏标签切走再切回（等于重挂载）就有内容了。
+- **判据**：AX 树里右栏只有轮次导航、`加载更早`、composer，没有任何消息节点；而同一个 session id 在主区有全部消息。数据没丢，是挂载时序问题。
+- **根因（两层，都要修）**：
+  1. **retain 少了 conversation facet**。DSH 0.3 起会话引用按 facet 保留，官方所有会话宿主（主视图 `mainView`、右侧栏 `sidebarView`、子代理聊天 `sidebarChat`）都是 `sessions.retain(id, { facets: { conversation: true } })`；只有 facet 还成立时宿主才保留该会话的历史窗口页，最后一个带 facet 的引用释放时会 `bufferOlder()` 把老页摘走。侧边对话只传了 `source`/`signal`。
+  2. **在 `reference.ready` 之前就挂了官方 conversation**。fork 回来立刻 setBound，会话页还在打开，chat store 用空快照建起来且不会回填 → 首帧永久空白；重挂载重建 store 才恢复。
+- **修法**：`retain` 补 `facets: { conversation: true }`；`reference.ready.then(...)` 之后才 setBound（open 失败照旧清映射、回到可重试）。顺带把 archive 定时器里对已销毁 `workspaces` 的同步抛错改成捕获落 diag（插件作用域销毁后会冒成未捕获异常）。
+- **门禁**：`node side-chat/test/branch-lifecycle.cjs`——[3] 断言 retain 带 conversation facet，[3b] 断言 open 未完成时保持加载态、完成后才挂会话树；修前 [3b] 是红。
