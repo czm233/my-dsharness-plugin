@@ -245,6 +245,48 @@ async function main() {
   check('turning off drops the section', mod.__test.cardOf('s1') === null)
   check('nothing renders after turning off', renderSection() === null)
 
+  mod.__test.putCard('s1', { state: running, pollError: null })
+
+  const VIZ_FIXTURES = {
+    flow: { kind: 'flow', steps: [{ label: '复现', state: 'done' }, { label: '改重试', state: 'active' }], branch: { after: 1, label: '失败', node: { label: '回修', state: 'pending' } } },
+    block: { kind: 'block', nodes: [{ label: '开始' }, { label: '发请求', state: 'active' }, { label: '成功?', state: 'decision' }, { label: '落盘' }], loop: { from: 2, to: 1, label: '否' } },
+    seq: { kind: 'seq', actors: ['你', '助手'], messages: [{ from: 0, to: 1, label: '布置', state: 'active' }] },
+    git: { kind: 'git', branches: [{ name: 'main', commits: [{}, {}] }, { name: 'fix', commits: [{}] }], merge: { from: 1, to: 0, state: 'pending' } },
+    gantt: { kind: 'gantt', now: 0.5, tasks: [{ label: '读文档', start: 0, end: 0.4, state: 'done' }] },
+    kanban: { kind: 'kanban', cards: [{ label: '扫引用', col: 2, state: 'done' }] },
+    donut: { kind: 'donut', segments: [{ label: '通过', value: 8 }, { label: '失败', value: 2, tone: 'red' }] },
+  }
+
+  const shapesOf = (tree) => {
+    const nodes = []
+    walk(tree, (node) => nodes.push(node))
+    return nodes
+  }
+
+  for (const [kind, viz] of Object.entries(VIZ_FIXTURES)) {
+    mod.__test.patchCard('s1', { state: { ...running, viz } })
+    const nodes = shapesOf(renderSection())
+    check(`the ${kind} diagram renders`, nodes.some((node) => node.tag === 'svg' && node.props?.['data-viz'] === kind))
+    check(`the ${kind} diagram draws shapes`, nodes.some((node) => ['rect', 'circle', 'path', 'polygon', 'line'].includes(node.tag)))
+  }
+
+  mod.__test.patchCard('s1', { state: { ...running, viz: { kind: 'sankey' } } })
+  check('an unknown diagram renders nothing', !shapesOf(renderSection()).some((node) => node.props?.['data-viz'] !== undefined))
+
+  mod.__test.patchCard('s1', { state: { ...running } })
+  check('no diagram leaves no chart', !shapesOf(renderSection()).some((node) => node.props?.['data-viz'] !== undefined))
+
+  mod.__test.patchCard('s1', { state: { ...running, viz: VIZ_FIXTURES.flow } })
+  const order = []
+  ;(function visit(node) {
+    if (node === null || typeof node !== 'object') return
+    if (Array.isArray(node)) { node.forEach(visit); return }
+    if (node.props?.className === 'lv_viz') order.push('viz')
+    if (node.tag === 'span' && node.children?.[0] === '已完成') order.push('done')
+    visit(node.children)
+  })(renderSection())
+  check('the diagram sits between the summary and the done list', order.indexOf('viz') >= 0 && order.indexOf('viz') < order.indexOf('done'), order.join(','))
+
   const settings = slots.find((slot) => slot.entry.name === 'settings.section')
   check('settings component renders a loading line', settings !== undefined)
 

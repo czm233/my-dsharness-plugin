@@ -130,6 +130,40 @@ function result(id, text, seq, isError = false) {
   check('fields are clipped', long !== null && long.now.length <= 81 && long.done[0].length <= 41 && long.block.length <= 81)
 }
 
+{
+  const flow = parseSummary(JSON.stringify({
+    now: '在接图', done: ['定好图型'], block: '',
+    viz: { kind: 'flow', steps: [{ label: '定图型', state: 'done' }, { label: '接渲染', state: 'active' }], branch: { after: 1, label: '失败', node: { label: '回修', state: 'pending' } } },
+  }))
+  check('flow diagram is kept', flow !== null && flow.viz.kind === 'flow' && flow.viz.steps.length === 2)
+  check('flow branch is kept', flow.viz.branch.after === 1 && flow.viz.branch.node.label === '回修')
+
+  const junk = parseSummary(JSON.stringify({ now: '在接图', viz: { kind: 'sankey', nodes: [] } }))
+  check('unknown diagram kinds are dropped', junk !== null && junk.viz === null)
+
+  const long = parseSummary(JSON.stringify({
+    now: 'x',
+    viz: { kind: 'flow', steps: Array.from({ length: 9 }, (_, i) => ({ label: `第${i}步`, state: 'done' })) },
+  }))
+  check('diagram rows are capped', long.viz.steps.length === 5, String(long.viz.steps.length))
+
+  const odd = parseSummary(JSON.stringify({ now: 'x', viz: { kind: 'seq', actors: ['你', '助手'], messages: [{ from: 0, to: 1, label: '问', state: 'weird' }] } }))
+  check('unknown states fall back to pending', odd.viz.messages[0].state === 'pending', odd.viz.messages[0].state)
+
+  const bad = parseSummary(JSON.stringify({ now: 'x', viz: { kind: 'git', branches: [{ name: 'main', commits: [{}, {}] }], merge: { from: 0, to: 3 } } }))
+  check('out-of-range merge is dropped', bad.viz.merge === undefined)
+
+  const hinted = buildMessages('接图', ['助手：在写'], 'seq')
+  check('the prompt carries the chosen kind', hinted.user.includes('上一轮的图类型是 seq'))
+  check('no hint without a kind', !buildMessages('接图', []).user.includes('上一轮的图类型'))
+
+  const decision = parseSummary(JSON.stringify({
+    now: 'x',
+    viz: { kind: 'block', nodes: [{ label: '开始' }, { label: '发请求' }, { label: '成功?', state: 'decision' }, { label: '落盘' }], loop: { from: 2, to: 1, label: '否' } },
+  }))
+  check('decision nodes keep their shape', decision.viz.nodes[2].state === 'decision')
+}
+
 if (failures > 0) {
   console.log(`\n${failures} check(s) failed`)
   process.exit(1)

@@ -24,6 +24,7 @@ const mod = await import(pathToFileURL(join(process.cwd(), 'live-summary/index.j
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms) })
 
 const eventsById = new Map()
+const llmCallsLog = []
 let llmCalls = 0
 let llmReply = '{"now":"正在跑测试","done":["改完重试逻辑"],"block":""}'
 let llmFail = null
@@ -56,8 +57,9 @@ const ctx = {
     if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'p-default', model: 'm-default' }) }
     if (name === 'llm') {
       return {
-        stream() {
+        stream(request) {
           llmCalls += 1
+          llmCallsLog.push(JSON.stringify(request?.messages ?? []))
           async function* generate() {
             if (llmFail !== null) throw new Error(llmFail)
             yield { type: 'text-delta', text: '```json\n' }
@@ -216,6 +218,33 @@ check('a turn that ends before the minute stays off', (await getState('s3')).ena
 handlers.get('session/event')({ header: { id: 'sub', origin: 'subagent' } }, turnStart(10, Date.now() - 61_000))
 await settle()
 check('subagent turns do not auto-enable', (await getState('sub')).enabled === false)
+
+/* --- diagrams --- */
+eventsById.set('sv', [userEvent('把图接进实时总结', 1), turnStart(2), assistantEvent('正在接图', 3)])
+llmReply = '{"now":"在接图","done":["定好图型"],"block":"","viz":{"kind":"flow","steps":[{"label":"定图型","state":"done"},{"label":"接渲染","state":"active"}],"branch":{"after":1,"label":"失败","node":{"label":"回修","state":"pending"}}}}'
+await routes.get('/api/live-summary/enable').fetch(post('/api/live-summary/enable', { sessionId: 'sv' }))
+await settle()
+const drawn = await getState('sv')
+check('a diagram reaches the client', drawn.viz !== null && drawn.viz.kind === 'flow', JSON.stringify(drawn.viz))
+check('diagram rows carry their state', drawn.viz.steps.length === 2 && drawn.viz.steps[1].state === 'active')
+check('diagram branch is kept', drawn.viz.branch !== undefined && drawn.viz.branch.after === 1)
+
+await routes.get('/api/live-summary/refresh').fetch(post('/api/live-summary/refresh', { sessionId: 'sv' }))
+await settle()
+const hintPrompt = llmCallsLog[llmCallsLog.length - 1] ?? ''
+check('the next round asks for the same kind', hintPrompt.includes('上一轮的图类型是 flow'), hintPrompt.slice(0, 120))
+
+llmReply = '{"now":"在接图","done":[],"block":""}'
+await routes.get('/api/live-summary/refresh').fetch(post('/api/live-summary/refresh', { sessionId: 'sv' }))
+await settle()
+check('a reply without a diagram clears it', (await getState('sv')).viz === null)
+
+eventsById.set('sv', [userEvent('换成另一个任务', 9), turnStart(10), assistantEvent('开始', 11)])
+llmReply = '{"now":"新任务","done":[],"block":""}'
+await routes.get('/api/live-summary/refresh').fetch(post('/api/live-summary/refresh', { sessionId: 'sv' }))
+await settle()
+const freshPrompt = llmCallsLog[llmCallsLog.length - 1] ?? ''
+check('a new task is not pinned to the old kind', !freshPrompt.includes('上一轮的图类型'), freshPrompt.slice(0, 120))
 
 if (failures > 0) {
   console.log(`\n${failures} check(s) failed`)

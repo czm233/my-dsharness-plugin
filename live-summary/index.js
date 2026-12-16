@@ -16,7 +16,7 @@ const FIRST_DELAY = 3_000
 const TIMEOUT = 60_000
 const AUTO_AFTER = 60_000
 
-const DEFAULTS = { provider: '', model: '', maxTokens: 600 }
+const DEFAULTS = { provider: '', model: '', maxTokens: 900 }
 
 function trace(event, extra = {}) {
   try {
@@ -143,6 +143,8 @@ export function apply(ctx) {
       lastEventAt: 0,
       modelHint: null,
       turns: 0,
+      vizKind: null,
+      vizTask: '',
     }
   }
 
@@ -158,6 +160,7 @@ export function apply(ctx) {
       now: record.data?.now ?? '',
       done: record.data?.done ?? [],
       block: record.data?.block ?? '',
+      viz: record.data?.viz ?? null,
       updatedAt: record.updatedAt,
       nextAt: record.nextAt,
       interval: INTERVAL,
@@ -257,10 +260,18 @@ export function apply(ctx) {
       } else {
         const selection = resolveModel(record)
         if (selection === null) throw new Error('没有可用的模型')
-        const { system, user } = buildMessages(folded.task, folded.lines)
+        const sameTask = record.vizTask.length > 0 && record.vizTask === folded.task
+        const { system, user } = buildMessages(folded.task, folded.lines, sameTask ? record.vizKind : null)
         const text = await complete(selection, system, user)
         const parsed = parseSummary(text)
         if (parsed === null) throw new Error('摘要返回格式不对')
+        if (parsed.viz !== null) {
+          record.vizKind = parsed.viz.kind
+          record.vizTask = folded.task
+        } else if (!sameTask) {
+          record.vizKind = null
+          record.vizTask = folded.task
+        }
         record.data = parsed
         trace('summary', {
           id: record.id,
@@ -268,6 +279,8 @@ export function apply(ctx) {
           model: selection.model,
           lines: folded.lines.length,
           chars: text.length,
+          viz: parsed.viz === null ? 'none' : parsed.viz.kind,
+          lock: record.vizKind,
         })
       }
       record.updatedAt = Date.now()
