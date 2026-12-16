@@ -154,7 +154,17 @@ window.__ModuleLoader__.load({
         recordDiag('branch-archive-missing', 'workspaces')
         return
       }
-      Promise.resolve(archiveBranch(childId))
+      // The 900 ms deferral can outlive the plugin/workspace scope (page
+      // teardown, plugin reload): a synchronous throw from the archive call
+      // would otherwise escape the timer as an uncaught exception.
+      let pending
+      try {
+        pending = archiveBranch(childId)
+      } catch (error) {
+        recordDiag('branch-archive-failed', String((error && error.message) || error))
+        return
+      }
+      Promise.resolve(pending)
         .then(() => recordDiag('branch-archived', childId))
         .catch(error => recordDiag('branch-archive-failed', String((error && error.message) || error)))
     }
@@ -251,7 +261,19 @@ window.__ModuleLoader__.load({
         let reference = null
         let cancelled = false
         try {
-          reference = clientCtx.sessions.retain(childId, { source: 'sideChat', signal: tab.signal })
+          // The conversation facet is what makes the session keep its
+          // conversation history for this panel: DSH 0.3 drops a session's
+          // older window pages as soon as no facet-retaining reference
+          // computes over them, which left the panel with an empty transcript
+          // (status bar and turn rail still populated from projections) while
+          // the very same session rendered fine in the main pane. Every
+          // official conversation host (main view, sidebar view, subagent
+          // chat) retains with `facets: { conversation: true }`.
+          reference = clientCtx.sessions.retain(childId, {
+            source: 'sideChat',
+            facets: { conversation: true },
+            signal: tab.signal,
+          })
         } catch (_unresolvable) {
           forgetBranch(key)
           return undefined

@@ -38,6 +38,8 @@ global.document = {
 global.window = {
   addEventListener() {},
   removeEventListener() {},
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (handle) => clearTimeout(handle),
 }
 
 // ---- 最小 React hook 运行时 ----
@@ -152,7 +154,7 @@ async function settle() {
 // ---- 假服务 ----
 function createWorld() {
   let serial = 0
-  const calls = { fork: [], retain: [], release: [], create: [] }
+  const calls = { fork: [], retain: [], retainOptions: [], release: [], create: [] }
   const deadChildren = new Set()
   let failNextFork = false
   let holdNextForkFlag = false
@@ -189,8 +191,9 @@ function createWorld() {
       byId[id] = { id }
       return Promise.resolve(id)
     },
-    retain(target) {
+    retain(target, options) {
       calls.retain.push(target)
+      calls.retainOptions.push(options)
       const id = typeof target === 'string' ? target : target.childSessionId
       const reference = {
         sessionId: id,
@@ -337,6 +340,9 @@ async function main() {
   check('映射写入 localStorage', storage.get(branchStorageKey('A', 'tab1')) === 'child-1')
   const retainCall = world.calls.retain[world.calls.retain.length - 1]
   check('以会话 id 直接 retain', retainCall === 'child-1', JSON.stringify(retainCall))
+  const retainOpts = world.calls.retainOptions[world.calls.retainOptions.length - 1]
+  check('retain 带 conversation facet（0.5.1：否则 DSH 0.3 会丢掉历史页，面板空白）',
+    retainOpts && retainOpts.facets && retainOpts.facets.conversation === true, JSON.stringify(retainOpts))
   check('渲染的是 child-1', childOf(a1) === 'child-1', String(childOf(a1)))
   check('不再调用已退役的创建路由', world.calls.create.length === 0, JSON.stringify(world.calls.create))
 
