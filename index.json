@@ -1399,6 +1399,16 @@
       },
       "versions": [
         {
+          "version": "0.5.1",
+          "publishTimestamp": 1797391990,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "19c79f188a238970aa844eeb26da1ddd42967416",
+            "path": "side-chat"
+          }
+        },
+        {
           "version": "0.5.0",
           "publishTimestamp": 1794882094,
           "source": {
