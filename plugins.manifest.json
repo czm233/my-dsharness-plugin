@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "updatedAt": "2026-12-13T13:32:59.749Z",
+  "updatedAt": "2026-12-16T05:53:32.977Z",
   "plugins": [
     {
       "target": "@linxin666/dsh-client-ui-skill-explorer",
@@ -135,6 +135,11 @@
     {
       "target": "dsh-doyourweb",
       "kind": "npm"
+    },
+    {
+      "target": "dsh-image-gen",
+      "kind": "npm",
+      "enabled": false
     },
     {
       "target": "dsh-mermaid",
