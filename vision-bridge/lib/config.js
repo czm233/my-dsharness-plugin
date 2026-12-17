@@ -18,6 +18,32 @@ export const STRATEGIES = ['always', 'listed', 'off']
 
 const DEFAULT_STRATEGY = 'always'
 
+/** 设置页里可查看 / 可修改的 prompt。 */
+export const PROMPT_DEFAULTS = {
+  visionSystem: '你是一个视觉识别代理。只描述图片里确实可见的内容：文字照抄，界面元素和位置如实描述；看不清就说看不清，不要推测用途、风格或原因。',
+  fallback: '逐项列出图中可见的文字、界面元素和异常提示，不要推测。',
+  question: '用户的问题：{{question}}\n只回答与这个问题相关的可见内容；图里没有相关信息就直接说没有。',
+  multiFallback: '按顺序逐张列出以下 {{count}} 张图片中可见的文字、界面元素和异常提示（标注编号 1..{{count}}），不要推测。',
+  mainSection:
+    '本会话由 vision-bridge 提供图片能力。' +
+    '遇到图片文件路径时，一律先用 vision 工具（file_path 指向单张图片，multi 张用 file_paths 传路径数组，instruction 说明要看什么）取得识别文本后再继续；' +
+    '不要尝试用 read_image 或直接猜测图片内容。用户直接粘贴进对话的图片会被自动转述成文字，' +
+    '模型看到以【图片转述】开头的文本即为转述结果。',
+}
+export const PROMPT_KEYS = Object.keys(PROMPT_DEFAULTS)
+const MAX_PROMPT = 20000
+
+/** 存入的 prompt 字符串归一化：空串回落默认，缺失也用默认。 */
+export function normalizePrompts(raw) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  const out = {}
+  for (const key of PROMPT_KEYS) {
+    const value = source[key]
+    out[key] = typeof value === 'string' && value.trim() !== '' ? value.trim().slice(0, MAX_PROMPT) : PROMPT_DEFAULTS[key]
+  }
+  return out
+}
+
 /** 配置文件路径。 */
 export function configPath() {
   return join(homedir(), '.dsh', 'storages', 'vision-bridge.json')
@@ -67,6 +93,7 @@ export function normalizeStored(raw, base) {
     : Array.isArray(fallback.nativeModels)
       ? normalizeList(fallback.nativeModels)
       : []
+  out.prompts = normalizePrompts(source.prompts ?? fallback.prompts)
   return out
 }
 

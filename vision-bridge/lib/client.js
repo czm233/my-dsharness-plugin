@@ -31,6 +31,12 @@ window.__ModuleLoader__.load({
       timeout: '加载超时',
       loading: '加载中',
       empty: '没有声明图片输入的模型',
+      'prompt.visionSystem': '图片识别系统提示词',
+      'prompt.fallback': '默认识别指令',
+      'prompt.question': '提问指令（{{question}}）',
+      'prompt.multiFallback': '多图默认指令（{{count}}）',
+      'prompt.mainSection': '主模型系统提示',
+      reset: '恢复默认',
     }
     const en = {
       nav: 'Vision Bridge',
@@ -47,6 +53,12 @@ window.__ModuleLoader__.load({
       timeout: 'Load timed out',
       loading: 'Loading',
       empty: 'No model declares image input',
+      'prompt.visionSystem': 'Image recognition system prompt',
+      'prompt.fallback': 'Default recognition instruction',
+      'prompt.question': 'Question instruction ({{question}})',
+      'prompt.multiFallback': 'Multi-image default instruction ({{count}})',
+      'prompt.mainSection': 'Main model system prompt',
+      reset: 'Reset to default',
     }
 
     const CSS = [
@@ -65,6 +77,13 @@ window.__ModuleLoader__.load({
       '.vb-btn{height:34px;padding:0 18px;border-radius:8px;border:none;background:var(--dsw-alias-brand-primary-new-colorprimary-new-color,#4d6bfe);color:#fff;font-size:14px;cursor:pointer}',
       '.vb-btn:disabled{opacity:.5;cursor:default}',
       '.vb-note{font-size:12px;color:var(--dsw-alias-label-secondary,#8b8f96)}',
+      '.vb-promptHead{display:flex;align-items:center;justify-content:space-between;gap:10px}',
+      '.vb-promptLabel{font-size:13px;color:var(--dsw-alias-label-secondary,#8b8f96)}',
+      '.vb-reset{border:none;background:transparent;padding:0;font-size:12px;cursor:pointer;color:var(--dsw-alias-link,#4d6bfe)}',
+      '.vb-prompt{box-sizing:border-box;width:100%;min-height:150px;resize:vertical;border-radius:8px;' +
+        'border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.3));padding:8px 10px;' +
+        'background:var(--dsw-alias-bg-layer-2,transparent);color:var(--dsw-alias-label-primary,inherit);' +
+        'font-family:inherit;font-size:12.5px;line-height:1.6;outline:none}',
     ].join('\n')
 
     function baseUrl(path) {
@@ -114,6 +133,8 @@ window.__ModuleLoader__.load({
       const [selected, setSelected] = useState('')
       const [strategy, setStrategy] = useState('always')
       const [native, setNative] = useState([])
+      const [prompts, setPrompts] = useState({})
+      const [promptDefaults, setPromptDefaults] = useState({})
       const [loading, setLoading] = useState(true)
       const [note, setNote] = useState('')
 
@@ -144,6 +165,8 @@ window.__ModuleLoader__.load({
               setSelected(has ? current : list.length > 0 ? list[0].provider + '\u0000' + list[0].model : '')
               setStrategy(['always', 'listed', 'off'].includes(cfg.strategy) ? cfg.strategy : 'always')
               setNative(Array.isArray(cfg.nativeModels) ? cfg.nativeModels : [])
+              setPrompts(cfg.prompts || data.promptDefaults || {})
+              setPromptDefaults(data.promptDefaults || {})
               clearTimeout(timer)
               setLoading(false)
             })
@@ -165,7 +188,7 @@ window.__ModuleLoader__.load({
       const onSave = () => {
         const [provider, model] = selected.split('\u0000')
         setNote('')
-        saveConfig({ provider, model, strategy, nativeModels: native })
+        saveConfig({ provider, model, strategy, nativeModels: native, prompts })
           .then(() => setNote(t('saved')))
           .catch((error) => setNote(t('failed') + '：' + String((error && error.message) || error)))
       }
@@ -182,6 +205,14 @@ window.__ModuleLoader__.load({
               key: m.provider + '\u0000' + m.model,
               value: m.provider + '\u0000' + m.model,
             }, m.label + ' · ' + m.provider)))
+
+      const promptFields = [
+        ['visionSystem', 'prompt.visionSystem'],
+        ['fallback', 'prompt.fallback'],
+        ['question', 'prompt.question'],
+        ['multiFallback', 'prompt.multiFallback'],
+        ['mainSection', 'prompt.mainSection'],
+      ]
 
       return h('div', { className: 'vb-sec' },
         h('h2', { className: 'vb-title' }, t('nav')),
@@ -215,6 +246,19 @@ window.__ModuleLoader__.load({
                 m.model,
                 h('span', null, m.provider)))))
           : null,
+        ...promptFields.map(([key, label]) => h('div', { key, className: 'vb-field' },
+          h('div', { className: 'vb-promptHead' },
+            h('span', { className: 'vb-promptLabel' }, t(label)),
+            h('button', {
+              type: 'button',
+              className: 'vb-reset',
+              onClick: () => setPrompts((current) => ({ ...current, [key]: promptDefaults[key] ?? '' })),
+            }, t('reset'))),
+          h('textarea', {
+            className: 'vb-prompt',
+            value: prompts[key] ?? '',
+            onChange: (event) => setPrompts((current) => ({ ...current, [key]: event.target.value })),
+          }))),
         h('div', { className: 'vb-row' },
           h('button', { className: 'vb-btn', type: 'button', onClick: onSave, disabled: loading || models.length === 0 }, t('save')),
           note ? h('span', { className: 'vb-note' }, note) : null))

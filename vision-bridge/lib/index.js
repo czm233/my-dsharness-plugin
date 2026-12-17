@@ -44,18 +44,11 @@ const IMAGE_EXTENSIONS = {
   '.gif': 'image/gif',
 }
 
-const VISION_SYSTEM =
-  '你是一个视觉识别代理。只描述图片里确实可见的内容：文字照抄，界面元素和位置如实描述；' +
-  '看不清就说看不清，不要推测用途、风格或原因。'
-
-/** 没有用户提问时的兜底指令：只做提取，不做判断。 */
-const FALLBACK_INSTRUCTION = '逐项列出图中可见的文字、界面元素和异常提示，不要推测。'
-
-/** 有用户提问时：问题原样带上，只回答与问题相关的可见内容。 */
-function buildInstruction(question) {
+/** 有用户提问时：按设置里的模板原样带上问题；没有提问就用设置里的兜底指令。 */
+export function buildInstruction(question, prompts) {
   const q = typeof question === 'string' ? question.trim() : ''
-  if (q === '') return FALLBACK_INSTRUCTION
-  return '用户的问题：' + q + '\n只回答与这个问题相关的可见内容；图里没有相关信息就直接说没有。'
+  if (q === '') return prompts.fallback
+  return prompts.question.split('{{question}}').join(q)
 }
 
 const TRANSCRIBE_FAILED_TEXT = '[图片自动转述失败：视觉模型调用出错。请稍后重试，或把图片保存为文件后让我用 vision 工具读取。]'
@@ -138,7 +131,7 @@ async function collectVisualCandidates(llm, prefer, providers, settings) {
  * 优先尝试上次成功过的候选（lastGoodRef.current），避免每次都先撞坏模型。
  * @returns {ok:true, text, provider, model} 或 {ok:false, errors:string[]}
  */
-async function callVisual(llm, candidates, lastGoodRef, instruction, attachmentsRefs, signal) {
+async function callVisual(llm, candidates, lastGoodRef, instruction, attachmentsRefs, signal, systemPrompt) {
   const order = []
   const seenIdx = new Set()
   if (lastGoodRef.current !== null && lastGoodRef.current >= 0 && lastGoodRef.current < candidates.length) {
@@ -175,7 +168,7 @@ async function callVisual(llm, candidates, lastGoodRef, instruction, attachments
       for await (const chunk of llm.stream({
         provider: cand.provider,
         model: cand.model,
-        system: VISION_SYSTEM,
+        system: systemPrompt,
         messages: [{ role: 'user', content }],
         signal,
       })) {
@@ -227,10 +220,10 @@ async function waitForProviders(llm, timeoutMs, stableMs) {
  * 把一条 user message 里的 image 块逐个转述为文本块（走候选 failover）。
  * @returns 替换后的 content 块数组；不包含 image 时返回原 content。
  */
-async function transcribeBlocks(llm, candidates, lastGoodRef, blocks, signal, cache, question) {
+async function transcribeBlocks(llm, candidates, lastGoodRef, blocks, signal, cache, question, prompts) {
   let sawImage = false
   const out = []
-  const instruction = buildInstruction(question)
+  const instruction = buildInstruction(question, prompts)
   for (const block of blocks || []) {
     if (!block || block.type !== 'image') {
       out.push(block)
@@ -244,7 +237,7 @@ async function transcribeBlocks(llm, candidates, lastGoodRef, blocks, signal, ca
     if (key && cache.has(key)) {
       text = cache.get(key)
     } else if (att && att.attachmentId) {
-      const res = await callVisual(llm, candidates, lastGoodRef, instruction, [att], signal)
+      const res = await callVisual(llm, candidates, lastGoodRef, instruction, [att], signal, prompts.visionSystem)
       if (!res.ok) logHost('visual-failed', { errors: res.errors })
       text = res.ok ? res.text : null
       if (text && key) {
@@ -425,7 +418,7 @@ export async function apply(ctx, config) {
             .map((b) => b.text)
             .join('\n')
             .slice(0, 2000)
-          const { blocks } = await transcribeBlocks(llm, candidates, lastGoodRef, c, p.signal, transcriptCache, question)
+          const { blocks } = await transcribeBlocks(llm, candidates, lastGoodRef, c, p.signal, transcriptCache, question, effective().prompts)
           out.push({ ...m, content: blocks })
         }
       } catch (e) {
@@ -439,11 +432,8 @@ export async function apply(ctx, config) {
   ctx.systemPrompt.section({
     name: 'tool:vision',
     order: 96,
-    text:
-      '本会话由 vision-bridge 提供图片能力。' +
-      '遇到图片文件路径时，一律先用 vision 工具（file_path 指向单张图片，multi 张用 file_paths 传路径数组，instruction 说明要看什么）取得识别文本后再继续；' +
-      '不要尝试用 read_image 或直接猜测图片内容。用户直接粘贴进对话的图片会被自动转述成文字，' +
-      '模型看到以【图片转述】开头的文本即为转述结果。',
+    interpolate: false,
+    text: () => effective().prompts.mainSection,
   })
 
   // 设置页路由：读写配置、列出可用的视觉模型。
@@ -525,16 +515,17 @@ export async function apply(ctx, config) {
         refs.push(ref)
       }
 
+      const prompts = effective().prompts
       const instruction =
         typeof args.instruction === 'string' && args.instruction.trim()
           ? args.instruction.trim()
           : refs.length === 1
-            ? FALLBACK_INSTRUCTION
-            : '按顺序逐张列出以下 ' + refs.length + ' 张图片中可见的文字、界面元素和异常提示（标注编号 1..' + refs.length + '），不要推测。'
+            ? prompts.fallback
+            : prompts.multiFallback.replaceAll('{{count}}', String(refs.length))
 
       const candidates = await resolveCandidates()
       if (candidates.length === 0) throw new Error('vision: no visual model is configured; pick one in Settings → 视觉桥')
-      const res = await callVisual(llm, candidates, lastGoodRef, instruction, refs, exec.signal)
+      const res = await callVisual(llm, candidates, lastGoodRef, instruction, refs, exec.signal, prompts.visionSystem)
       if (!res.ok) {
         throw new Error('vision: all visual models failed: ' + res.errors.join('; '))
       }

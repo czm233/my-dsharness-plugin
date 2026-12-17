@@ -9,7 +9,7 @@
 import { appendFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { STRATEGIES, readConfig, writeConfig } from './config.js'
+import { PROMPT_DEFAULTS, STRATEGIES, normalizePrompts, readConfig, writeConfig } from './config.js'
 
 const BODY_LIMIT = 64 * 1024
 const CACHE_TTL = 5 * 60 * 1000
@@ -141,6 +141,7 @@ export function makeRoutes(deps) {
             config: readConfig(base),
             models: await listImageModels(llm, false),
             strategies: STRATEGIES,
+            promptDefaults: PROMPT_DEFAULTS,
           })
         } catch (error) {
           warn(error)
@@ -167,6 +168,19 @@ export function makeRoutes(deps) {
           if (Array.isArray(body.nativeModels) && body.nativeModels.some((x) => typeof x !== 'string')) {
             return writeJson(res, 400, { error: 'nativeModels entries must be strings' })
           }
+          let prompts
+          if (body.prompts !== undefined) {
+            if (body.prompts === null || typeof body.prompts !== 'object' || Array.isArray(body.prompts)) {
+              return writeJson(res, 400, { error: 'prompts must be an object of strings' })
+            }
+            for (const key of Object.keys(PROMPT_DEFAULTS)) {
+              const value = body.prompts[key]
+              if (value !== undefined && typeof value !== 'string') {
+                return writeJson(res, 400, { error: 'prompts.' + key + ' must be a string' })
+              }
+            }
+            prompts = normalizePrompts({ ...readConfig(base).prompts, ...body.prompts })
+          }
           const wantsModel = body.provider !== undefined || body.model !== undefined
           if (wantsModel) {
             if (typeof body.provider !== 'string' || body.provider.trim() === '' ||
@@ -183,6 +197,7 @@ export function makeRoutes(deps) {
             model: body.model,
             strategy: body.strategy,
             nativeModels: body.nativeModels,
+            prompts,
           }, base)
           writeJson(res, 200, { config: saved })
         } catch (error) {
