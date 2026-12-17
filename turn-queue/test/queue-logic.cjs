@@ -1075,9 +1075,9 @@ function check(name, condition) {
   check('recover is vivid rose',
     css.includes('.tqCount[data-count="recover"]') && css.includes('--tq-tone: var(--tq-recover)')
     && css.includes('--tq-recover: #fb7185'))
-  check('inspect is vivid violet',
+  check('inspect is vivid orange',
     css.includes('.tqCount[data-count="inspect"]') && css.includes('--tq-tone: var(--tq-inspect)')
-    && css.includes('--tq-inspect: #a78bfa'))
+    && css.includes('--tq-inspect: #fb923c'))
   check('counter fills are bright with dark ink',
     css.includes('background: var(--tq-tone, var(--tq-pending))')
     && css.includes('color: var(--tq-ink)')

@@ -214,7 +214,7 @@ window.__ModuleLoader__.load({
         --tq-pending: #22c55e;
         --tq-working: #0ea5e9;
         --tq-recover: #f43f5e;
-        --tq-inspect: #7c3aed;
+        --tq-inspect: #ea580c;
         --tq-suspect: #f59e0b;
         --tq-ink: #0b1220;
       }
@@ -222,7 +222,7 @@ window.__ModuleLoader__.load({
         --tq-pending: #4ade80;
         --tq-working: #38bdf8;
         --tq-recover: #fb7185;
-        --tq-inspect: #a78bfa;
+        --tq-inspect: #fb923c;
         --tq-suspect: #fbbf24;
       }
       .tqCount {
