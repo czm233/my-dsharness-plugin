@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "updatedAt": "2026-12-16T05:53:32.977Z",
+  "updatedAt": "2026-12-17T03:21:43.601Z",
   "plugins": [
     {
       "target": "@linxin666/dsh-client-ui-skill-explorer",
@@ -61,6 +61,11 @@
       "target": "@local/image-reject-heal",
       "kind": "local",
       "dir": "image-reject-heal"
+    },
+    {
+      "target": "@local/last-instruction",
+      "kind": "local",
+      "dir": "last-instruction"
     },
     {
       "target": "@local/live-summary",

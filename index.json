@@ -3391,6 +3391,44 @@
         }
       ],
       "version": "0.2.2"
+    },
+    {
+      "name": "last-instruction",
+      "title": {
+        "en": "Last instruction",
+        "zh": "上次指令"
+      },
+      "description": {
+        "en": "One line above the composer shows the last instruction you sent yourself. Long text stays on one line; click it to open the full text above. Goal rounds, scheduled messages, and system reminders are not yours and are excluded.",
+        "zh": "输入框上方固定一行，显示你最后一次亲手发给 AI 的指令；太长只留一行，点一下在它上面弹出原文。目标续轮、定时任务、系统提醒等不是你发的消息会被排除。"
+      },
+      "repository": {
+        "url": "https://github.com/czm233/my-dsharness-plugin",
+        "directory": "last-instruction"
+      },
+      "metadata": {
+        "category": "chat",
+        "keywords": [
+          "dsh",
+          "session",
+          "instruction",
+          "composer",
+          "last",
+          "goal"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1797477689,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "25c18fcb1f801520f7a67d9eb120cc1d8877e666",
+            "path": "last-instruction"
+          }
+        }
+      ]
     }
   ]
 }

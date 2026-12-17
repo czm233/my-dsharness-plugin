@@ -10,10 +10,6 @@
 import { lastUserInstruction } from './extract.js'
 
 const ROUTE = '/api/last-instruction/get'
-/** Deduplicates the burst of requests one mount can make without hiding a fresh send. */
-const CACHE_TTL_MS = 250
-const CACHE_LIMIT = 64
-const cache = new Map()
 
 function json(status, value) {
   return new Response(JSON.stringify(value), {
@@ -22,18 +18,10 @@ function json(status, value) {
   })
 }
 
-function remember(sessionId, value) {
-  if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value)
-  cache.set(sessionId, { at: Date.now(), value })
-}
-
 async function handle(ctx, request) {
   const url = new URL(request.url, 'http://localhost')
   const sessionId = url.searchParams.get('session') ?? ''
   if (sessionId.length === 0 || sessionId.length > 200) return json(400, { error: 'missing session' })
-
-  const hit = cache.get(sessionId)
-  if (hit !== undefined && Date.now() - hit.at < CACHE_TTL_MS) return json(200, hit.value)
 
   const query = typeof ctx.get === 'function' ? ctx.get('sessionQuery') : undefined
   if (query === undefined || typeof query.readSession !== 'function') {
@@ -46,7 +34,6 @@ async function handle(ctx, request) {
     return json(404, { error: 'session not readable' })
   }
   const value = lastUserInstruction(snapshot?.events)
-  remember(sessionId, value)
   return json(200, value)
 }
 
