@@ -304,7 +304,9 @@ async function main() {
   const again = await callRoute(suggestCtx.routes, '/api/quick-ask/suggest', 'POST', {
     sessionId: 'sug-1', turn: 1, session: { provider: 'session-p', model: 'session-m' },
   })
-  check('suggest cache hits the same turn', (await again.json()).items?.length === 3)
+  const againBody = await again.json()
+  check('suggest cache hits the same turn', againBody.items?.length === 3)
+  check('suggest cache still returns the answer', typeof againBody.answer === 'string' && againBody.answer.includes('足够长'))
   check('suggest cache avoids a second model call', suggestCtx.streamed.length === callsAfterFirst)
 
   const shortCtx = makeContext({

@@ -389,8 +389,8 @@ export function parseQuestions(text) {
 const suggestCache = new Map()
 const suggestInflight = new Map()
 
-function rememberSuggestions(key, items) {
-  suggestCache.set(key, items)
+function rememberSuggestions(key, items, answer) {
+  suggestCache.set(key, { items, answer })
   while (suggestCache.size > SUGGEST_CACHE_MAX) {
     const oldest = suggestCache.keys().next().value
     suggestCache.delete(oldest)
@@ -450,7 +450,7 @@ async function handleSuggest(ctx, request) {
 
   const key = `${sessionId}:${turn}`
   const cached = suggestCache.get(key)
-  if (cached !== undefined) return jsonResponse(200, { items: cached })
+  if (cached !== undefined) return jsonResponse(200, { items: cached.items, answer: cached.answer })
 
   const query = typeof ctx.get === 'function' ? ctx.get('sessionQuery') : undefined
   if (query === undefined || typeof query.readSession !== 'function') return jsonResponse(200, { items: [] })
@@ -475,7 +475,7 @@ async function handleSuggest(ctx, request) {
   }
   const items = await pending
   if (items.length === 0) return jsonResponse(200, { items: [] })
-  rememberSuggestions(key, items)
+  rememberSuggestions(key, items, answer)
   return jsonResponse(200, { items, answer })
 }
 
