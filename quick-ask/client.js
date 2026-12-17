@@ -821,8 +821,17 @@ window.__ModuleLoader__.load({
       // 只有最后一轮才显示追问：其它轮次不请求，也免得开个老会话像一群东西在加载。
       const lastTurn = typeof props.useChat === 'function'
         ? props.useChat((snapshot) => {
-            const order = snapshot?.timeline?.turnOrder
-            return Array.isArray(order) && order.length > 0 ? order[order.length - 1] : null
+            // 正在跑的那一轮也在 turnOrder 里，要跳过它找最后一个已结束的轮次。
+            const timeline = snapshot?.timeline
+            const order = timeline?.turnOrder
+            if (!Array.isArray(order) || order.length === 0) return null
+            for (let index = order.length - 1; index >= 0; index -= 1) {
+              const number = order[index]
+              const where = timeline?.turns?.get?.(number)
+              if (where !== undefined && where.status === 'open') continue
+              return number
+            }
+            return null
           })
         : null
       const isLatest = lastTurn === null || lastTurn === undefined || lastTurn === turnNo

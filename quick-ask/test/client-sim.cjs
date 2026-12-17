@@ -247,6 +247,21 @@ async function main() {
   check('placeholder is a muted hint, not a chip', latestNodes.some((node) => node.props?.className === 'qa_sgHint qa_sgLoading'))
   check('an older turn never shows the placeholder', staleRendered === null)
 
+  // 正在跑的轮次也出现在 turnOrder 里：应跳过它，认最后一个已结束的轮次。
+  const openSnapshot = { timeline: { turnOrder: [1, 2, 3], turns: new Map([[2, { status: 'closed' }], [3, { status: 'open' }]]) } }
+  const openLatestWrapper = tailSlot.component({
+    turn: { turn: 2 }, sessionId: 's1', t: (key) => key,
+    useChat: (selector) => selector(openSnapshot),
+  })
+  const openLatestRendered = typeof openLatestWrapper?.tag === 'function' ? openLatestWrapper.tag(openLatestWrapper.props) : openLatestWrapper
+  const runningWrapper = tailSlot.component({
+    turn: { turn: 3 }, sessionId: 's1', t: (key) => key,
+    useChat: (selector) => selector(openSnapshot),
+  })
+  const runningRendered = typeof runningWrapper?.tag === 'function' ? runningWrapper.tag(runningWrapper.props) : runningWrapper
+  check('a running turn does not hide the last finished turn placeholder', textOf(openLatestRendered).includes('suggest.loading'))
+  check('the running turn itself has no placeholder', runningRendered === null)
+
   askResponse = () => {
     const body = [
       JSON.stringify({ type: 'delta', text: '先' }),
