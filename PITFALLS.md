@@ -742,3 +742,11 @@ Host 一死，客户端所有 RPC 全部静默失败，用户看到的就是「�
   2. **在 `reference.ready` 之前就挂了官方 conversation**。fork 回来立刻 setBound，会话页还在打开，chat store 用空快照建起来且不会回填 → 首帧永久空白；重挂载重建 store 才恢复。
 - **修法**：`retain` 补 `facets: { conversation: true }`；`reference.ready.then(...)` 之后才 setBound（open 失败照旧清映射、回到可重试）。顺带把 archive 定时器里对已销毁 `workspaces` 的同步抛错改成捕获落 diag（插件作用域销毁后会冒成未捕获异常）。
 - **门禁**：`node side-chat/test/branch-lifecycle.cjs`——[3] 断言 retain 带 conversation facet，[3b] 断言 open 未完成时保持加载态、完成后才挂会话树；修前 [3b] 是红。
+
+## 48. DSH 0.3 的 slot factory 多套一层 div：`_userStack` 不再直挂 `_userRow`，每条用户消息的「修改」按钮全部消失（2026-12-17，edit-restart 0.22.7→0.22.8）
+
+- **现象**：升级 DSH 0.3.0-rc.3 后用户消息旁没有「修改」；插件仍是 active、host 正常加载、client 日志里有 `boot 0.22.7 host=...`，但之后没有任何 `scan session=` 行。
+- **根因**：0.2 的 `_userRow` 直接挂 `_userStack` 和 `_actions`；0.3 的 slot factory 在 slot 输出外套了一层无 class 的 div。`userMessageIn()` 要求 `_userStack` 是直接子节点 → 整行被拒 → `editable.length === 0` 时提前 return，连扫描摘要都不打。另：`_actions` 里的按钮也多包了一层 div，官方把 `opacity:0` 挂在外层 `_actions` 上，而「装饰过的行常亮」那条 CSS `div:has(> [action])` 只命中了里层。
+- **怎么拿到真相**：临时在 scan 的早退分支里把数量打进 `~/.dsh/storages/edit-restart/client.log`（真实 DOM：`_userRow` 的 children = 两个无 class 包装 div + 一个 `*_actions`；`_userStack` 在第二个包装 div 里；按钮在 `_actions` 的里层 div 中），确认是无 class 包装层而不是 key 格式变了（`13:input-message<id>` 没变）。
+- **修法**：`bubbleOwnerIn(row)` 在 `_userRow` 的直接子节点里找 `_userStack`（先看子节点自身，再在它的子树里找），扫描和 `openEditor` 共用；操作行优先认 `*_actions` 后缀；编辑器仍插在气泡列（row）这一层、包装层之前，只把 `_userStack` 本体 `display:none`；常亮规则补 `[class*="_actions"]:has([data-edit-restart-action])`。临时诊断单独提交后已 `git revert`。
+- **门禁教训**：① 夹具跟着当机 DOM 走：`stub-dom.cjs` 复刻 0.3 包装层后，0.22.7 的门禁直接红（扫描到 0 条），再修到全绿；② 同一次排查发现门禁本身假绿已久——harness 把 `setTimeout` 的 handle `unref()` 了，第 6 节 `await 70ms` 时事件循环没有别的句柄，Node 直接以 0 退出，第 6 节后半到第 8 节从未跑过。现在不再 unref（`clearTimeout` 也要取 `node:timers` 的真实实现，别写同名递归），跑完会打印 `✓ all green`（70 行输出）。
