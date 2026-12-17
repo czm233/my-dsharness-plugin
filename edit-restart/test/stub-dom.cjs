@@ -137,8 +137,11 @@ function match(node, selector) {
 }
 
 /**
- * 造一条用户消息的真实结构：flow 行 > 气泡列(_userRow) > 气泡本体(_userStack) + 操作行(_actions)。
- * @returns {{row, column, bubble, actionsRow, copyButton}}
+ * 造一条用户消息的真实结构（DSH 0.3.0-rc.3 实测）：气泡列(_userRow) 下每个 slot / factory slot
+ * 的输出外面都多了一层无 class 的包装 div，气泡本体(_userStack) 不再直挂气泡列；
+ * 操作行(_actions) 内也把按钮包了一层 div。
+ *   column > [beforeSlot, contentSlot > _userStack > …, actionsRow > actionsInner > _action]
+ * @returns {{row, column, bubble, bubbleSlot, actionsRow, actionsInner, copyButton}}
  */
 function makeUserRow(flowKey, parent) {
   const row = new Node('div')
@@ -156,20 +159,27 @@ function makeUserRow(flowKey, parent) {
   const bubbleText = new Node('div')
   bubbleText.appendChild(new Node('span'))
   bubble.appendChild(bubbleText)
-  // 操作行：官方 _actions（复制按钮；带 data-clock="start"）
+  // 操作行：官方 _actions（复制按钮；带 data-clock="start"）；0.3 里按钮外面多一层 div
   const actionsRow = new Node('div')
   actionsRow.setAttribute('class', 'AbCdEf_actions')
   actionsRow.setAttribute('data-clock', 'start')
+  const actionsInner = new Node('div')
   const copyButton = new Node('button')
   copyButton.className = 'AbCdEf_action'
   copyButton.setAttribute('class', 'AbCdEf_action')
   copyButton.appendChild(new Node('svg'))
-  actionsRow.appendChild(copyButton)
-  column.appendChild(bubble)
+  actionsInner.appendChild(copyButton)
+  actionsRow.appendChild(actionsInner)
+  // 0.3 的 slot 包装层：气泡本体在 contentSlot 里面，不再是气泡列的直接子节点。
+  const beforeSlot = new Node('div')
+  const contentSlot = new Node('div')
+  contentSlot.appendChild(bubble)
+  column.appendChild(beforeSlot)
+  column.appendChild(contentSlot)
   column.appendChild(actionsRow)
   row.appendChild(column)
   parent.appendChild(row)
-  return { row, column, bubble, actionsRow, copyButton }
+  return { row, column, bubble, bubbleSlot: contentSlot, actionsRow, actionsInner, copyButton }
 }
 
 /** 造一个会话内容区：两条用户消息中间夹一条助手回复。 */
