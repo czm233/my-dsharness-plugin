@@ -2111,6 +2111,16 @@
             "commit": "fa61d23519cfe925057f9c1208962523f6de0066",
             "path": "business-flows"
           }
+        },
+        {
+          "version": "1.1.0",
+          "publishTimestamp": 1797493343,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "ddb8190a8114c326e934060b81d4c552fa08d521",
+            "path": "business-flows"
+          }
         }
       ]
     },
