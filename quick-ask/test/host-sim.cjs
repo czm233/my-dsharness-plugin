@@ -300,7 +300,7 @@ async function main() {
   const suggestUpstream = suggestCtx.streamed.at(-1)
   check('suggest prompt carries the question', suggestUpstream.messages[0].content[0].text.includes('第一问'))
   check('suggest prompt carries the answer', suggestUpstream.messages[0].content[0].text.includes('足够长'))
-  check('suggest asks for a short non-streaming answer', suggestUpstream.maxTokens <= 600, String(suggestUpstream.maxTokens))
+  check('suggest leaves room for a reasoning model', suggestUpstream.maxTokens <= 2000, String(suggestUpstream.maxTokens))
 
   const callsAfterFirst = suggestCtx.streamed.length
   const again = await callRoute(suggestCtx.routes, '/api/quick-ask/suggest', 'POST', {

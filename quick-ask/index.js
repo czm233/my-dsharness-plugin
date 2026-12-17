@@ -421,10 +421,11 @@ async function generateSuggestions(ctx, body, question, answer) {
   const timer = setTimeout(() => abort.abort(), SUGGEST_TIMEOUT_MS)
   try {
     let text = ''
+    let finish = ''
     const upstream = llm.stream({
       provider: selection.provider,
       model: selection.model,
-      maxTokens: 400,
+      maxTokens: 1500,
       messages: [{
         id: randomUUID(),
         role: 'system',
@@ -437,12 +438,13 @@ async function generateSuggestions(ctx, body, question, answer) {
     })
     for await (const chunk of upstream) {
       if (chunk?.type === 'text-delta') text += chunk.text
-      else if (chunk?.type === 'finish' && chunk.reason?.kind === 'error') {
-        throw new Error(chunk.reason?.failure?.message ?? 'model error')
+      else if (chunk?.type === 'finish') {
+        finish = String(chunk.reason?.kind ?? '')
+        if (chunk.reason?.kind === 'error') throw new Error(chunk.reason?.failure?.message ?? 'model error')
       }
     }
     const parsed = parseQuestions(text)
-    trace('suggest-done', { count: parsed.items.length, quiz: parsed.quiz.length > 0, chars: text.length })
+    trace('suggest-done', { count: parsed.items.length, quiz: parsed.quiz.length > 0, chars: text.length, finish })
     return parsed
   } catch (error) {
     trace('suggest-error', { message: String(error?.message ?? error) })
