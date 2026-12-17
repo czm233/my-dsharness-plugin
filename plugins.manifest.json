@@ -58,6 +58,11 @@
       "dir": "edit-restart"
     },
     {
+      "target": "@local/empty-send-continue",
+      "kind": "local",
+      "dir": "empty-send-continue"
+    },
+    {
       "target": "@local/image-reject-heal",
       "kind": "local",
       "dir": "image-reject-heal"
