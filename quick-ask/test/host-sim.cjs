@@ -301,6 +301,7 @@ async function main() {
   check('suggest prompt carries the question', suggestUpstream.messages[0].content[0].text.includes('第一问'))
   check('suggest prompt carries the answer', suggestUpstream.messages[0].content[0].text.includes('足够长'))
   check('suggest leaves room for a reasoning model', suggestUpstream.maxTokens <= 2000, String(suggestUpstream.maxTokens))
+  check('suggest bans essay questions', suggestUpstream.messages[0].content[0].text.includes('禁止评价题和论文题'))
 
   const callsAfterFirst = suggestCtx.streamed.length
   const again = await callRoute(suggestCtx.routes, '/api/quick-ask/suggest', 'POST', {
@@ -371,6 +372,8 @@ async function main() {
   const quizUpstream = streamed.at(-1)
   const quizSystem = quizUpstream.messages[0].content[0].text
   check('quiz prompt is a grader', quizSystem.includes('判卷人'))
+  check('quiz grades the answer, not the person', quizSystem.includes('对 / 半对 / 不对') && !quizSystem.includes('半懂'))
+  check('quiz never scolds a blank answer', quizSystem.includes('你放弃了'))
   check('quiz prompt carries the answer', quizSystem.includes('状态隔离靠的是每次请求重建上下文'))
   check('quiz prompt carries the question', quizSystem.includes('它为什么这么设计？'))
   check('quiz answer reaches messages', quizUpstream.messages[1].content[0].text === '因为要隔离状态，避免串味。')
