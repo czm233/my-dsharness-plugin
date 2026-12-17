@@ -25,7 +25,7 @@
 | side-chat | 侧边对话 | 0.5.1 | ✓ 0.5.1 |
 | session-highlight | UI·会话高亮 | 0.1.1 | ✓ 0.1.1 |
 | turn-cost | 本轮费用 | 1.18.0 | ✓ 1.18.0 |
-| turn-queue | 完成队列 | 0.13.7 | ✓ 0.13.7 |
+| turn-queue | 完成队列 | 0.13.8 | ✓ 0.13.8 |
 | ui-subagent-settled | UI·子代理任务收尾 | 0.1.1 | ✓ 0.1.1 |
 | quick-ask | 临时提问 | 0.7.5 | ✓ 0.7.5 |
 | swarm-demo | 施工演示 | 0.2.2 | ✓ 0.2.2 |
