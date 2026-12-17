@@ -22,7 +22,7 @@
 | dsh-full-access-default | 新会话默认完全权限 | 1.0.2 | ✓ 1.0.2 |
 | image-reject-heal | 补丁·图片被拒自愈 | 0.1.4 | ✓ 0.1.4 |
 | edit-restart | 修改重发 | 0.22.8 | ✓ 0.22.8 |
-| empty-send-continue | 补丁·空发送继续 | 0.1.1 | ✓ 0.1.1 |
+| empty-send-continue | 补丁·空发送继续 | 0.1.2 | ✓ 0.1.2 |
 | side-chat | 侧边对话 | 0.5.1 | ✓ 0.5.1 |
 | session-highlight | UI·会话高亮 | 0.1.1 | ✓ 0.1.1 |
 | turn-cost | 本轮费用 | 1.18.0 | ✓ 1.18.0 |
