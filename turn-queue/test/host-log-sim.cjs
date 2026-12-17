@@ -81,6 +81,27 @@ async function main() {
   const stillThere = JSON.parse(fs.readFileSync(urgentFile, 'utf8'))
   check('a rejected post leaves the previous projection intact', JSON.stringify(stillThere.sessions) === JSON.stringify({ A: true }))
 
+  const settingsRoute = routes.find(r => r.path === '/api/turn-queue/inspect-settings')
+  const settingsGet = await settingsRoute.fetch({ method: 'GET' })
+  const settings = await settingsGet.json()
+  check('inspect settings expose the system prompt', typeof settings.promptSystem === 'string' && settings.promptSystem.includes('第三方监工'))
+  check('inspect settings expose the scoring prompt', typeof settings.promptScoring === 'string' && settings.promptScoring.includes('【怎么打分】'))
+  check('inspect settings expose the prompt defaults', settings.promptDefaults?.system === settings.promptSystem && settings.promptDefaults?.scoring === settings.promptScoring)
+
+  const savedSettings = await settingsRoute.fetch({
+    method: 'POST',
+    json: async () => ({ ...settings, promptSystem: 'CUSTOM_TQ_SYSTEM_PROMPT', promptScoring: 'CUSTOM_TQ_SCORING_PROMPT' }),
+  })
+  const savedValues = await savedSettings.json()
+  check('saved inspect settings carry the custom prompts', savedValues.promptSystem === 'CUSTOM_TQ_SYSTEM_PROMPT' && savedValues.promptScoring === 'CUSTOM_TQ_SCORING_PROMPT')
+
+  const resetSettings = await settingsRoute.fetch({
+    method: 'POST',
+    json: async () => ({ ...savedValues, promptSystem: '', promptScoring: '' }),
+  })
+  const resetValues = await resetSettings.json()
+  check('blank prompts reset to the built-in defaults', resetValues.promptSystem === resetValues.promptDefaults.system && resetValues.promptScoring === resetValues.promptDefaults.scoring)
+
   for (const dispose of disposers) dispose()
   fs.rmSync(home, { recursive: true, force: true })
 

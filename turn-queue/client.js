@@ -64,6 +64,9 @@ window.__ModuleLoader__.load({
         'settings.save': '保存',
         'settings.saved': '已保存',
         'settings.loading': '读取中…',
+        'settings.promptSystem': '巡检角色提示词',
+        'settings.promptScoring': '评分与输出提示词',
+        'settings.reset': '恢复默认',
       },
       en: {
         'menu.queue': 'Add to queue',
@@ -101,6 +104,9 @@ window.__ModuleLoader__.load({
         'settings.save': 'Save',
         'settings.saved': 'Saved',
         'settings.loading': 'Loading…',
+        'settings.promptSystem': 'Inspector role prompt',
+        'settings.promptScoring': 'Scoring and output prompt',
+        'settings.reset': 'Reset to default',
       },
     }
     const STORAGE_KEY = 'turn-queue.entries.v1'
@@ -462,6 +468,40 @@ window.__ModuleLoader__.load({
       .tqSetNote {
         font-size: 12px;
         color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
+      }
+      .tqSetPromptHead {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .tqSetPromptLabel {
+        font-size: 12px;
+        color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
+      }
+      .tqSetReset {
+        border: none;
+        background: transparent;
+        padding: 0;
+        font-family: inherit;
+        font-size: 12px;
+        cursor: pointer;
+        color: var(--dsw-alias-link, #4d6bfe);
+      }
+      .tqSetPrompt {
+        width: 100%;
+        min-height: 170px;
+        box-sizing: border-box;
+        resize: vertical;
+        border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28));
+        border-radius: 6px;
+        padding: 8px 10px;
+        background: var(--dsw-alias-bg-layer-2, transparent);
+        color: var(--dsw-alias-label-primary, inherit);
+        font-family: inherit;
+        font-size: 12px;
+        line-height: 1.6;
+        outline: none;
       }
       .tqNum {
         margin-left: 4px;
@@ -1980,10 +2020,13 @@ window.__ModuleLoader__.load({
           suspectBelow: Math.max(0, Math.min(100, Math.round(Number(form.suspectBelow) || 0))),
           provider: String(form.provider || ''),
           model: String(form.model || ''),
+          promptSystem: String(form.promptSystem || ''),
+          promptScoring: String(form.promptScoring || ''),
         })
 
         function InspectorSection({ catalog }) {
           const [form, setForm] = React.useState(null)
+          const [promptDefaults, setPromptDefaults] = React.useState({})
           const [note, setNote] = React.useState('')
           const [busy, setBusy] = React.useState(false)
           const store = catalog?.store
@@ -2011,7 +2054,10 @@ window.__ModuleLoader__.load({
                   suspectBelow: data.suspectBelow,
                   provider: data.provider,
                   model: data.model,
+                  promptSystem: data.promptSystem ?? '',
+                  promptScoring: data.promptScoring ?? '',
                 })
+                setPromptDefaults(data.promptDefaults ?? {})
               })
               .catch((error) => { if (alive) setNote(String(error?.message ?? error)) })
             return () => { alive = false }
@@ -2104,6 +2150,30 @@ window.__ModuleLoader__.load({
             row(t('settings.suspect'), number('suspectBelow', '1')),
             row(t('settings.provider'), picker('provider', providers, (value) => patch({ provider: value, model: '' }))),
             row(t('settings.model'), picker('model', models, (value) => patch({ model: value }))),
+            h('div', { className: 'tqSetPromptHead' },
+              h('span', { className: 'tqSetPromptLabel' }, t('settings.promptSystem')),
+              h('button', {
+                type: 'button',
+                className: 'tqSetReset',
+                onClick: () => patch({ promptSystem: promptDefaults.system ?? '' }),
+              }, t('settings.reset'))),
+            h('textarea', {
+              className: 'tqSetPrompt',
+              value: form.promptSystem ?? '',
+              onChange: (event) => patch({ promptSystem: event.target.value }),
+            }),
+            h('div', { className: 'tqSetPromptHead' },
+              h('span', { className: 'tqSetPromptLabel' }, t('settings.promptScoring')),
+              h('button', {
+                type: 'button',
+                className: 'tqSetReset',
+                onClick: () => patch({ promptScoring: promptDefaults.scoring ?? '' }),
+              }, t('settings.reset'))),
+            h('textarea', {
+              className: 'tqSetPrompt',
+              value: form.promptScoring ?? '',
+              onChange: (event) => patch({ promptScoring: event.target.value }),
+            }),
             h('div', { className: 'tqSetActions' },
               h('button', {
                 type: 'button',

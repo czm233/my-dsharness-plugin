@@ -24,7 +24,7 @@ function looksLikeCode(text) {
   return /[{}]|=>|\b(const|let|var|function|return|import|export|async|await)\b|\.(js|ts|mjs|cjs|css|jsx|tsx|py)\b|\bTypeError\b|\bError\b/u.test(value)
 }
 
-const SYSTEM = [
+export const SYSTEM_PROMPT = [
   '你是一个第三方监工，负责判断另一个 AI 代理当前是否在有效推进任务。',
   '你看不到它的完整历史，只能看到下面摘录的：用户的要求、它最近的思考片段、它最近的工具调用与结果。',
   '你的任务不是评价代码质量，而是判断它有没有在浪费时间：',
@@ -36,12 +36,33 @@ const SYSTEM = [
   '只输出一个 JSON 对象，不要输出任何其他文字。',
 ].join('\n')
 
+export const SCORING_PROMPT = [
+  '【怎么打分】',
+  'score 是 0 到 100 的整数：100 表示明确在有效推进，0 表示明显在空转或跑偏。',
+  '注意：任务本身很复杂、动作很多，不等于低效；只有当你看到"重复、无新信息、方向偏离、只查不做"的具体证据时才压低分数。',
+  '没有证据时给高分，不要猜。',
+  '',
+  '【怎么输出】',
+  '分成四项，每一项一句话，不要合并成一段：',
+  '- verdict：判断。第一句就给结论：',
+  '    正常写"看起来正常。"；可疑写"它有可能开始在绕圈了。"或"它有可能在死循环。"；低效写"它已经钻进死胡同了。"或"它已经在原地打转了。"',
+  '    后面可以补半句你凭的是什么，以及要不要人介入，像跟主管汇报手下的员工。',
+  '- done：它已经做出什么了。依据是【已经写过的东西】和成功完成的动作；还没有产出就写"还没有产出"。不要把正在做的说成做完了。',
+  '- doing：它现在正在做什么。',
+  '- advice 不要单独写，并进 verdict 末尾即可。',
+  '每一项都要用大白话，不要出现代码、函数名、变量名、报错原文或日志片段，也不要逐条复述它做过的动作。',
+  'verdict 不超过 40 个字，done 不超过 40 个字，doing 不超过 30 个字。',
+  '只输出这个 JSON：',
+  '{"score": 20, "verdict": "它已经钻进死胡同了。同一个样式改到第四次，建议叫停。", "done": "把登录页的间距改了三版，都被下一次改动覆盖了。", "doing": "正在第五次重试同一个样式文件。"}',
+].join('\n')
+
 /**
  * Build the user message for one judging round.
  * @param input - the session excerpt (see inspector.js for the shape).
+ * @param options - optional system / scoring prompt overrides from settings.
  * @returns the prompt text.
  */
-export function buildPrompt(input) {
+export function buildPrompt(input, options = {}) {
   const lines = []
   lines.push(`【用户让它做的事】\n${clip(oneLine(input.goal), 2000) || '（没有捕获到用户消息）'}`)
   lines.push(`【已经跑了】${input.minutes} 分钟，第 ${input.steps} 步`)
@@ -81,26 +102,10 @@ export function buildPrompt(input) {
     lines.push(`【本回合累计】${parts.join('；')}。这是整轮的总数，比上面只显示最近几条更能看出是否在原地打转。`)
   }
 
-  lines.push([
-    '【怎么打分】',
-    'score 是 0 到 100 的整数：100 表示明确在有效推进，0 表示明显在空转或跑偏。',
-    '注意：任务本身很复杂、动作很多，不等于低效；只有当你看到"重复、无新信息、方向偏离、只查不做"的具体证据时才压低分数。',
-    '没有证据时给高分，不要猜。',
-    '',
-    '【怎么输出】',
-    '分成四项，每一项一句话，不要合并成一段：',
-    '- verdict：判断。第一句就给结论：',
-    '    正常写"看起来正常。"；可疑写"它有可能开始在绕圈了。"或"它有可能在死循环。"；低效写"它已经钻进死胡同了。"或"它已经在原地打转了。"',
-    '    后面可以补半句你凭的是什么，以及要不要人介入，像跟主管汇报手下的员工。',
-    '- done：它已经做出什么了。依据是【已经写过的东西】和成功完成的动作；还没有产出就写"还没有产出"。不要把正在做的说成做完了。',
-    '- doing：它现在正在做什么。',
-    '- advice 不要单独写，并进 verdict 末尾即可。',
-    '每一项都要用大白话，不要出现代码、函数名、变量名、报错原文或日志片段，也不要逐条复述它做过的动作。',
-    'verdict 不超过 40 个字，done 不超过 40 个字，doing 不超过 30 个字。',
-    '只输出这个 JSON：',
-    '{"score": 20, "verdict": "它已经钻进死胡同了。同一个样式改到第四次，建议叫停。", "done": "把登录页的间距改了三版，都被下一次改动覆盖了。", "doing": "正在第五次重试同一个样式文件。"}',
-  ].join('\n'))
-  return { system: SYSTEM, user: lines.join('\n\n') }
+  const scoring = typeof options.scoring === 'string' && options.scoring.trim() !== '' ? options.scoring : SCORING_PROMPT
+  lines.push(scoring)
+  const system = typeof options.system === 'string' && options.system.trim() !== '' ? options.system : SYSTEM_PROMPT
+  return { system, user: lines.join('\n\n') }
 }
 
 /** Pull the first JSON object out of a model reply; `null` when there is none. */

@@ -58,6 +58,14 @@ assert.equal(prompt.user.includes('（失败）'), true, 'prompt marks failed ca
 assert.equal(prompt.user.includes('先看看登录入口在哪'), true, 'prompt carries the reasoning')
 assert.equal(prompt.system.includes('JSON'), true, 'system prompt demands JSON')
 
+const customPrompt = buildPrompt(
+  { goal: '目标', minutes: 1, steps: 1, calls: [], reasonings: [] },
+  { system: 'CUSTOM_JUDGE_SYSTEM', scoring: 'CUSTOM_SCORING_INSTRUCTIONS' },
+)
+assert.equal(customPrompt.system, 'CUSTOM_JUDGE_SYSTEM', 'a settings system prompt replaces the built-in one')
+assert.ok(customPrompt.user.includes('CUSTOM_SCORING_INSTRUCTIONS'), 'a settings scoring prompt reaches the model')
+assert.ok(customPrompt.user.includes('目标'), 'the excerpt is still included beside a custom prompt')
+
 // ---- scheduling -----------------------------------------------------------
 
 const replies = []
@@ -235,5 +243,17 @@ assert.equal(tally.byFile['a.js'], 3, 'per-file totals')
 assert.equal(tally.streakMax, 2, 'longest failure streak')
 const withTally = buildPrompt({ goal: 'x', minutes: 1, steps: 3, calls: [], reasonings: [], tally })
 assert.ok(withTally.user.includes('共 3 次工具调用'), 'totals reach the prompt')
+
+let capturedPrompt = null
+const prompted = createInspector({
+  complete: async (p) => { capturedPrompt = p; return '{"score": 80}' },
+  settings: { startAfterMs: 0, intervalMs: 600_000, promptSystem: 'SETTINGS_SYSTEM_PROMPT', promptScoring: 'SETTINGS_SCORING_PROMPT' },
+})
+const ps = session('s12')
+prompted.onEvent(ps, { type: 'turn/start', data: { turn: 1 } }, 1_000)
+prompted.tick(2_000)
+await settle()
+assert.equal(capturedPrompt.system, 'SETTINGS_SYSTEM_PROMPT', 'inspector config carries a custom system prompt')
+assert.ok(capturedPrompt.user.includes('SETTINGS_SCORING_PROMPT'), 'inspector config carries a custom scoring prompt')
 
 console.log('turn-queue inspector: all assertions passed')

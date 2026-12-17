@@ -7,7 +7,7 @@
  * here; the model call is injected so tests can run without a provider.
  */
 
-import { bandOf, buildPrompt, parseReply } from './judge.js'
+import { SCORING_PROMPT, SYSTEM_PROMPT, bandOf, buildPrompt, parseReply } from './judge.js'
 
 export const DEFAULTS = {
   enabled: true,
@@ -24,6 +24,8 @@ export const DEFAULTS = {
   provider: 'qwen-token-plan-cn-l',
   model: 'deepseek-v4.1-flash',
   maxTokens: 1000,
+  promptSystem: SYSTEM_PROMPT,
+  promptScoring: SCORING_PROMPT,
 }
 
 const MAX_SESSIONS = 200
@@ -309,7 +311,7 @@ export function createInspector({ complete, settings = {}, trace = () => {} } = 
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), config.timeoutMs)
     try {
-      const prompt = buildPrompt(excerptOf(record, now))
+      const prompt = buildPrompt(excerptOf(record, now), { system: config.promptSystem, scoring: config.promptScoring })
       trace('judge-start', { id: record.id, minutes: Math.round((now - record.startedAt) / 60_000) })
       const reply = await complete(prompt, { signal: controller.signal })
       const parsed = parseReply(reply)

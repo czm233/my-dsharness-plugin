@@ -78,7 +78,17 @@ function sanitizeSettings(input) {
       if (Number.isFinite(number) && number >= 0) out[key] = number
       continue
     }
-    if (typeof fallback === 'string') { if (typeof value === 'string' && value.length > 0) out[key] = value; continue }
+    if (typeof fallback === 'string') {
+      if (typeof value === 'string') {
+        if (key === 'promptSystem' || key === 'promptScoring') {
+          const text = value.trim()
+          out[key] = text.length > 0 ? text.slice(0, 20000) : fallback
+        } else if (value.length > 0) {
+          out[key] = value
+        }
+      }
+      continue
+    }
   }
   return out
 }
@@ -235,6 +245,7 @@ export function apply(ctx) {
           const config = inspector.config
           const values = {}
           for (const key of Object.keys(DEFAULTS)) values[key] = config[key]
+          values.promptDefaults = { system: DEFAULTS.promptSystem, scoring: DEFAULTS.promptScoring }
           return Response.json(values)
         },
       })
