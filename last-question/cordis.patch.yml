@@ -1,0 +1,3 @@
+- insert:
+    - id: last-question
+      name: '@local/last-question'

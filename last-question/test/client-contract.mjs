@@ -71,10 +71,10 @@ entry.apply(ctx)
 
 const dock = registrations.find((item) => item.options.name === 'conversation.input.dock')
 check('registers one conversation.input.dock seat', registrations.length === 1 && !!dock)
-check('seat id is last-instruction', dock?.options.id === 'last-instruction', String(dock?.options.id))
+check('seat id is last-question', dock?.options.id === 'last-question', String(dock?.options.id))
 check('seat sits below the queue strip (order 30)', dock?.options.order === 30, String(dock?.options.order))
-check('locale dictionaries are registered', registeredLocale?.ns === 'lastInstruction' && !!registeredLocale.dicts.zh && !!registeredLocale.dicts.en)
-check('one stylesheet is injected', styles.length === 1 && styles[0].id === '@local/last-instruction/dock.css')
+check('locale dictionaries are registered', registeredLocale?.ns === 'lastQuestion' && !!registeredLocale.dicts.zh && !!registeredLocale.dicts.en)
+check('one stylesheet is injected', styles.length === 1 && styles[0].id === '@local/last-question/dock.css')
 const css = styles[0]?.textContent ?? ''
 check('bar is 36px tall like the goal strip', css.includes('height: 36px'))
 check('bar shares the composer card width', css.includes('--dsh-composer-card-max-width') && css.includes('--dsh-composer-side-clearance'))

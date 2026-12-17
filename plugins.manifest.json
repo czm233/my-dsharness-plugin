@@ -63,9 +63,9 @@
       "dir": "image-reject-heal"
     },
     {
-      "target": "@local/last-instruction",
+      "target": "@local/last-question",
       "kind": "local",
-      "dir": "last-instruction"
+      "dir": "last-question"
     },
     {
       "target": "@local/live-summary",

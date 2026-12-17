@@ -1,13 +1,13 @@
 window.__ModuleLoader__.load({
-  id: '@local/last-instruction',
+  id: '@local/last-question',
   factory(require) {
     const React = require('react');
     const ReactDOM = require('react-dom');
     const h = React.createElement;
 
-    const NS = 'lastInstruction';
-    const ROUTE = '/api/last-instruction/get';
-    const STYLE_ID = '@local/last-instruction/dock.css';
+    const NS = 'lastQuestion';
+    const ROUTE = '/api/last-question/get';
+    const STYLE_ID = '@local/last-question/dock.css';
 
     const zh = {
       label: '上次你说',
@@ -336,7 +336,7 @@ window.__ModuleLoader__.load({
         'div',
         {
           className: 'li-dock',
-          'data-last-instruction-dock': '',
+          'data-last-question-dock': '',
           ref: dockRef,
           style: queueAbove ? { marginTop: '3px' } : undefined,
         },
@@ -347,7 +347,7 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: 'li-bar',
             'aria-expanded': open,
-            'aria-controls': 'last-instruction-popover',
+            'aria-controls': 'last-question-popover',
             'aria-label': open ? t('collapse') : t('expand'),
             onClick: () => setOpen((value) => !value),
             style: queueAbove
@@ -375,7 +375,7 @@ window.__ModuleLoader__.load({
           'div',
           {
             ref: popRef,
-            id: 'last-instruction-popover',
+            id: 'last-question-popover',
             className: 'li-pop',
             style: {
               left: `${place.left}px`,
@@ -397,22 +397,22 @@ window.__ModuleLoader__.load({
         ctx.effect(() => {
           const style = document.createElement('style');
           style.id = STYLE_ID;
-          style.dataset.plugin = '@local/last-instruction';
+          style.dataset.plugin = '@local/last-question';
           style.textContent = CSS;
           document.head.appendChild(style);
           return () => style.remove();
-        }, 'last-instruction: stylesheet');
+        }, 'last-question: stylesheet');
 
         ctx.effect(
           () => ctx.locale.register(NS, { zh, en }),
-          'last-instruction: dictionaries',
+          'last-question: dictionaries',
         );
 
         ctx.slots.inject('conversation.input.dock', () =>
           ctx.slots.register(
             {
               name: 'conversation.input.dock',
-              id: 'last-instruction',
+              id: 'last-question',
               order: 30,
               locale: NS,
             },

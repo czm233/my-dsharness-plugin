@@ -4,12 +4,12 @@
  * The Client dock only sees the loaded event window, which a long running turn
  * can scroll far past; the complete log is the only reliable source.
  *
- * Route: GET /api/last-instruction/get?session=<id>
+ * Route: GET /api/last-question/get?session=<id>
  */
 
 import { lastUserInstruction } from './extract.js'
 
-const ROUTE = '/api/last-instruction/get'
+const ROUTE = '/api/last-question/get'
 
 function json(status, value) {
   return new Response(JSON.stringify(value), {
@@ -48,6 +48,6 @@ export function apply(ctx) {
         fetch: (request) => handle(ctx, request),
       })
       return () => { if (typeof dispose === 'function') dispose() }
-    }, 'last-instruction: route')
+    }, 'last-question: route')
   })
 }

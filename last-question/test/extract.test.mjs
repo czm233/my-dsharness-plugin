@@ -106,7 +106,7 @@ test('the host route returns the extracted message', async () => {
   }
   apply(ctx)
   assert.equal(typeof handler, 'function')
-  const response = await handler({ url: 'http://localhost/api/last-instruction/get?session=s-1' })
+  const response = await handler({ url: 'http://localhost/api/last-question/get?session=s-1' })
   assert.equal(response.status, 200)
   assert.deepEqual(await response.json(), {
     empty: false,
@@ -116,6 +116,6 @@ test('the host route returns the extracted message', async () => {
     time: 1_700_000_000_001,
     seq: 1,
   })
-  const missing = await handler({ url: 'http://localhost/api/last-instruction/get' })
+  const missing = await handler({ url: 'http://localhost/api/last-question/get' })
   assert.equal(missing.status, 400)
 })
