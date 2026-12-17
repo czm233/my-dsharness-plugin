@@ -13,7 +13,7 @@
 | video-cards | 视频卡片 | 0.6.3 | ✓ 0.6.3 |
 | auto-expand-thinking | 思考自动展开 | 1.6.0 | ✓ 1.6.0 |
 | branch-switcher | 补丁·分支切换 | 0.4.0 | ✓ 0.4.0 |
-| business-flows | 业务流程 | 1.0.5 | ✓ 1.0.5 |
+| business-flows | 业务流程 | 1.1.0 | ✓ 1.1.0 |
 | czm-dsh-game-studio | 游戏工坊 | 0.1.0-czm.1 | ✓ 0.1.0-czm.1 |
 | composer-effort-chips | 快捷挂档 | 1.4.6 | ✓ 1.4.6 |
 | question-cards | 提问卡片 | 0.3.1 | ✓ 0.3.1 |
@@ -25,14 +25,14 @@
 | side-chat | 侧边对话 | 0.5.1 | ✓ 0.5.1 |
 | session-highlight | UI·会话高亮 | 0.1.1 | ✓ 0.1.1 |
 | turn-cost | 本轮费用 | 1.18.0 | ✓ 1.18.0 |
-| turn-queue | 完成队列 | 0.12.7 | ✓ 0.12.7 |
+| turn-queue | 完成队列 | 0.13.0 | ✓ 0.13.0 |
 | ui-subagent-settled | UI·子代理任务收尾 | 0.1.1 | ✓ 0.1.1 |
-| quick-ask | 临时提问 | 0.5.1 | ✓ 0.5.1 |
+| quick-ask | 临时提问 | 0.6.0 | ✓ 0.6.0 |
 | swarm-demo | 施工演示 | 0.2.2 | ✓ 0.2.2 |
 | plugin-sync | 插件同步 | 2.2.1 | ✓ 2.2.1（对比对着远端清单；拉取遇分叉自动合并） |
-| live-summary | 实时总结 | 0.4.0 | ✓ 0.4.0 |
+| live-summary | 实时总结 | 0.5.0 | ✓ 0.5.0 |
 | last-question | 上次提问 | 0.1.0 | ✓ 0.1.0 |
-| vision-bridge | 视觉桥 | 0.7.1 | ✓ 0.7.1 |
+| vision-bridge | 视觉桥 | 0.8.0 | ✓ 0.8.0 |
 
 ## 第三方插件（npm 包）
 
