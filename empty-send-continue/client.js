@@ -29,6 +29,21 @@ window.__ModuleLoader__.load({
     const MARK = 'data-empty-send-continue';
     const ANCHOR = 'data-empty-send-continue-anchor';
     const CARD = '[data-composer-card]';
+    const PROBE = '/api/empty-send-continue/probe';
+
+    /** Fire-and-forget diagnostic; never kept in the UI or allowed to throw. */
+    function note(event, data) {
+      try {
+        if (typeof fetch !== 'function') return;
+        void fetch(PROBE, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ event, data }),
+        }).catch(() => {});
+      } catch (_error) {
+        /* diagnostics are best-effort */
+      }
+    }
 
     /**
      * The last visible message in the Chat snapshot. `order` holds visible
@@ -219,6 +234,7 @@ window.__ModuleLoader__.load({
       const stateRef = React.useRef(null);
       stateRef.current = {
         shouldEnable,
+        sessionId,
         submit: () => submitEmptyContinue(ctx, sessionId),
       };
 
@@ -264,10 +280,32 @@ window.__ModuleLoader__.load({
           event.preventDefault();
           event.stopPropagation();
           current.submit();
+          note('click', { sessionId: current.sessionId });
         }
         document.addEventListener('click', onClick, true);
         return () => document.removeEventListener('click', onClick, true);
       }, []);
+
+      // One line each time the offer flips (and at first mount): the only
+      // runtime evidence outside the window that the module loaded.
+      React.useEffect(() => {
+        note('state', {
+          sessionId,
+          offer: shouldEnable,
+          lastMessageIsUser,
+          empty,
+          phase: phase === undefined ? null : phase,
+          running,
+          removed,
+          subagent: subagent !== null,
+          pendingSubmissions,
+          queue,
+          nextStepHuman: nextStepHuman === true,
+          continuation: continuation === null || continuation === undefined ? null : String(continuation).slice(0, 64),
+          accessDenied: promptDenied,
+          blocked: block !== undefined,
+        });
+      }, [shouldEnable, sessionId]);
 
       return h('span', {
         ref: anchorRef,
@@ -278,6 +316,7 @@ window.__ModuleLoader__.load({
     }
 
     function apply(ctx) {
+      note('client-loaded');
       ctx.slots.inject(SLOT, () => ctx.slots.register(
         { name: SLOT, id: SLOT_ID, order: 90 },
         (props) => h(EmptySendContinue, Object.assign({}, props, { ctx })),

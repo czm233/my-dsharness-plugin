@@ -163,6 +163,14 @@ try {
     throw new Error(`unexpected require: ${id}`)
   })
 
+  const probeCalls = []
+  globalThis.fetch = (url, init) => {
+    let body = null
+    try { body = init && init.body ? JSON.parse(init.body) : null } catch {}
+    probeCalls.push({ url, body })
+    return Promise.resolve({ ok: true, json: async () => ({ ok: true }) })
+  }
+
   const registered = []
   const submitted = []
   const state = {
@@ -209,6 +217,7 @@ try {
   }
 
   entry.apply(ctx)
+  check('probe: client-loaded is posted on apply', probeCalls.some((c) => c.body && c.body.event === 'client-loaded'))
   check('slot: exactly one registration', registered.length === 1)
   const reg = registered[0]
   check('slot: options name/id/order',
@@ -278,6 +287,7 @@ try {
   check('dom: empty idle user-ended session marks the shipped button',
     button.hasAttribute('data-empty-send-continue') && button.disabled === false)
   check('dom: the button is still the shipped last button (not a new control)', card.querySelectorAll('button').at(-1) === button)
+  check('probe: the first state line reports the offer', probeCalls.some((c) => c.body && c.body.event === 'state' && c.body.data && c.body.data.offer === true && c.body.data.lastMessageIsUser === true))
 
   // Click → the harness's own empty submission.
   const listener = listeners.find((entry) => entry.type === 'click')
@@ -294,6 +304,7 @@ try {
       && submitted[0][0] === 'queue' && submitted[0][1] === 'click' && submitted[0][2] === true,
     JSON.stringify(submitted))
   check('click: consumes the event', prevented === 1 && stopped === 1)
+  check('probe: the click is logged', probeCalls.some((c) => c.body && c.body.event === 'click' && c.body.data.sessionId === 's1'))
 
   // A non-user last message (e.g. assistant answered) is not offered.
   chatValue.order.push('a1')
@@ -378,5 +389,49 @@ try {
   failures += 1
 }
 
-console.log(failures === 0 ? 'ALL GREEN' : `${failures} FAILED`)
-process.exit(failures === 0 ? 0 : 1)
+// ------------------------------------------------------- host probe round trip
+async function hostTest() {
+  const os = require('node:os')
+  const { pathToFileURL } = require('node:url')
+  const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'empty-send-host-'))
+  const oldHome = process.env.HOME
+  process.env.HOME = tempHome
+  try {
+    const host = await import(pathToFileURL(path.join(__dirname, '..', 'index.js')).href)
+    check('host: probe path exported', host.PROBE_PATH === '/api/empty-send-continue/probe')
+    let route = null
+    host.apply({
+      inject(deps, cb) {
+        check('host: injects connection', Array.isArray(deps) && deps.includes('connection'))
+        cb({
+          connection: { fetch: { register(registered) { route = registered; return () => {} } } },
+          effect(fn) { return fn() },
+        })
+      },
+    })
+    check('host: registers a POST probe route', !!route && route.path === host.PROBE_PATH && route.methods.includes('POST'))
+    const response = await route.fetch(new Request('http://127.0.0.1' + host.PROBE_PATH, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ event: 'client-loaded', data: { offer: true } }),
+    }))
+    check('host: probe answers 200', response.status === 200)
+    const file = host.logFile()
+    check('host: probe wrote the JSONL line under the temp home',
+      fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('client-loaded'))
+    const bad = await route.fetch(new Request('http://127.0.0.1' + host.PROBE_PATH, { method: 'POST', body: '{' }))
+    check('host: malformed probe body is 400', bad.status === 400)
+  } finally {
+    if (oldHome === undefined) delete process.env.HOME
+    else process.env.HOME = oldHome
+    fs.rmSync(tempHome, { recursive: true, force: true })
+  }
+}
+
+hostTest().then(() => {
+  console.log(failures === 0 ? 'ALL GREEN' : `${failures} FAILED`)
+  process.exit(failures === 0 ? 0 : 1)
+}).catch((error) => {
+  console.log('FAIL host ::', error && error.stack || error)
+  process.exit(1)
+})
