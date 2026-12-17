@@ -83,6 +83,16 @@ const SESSION_PROMPT = [
   '可以用 Markdown，但不要写开场白、不要复述记录、不要附加无关建议。',
 ].join('\n')
 
+/** 设置页里可查看 / 可修改的 prompt，键是存盘名。 */
+const PROMPT_DEFAULTS = {
+  answer: SYSTEM_PROMPT,
+  session: SESSION_PROMPT,
+  suggest: SUGGEST_PROMPT,
+  quiz: QUIZ_PROMPT,
+}
+const PROMPT_KEYS = Object.keys(PROMPT_DEFAULTS)
+const MAX_PROMPT = 20000
+
 /** Append one bounded diagnostics line; never throws into the request path. */
 function trace(event, extra = {}) {
   try {
@@ -114,6 +124,17 @@ function writeSettings(next) {
   }
 }
 
+/** 当前生效的 prompt：设置里存了非空值就用它，否则回落到内置默认。 */
+function promptValues(settings) {
+  const stored = settings?.prompts !== null && typeof settings?.prompts === 'object' ? settings.prompts : {}
+  const out = {}
+  for (const key of PROMPT_KEYS) {
+    const value = stored[key]
+    out[key] = typeof value === 'string' && value.trim() !== '' ? value : PROMPT_DEFAULTS[key]
+  }
+  return out
+}
+
 function sanitizeSettings(input) {
   const out = {}
   if (input === null || typeof input !== 'object') return out
@@ -124,6 +145,16 @@ function sanitizeSettings(input) {
     if (Number.isFinite(value)) out.maxTokens = Math.min(4000, Math.max(64, value))
   }
   if (typeof input.suggestions === 'boolean') out.suggestions = input.suggestions
+  if (input.prompts !== null && typeof input.prompts === 'object' && !Array.isArray(input.prompts)) {
+    const prompts = {}
+    for (const key of PROMPT_KEYS) {
+      if (typeof input.prompts[key] !== 'string') continue
+      const text = input.prompts[key].trim()
+      if (text.length === 0) continue
+      prompts[key] = text.slice(0, MAX_PROMPT)
+    }
+    out.prompts = prompts
+  }
   return out
 }
 
@@ -452,6 +483,7 @@ async function generateSuggestions(ctx, body, question, answer) {
   const timer = setTimeout(() => abort.abort(), SUGGEST_TIMEOUT_MS)
   const started = Date.now()
   try {
+    const prompts = promptValues(readSettings())
     const options = {
       provider: selection.provider,
       model: selection.model,
@@ -461,7 +493,7 @@ async function generateSuggestions(ctx, body, question, answer) {
         role: 'system',
         content: [{
           type: 'text',
-          text: `${SUGGEST_PROMPT}\n\n用户的问题：\n<<<\n${question}\n>>>\n\n助手的回答：\n<<<\n${answer}\n>>>`,
+          text: `${prompts.suggest}\n\n用户的问题：\n<<<\n${question}\n>>>\n\n助手的回答：\n<<<\n${answer}\n>>>`,
         }],
       }],
       signal: abort.signal,
@@ -589,6 +621,7 @@ async function handleAsk(ctx, request) {
   if (selection === null) return jsonResponse(409, { error: '没有可用的模型，请先在设置里选一个' })
 
   const settings = readSettings()
+  const prompts = promptValues(settings)
   const maxTokens = Math.min(4000, Math.max(64, Number(settings.maxTokens) || DEFAULTS.maxTokens))
   const abort = new AbortController()
   const onAbort = () => abort.abort()
@@ -623,12 +656,12 @@ async function handleAsk(ctx, request) {
               content: [{
                 type: 'text',
                 text: scope === 'session'
-                  ? `${SESSION_PROMPT}\n\n会话记录：\n<<<\n${transcript}\n>>>`
+                  ? `${prompts.session}\n\n会话记录：\n<<<\n${transcript}\n>>>`
                   : scope === 'quiz'
-                    ? `${QUIZ_PROMPT}\n\n助手的回答：\n<<<\n${quote}\n>>>\n\n检验题：\n${quizQuestion}`
+                    ? `${prompts.quiz}\n\n助手的回答：\n<<<\n${quote}\n>>>\n\n检验题：\n${quizQuestion}`
                     : (context.length === 0
-                      ? `${SYSTEM_PROMPT}\n\n引用原文：\n<<<\n${quote}\n>>>`
-                      : `${SYSTEM_PROMPT}\n\n引用原文：\n<<<\n${quote}\n>>>\n\n引用在会话中的上下文（仅用于理解所指）：\n<<<\n${context}\n>>>`),
+                      ? `${prompts.answer}\n\n引用原文：\n<<<\n${quote}\n>>>`
+                      : `${prompts.answer}\n\n引用原文：\n<<<\n${quote}\n>>>\n\n引用在会话中的上下文（仅用于理解所指）：\n<<<\n${context}\n>>>`),
               }],
             },
             ...messages.map((message) => ({
@@ -686,6 +719,8 @@ function handleSettings(request) {
       model: settings.model,
       maxTokens: settings.maxTokens,
       suggestions: settings.suggestions !== false,
+      prompts: promptValues(settings),
+      promptDefaults: PROMPT_DEFAULTS,
     })
   }
   return request.json().then((body) => {
@@ -693,7 +728,7 @@ function handleSettings(request) {
     if (next.provider.length === 0) next.model = ''
     writeSettings(next)
     trace('settings-saved', { provider: next.provider, model: next.model })
-    return jsonResponse(200, next)
+    return jsonResponse(200, { ...next, prompts: promptValues(next), promptDefaults: PROMPT_DEFAULTS })
   }).catch(() => jsonResponse(400, { error: 'invalid json' }))
 }
 

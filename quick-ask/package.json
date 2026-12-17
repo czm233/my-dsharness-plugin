@@ -1,6 +1,6 @@
 {
   "name": "@local/quick-ask",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "description": "临时提问：划词引用旁、或会话右键菜单里开一个浮窗，引用那段文字或整个会话直接问模型，不建会话、不进左栏。",

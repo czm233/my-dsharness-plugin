@@ -67,6 +67,11 @@ window.__ModuleLoader__.load({
       'settings.saved': '已保存',
       'settings.loading': '读取中…',
       'settings.suggest': '回复下方给追问建议',
+      'settings.promptAnswer': '引用问答提示词',
+      'settings.promptSession': '会话速览提示词',
+      'settings.promptSuggest': '追问建议提示词',
+      'settings.promptQuiz': '判卷提示词',
+      'settings.reset': '恢复默认',
     }
     const en = {
       'ask.trigger': 'Ask',
@@ -93,6 +98,11 @@ window.__ModuleLoader__.load({
       'settings.saved': 'Saved',
       'settings.loading': 'Loading…',
       'settings.suggest': 'Suggest follow-ups under answers',
+      'settings.promptAnswer': 'Quote answer prompt',
+      'settings.promptSession': 'Session overview prompt',
+      'settings.promptSuggest': 'Follow-up suggestion prompt',
+      'settings.promptQuiz': 'Quiz grading prompt',
+      'settings.reset': 'Reset to default',
     }
 
     const CSS = `
@@ -178,6 +188,15 @@ window.__ModuleLoader__.load({
   background:var(--dsw-alias-state-business-primary,#4d6bfe);color:#fff}
 .qa_setSave:disabled{opacity:.4;cursor:default}
 .qa_setNote{font-size:12px;color:var(--dsw-alias-label-tertiary,#888)}
+.qa_setPromptField{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.qa_setPromptHead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.qa_setPromptLabel{font-size:13px;color:var(--dsw-alias-label-secondary)}
+.qa_setReset{border:0;background:transparent;padding:0;font-size:12px;cursor:pointer;
+  color:var(--dsw-alias-state-business-primary,#4d6bfe)}
+.qa_setPrompt{box-sizing:border-box;width:100%;min-height:180px;resize:vertical;border-radius:8px;
+  border:1px solid var(--dsw-alias-border-l2,#0000001a);padding:8px 10px;font:12.5px/1.6 inherit;
+  background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary);outline:none}
+.qa_setPrompt:focus{border-color:var(--dsw-alias-state-business-primary,#4d6bfe)}
 .qa_sgRow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 0 2px}
 .qa_sgHint{flex:none;font-size:12px;line-height:1.4;color:var(--dsw-alias-label-tertiary,#888);margin-right:2px}
 .qa_sgChip{flex:0 1 auto;max-width:100%;min-width:0;text-align:left;cursor:pointer;
@@ -1117,6 +1136,7 @@ window.__ModuleLoader__.load({
 
     function QuickAskSettings({ ctx, t, catalog }) {
       const [form, setForm] = useState(null)
+      const [defaults, setDefaults] = useState({})
       const [note, setNote] = useState('')
       const [busy, setBusy] = useState(false)
 
@@ -1131,7 +1151,13 @@ window.__ModuleLoader__.load({
           .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
           .then((data) => {
             if (!alive) return
-            setForm({ provider: data.provider ?? '', model: data.model ?? '', suggestions: data.suggestions !== false })
+            setForm({
+              provider: data.provider ?? '',
+              model: data.model ?? '',
+              suggestions: data.suggestions !== false,
+              prompts: data.prompts ?? {},
+            })
+            setDefaults(data.promptDefaults ?? {})
           })
           .catch(() => { if (alive) setNote('') })
         try { void catalog?.load?.() } catch { /* catalog offline */ }
@@ -1154,6 +1180,7 @@ window.__ModuleLoader__.load({
               provider: form.provider,
               model: form.model,
               suggestions: form.suggestions !== false,
+              prompts: form.prompts ?? {},
             }),
           })
           if (!response.ok) throw new Error(`HTTP ${response.status}`)
@@ -1168,6 +1195,12 @@ window.__ModuleLoader__.load({
 
       if (form === null) return h('div', { className: 'qa_set' }, h('span', { className: 'qa_setNote' }, t('settings.loading')))
       const option = (value, label) => h('option', { key: value, value }, label)
+      const promptFields = [
+        ['answer', 'settings.promptAnswer'],
+        ['session', 'settings.promptSession'],
+        ['suggest', 'settings.promptSuggest'],
+        ['quiz', 'settings.promptQuiz'],
+      ]
       return h('div', { className: 'qa_set' },
         h('div', { className: 'qa_setRow' },
           h('span', { className: 'qa_setLabel' }, t('settings.provider')),
@@ -1195,6 +1228,19 @@ window.__ModuleLoader__.load({
             checked: form.suggestions !== false,
             onChange: (event) => setForm({ ...form, suggestions: event.target.checked }),
           })),
+        promptFields.map(([key, label]) => h('div', { key, className: 'qa_setPromptField' },
+          h('div', { className: 'qa_setPromptHead' },
+            h('span', { className: 'qa_setPromptLabel' }, t(label)),
+            h('button', {
+              type: 'button',
+              className: 'qa_setReset',
+              onClick: () => setForm({ ...form, prompts: { ...(form.prompts ?? {}), [key]: defaults[key] ?? '' } }),
+            }, t('settings.reset'))),
+          h('textarea', {
+            className: 'qa_setPrompt',
+            value: form.prompts?.[key] ?? '',
+            onChange: (event) => setForm({ ...form, prompts: { ...(form.prompts ?? {}), [key]: event.target.value } }),
+          }))),
         h('div', { className: 'qa_setActions' },
           h('button', { type: 'button', className: 'qa_setSave', disabled: busy, onClick: () => { void save() } }, t('settings.save')),
           note.length > 0 ? h('span', { className: 'qa_setNote' }, note) : null))

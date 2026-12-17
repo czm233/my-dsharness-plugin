@@ -436,6 +436,50 @@ async function main() {
   await fixed.text()
   check('settings model wins over session', streamed.at(-1).provider === 'fixed-p' && streamed.at(-1).model === 'fixed-m')
 
+  // ---- prompt 设置：可查看、可修改、可恢复默认 ----
+  const beforePrompts = await (await callRoute(routes, '/api/quick-ask/settings', 'GET')).json()
+  check('settings expose four prompts', ['answer', 'session', 'suggest', 'quiz'].every((key) => typeof beforePrompts.prompts?.[key] === 'string'))
+  check('settings expose prompt defaults', beforePrompts.promptDefaults?.answer === beforePrompts.prompts.answer)
+  check('prompt defaults are the shipped instruction', beforePrompts.prompts.answer.includes('即问即答的助手'))
+
+  const customPrompts = {
+    answer: 'CUSTOM_ANSWER_PROMPT',
+    session: 'CUSTOM_SESSION_PROMPT',
+    suggest: 'CUSTOM_SUGGEST_PROMPT',
+    quiz: 'CUSTOM_QUIZ_PROMPT',
+  }
+  const promptSaved = await callRoute(routes, '/api/quick-ask/settings', 'POST', {
+    provider: 'fixed-p', model: 'fixed-m', prompts: customPrompts,
+  })
+  check('prompt settings saved', promptSaved.status === 200)
+  const afterPrompts = await (await callRoute(routes, '/api/quick-ask/settings', 'GET')).json()
+  check('prompt overrides round trip', Object.keys(customPrompts).every((key) => afterPrompts.prompts[key] === customPrompts[key]))
+
+  const promptAsk = await callRoute(routes, '/api/quick-ask/ask', 'POST', {
+    quote: 'q', messages: [{ role: 'user', text: 'q' }],
+  })
+  await promptAsk.text()
+  check('custom answer prompt reaches the model', streamed.at(-1).messages[0].content[0].text.startsWith('CUSTOM_ANSWER_PROMPT'))
+
+  const promptQuiz = await callRoute(routes, '/api/quick-ask/ask', 'POST', {
+    scope: 'quiz', quote: 'q', question: '题目', messages: [{ role: 'user', text: 'a' }],
+  })
+  await promptQuiz.text()
+  check('custom quiz prompt reaches the model', streamed.at(-1).messages[0].content[0].text.startsWith('CUSTOM_QUIZ_PROMPT'))
+
+  const promptSuggest = await callRoute(suggestCtx.routes, '/api/quick-ask/suggest', 'POST', {
+    sessionId: 'sug-prompt', turn: 1, session: { provider: 'p', model: 'm' },
+  })
+  await promptSuggest.json()
+  check('custom suggestion prompt reaches the model', suggestCtx.streamed.at(-1)?.messages[0].content[0].text.startsWith('CUSTOM_SUGGEST_PROMPT'))
+
+  const blankPrompts = await callRoute(routes, '/api/quick-ask/settings', 'POST', {
+    provider: 'fixed-p', model: 'fixed-m', prompts: { answer: '   ' },
+  })
+  const blankRead = await (await callRoute(routes, '/api/quick-ask/settings', 'GET')).json()
+  check('blank prompt falls back to default', blankRead.prompts.answer === blankRead.promptDefaults.answer)
+  check('reset settings accepted', blankPrompts.status === 200)
+
   fs.rmSync(path.join(TMP, 'Library', 'Application Support', 'dsh-quick-ask', 'settings.json'), { force: true })
 
   const noModel = makeContext({ defaultModel: null })
