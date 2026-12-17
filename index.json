@@ -3150,8 +3150,8 @@
         "zh": "临时提问"
       },
       "description": {
-        "en": "Opens an \"Ask\" card from the selection quote bar (with the selected text as the quote) or from the session row context menu (with the whole session transcript, no history shown). No session is created, nothing enters the sidebar or the session log, and closing the card discards the thread. Supports follow-ups, light Markdown, and the current session model or a fixed one.",
-        "zh": "在划词引用旁边、或会话右键菜单里开一个「临时提问」浮窗：划词时引用那段文字，从会话菜单进时带整个会话内容（浮窗不显示历史）；不建会话、不进左栏、不写会话日志，关掉即清空。支持连续追问、轻量 Markdown，默认跟随当前会话模型。"
+        "en": "Opens an \"Ask\" card from the selection quote bar (with the selected text as the quote) or from the session row context menu (with the whole session transcript, no history shown). No session is created and nothing enters the sidebar or the session log. Under each answer it also offers three clickable follow-ups; a click asks one in the same card, quoting that answer. Supports follow-ups, light Markdown, and the current session model or a fixed one.",
+        "zh": "在划词引用旁边、或会话右键菜单里开一个「临时提问」浮窗：划词时引用那段文字，从会话菜单进时带整个会话内容（浮窗不显示历史）；不建会话、不进左栏、不写会话日志，关掉即清空。回复下方还会给三个可点的追问（一个指出你可能漏掉的环节，两个继续深挖），点一下就用同一个浮窗接着问。支持连续追问、轻量 Markdown，默认跟随当前会话模型。"
       },
       "repository": {
         "url": "https://github.com/czm233/my-dsharness-plugin",
@@ -3199,6 +3199,16 @@
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
             "commit": "bb478973d95f4904a7ca9551d01ac6b0955daff4",
+            "path": "quick-ask"
+          }
+        },
+        {
+          "version": "0.3.0",
+          "publishTimestamp": 1797488795,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "a4030fb710c0d27c69471837ab6f2587a2cfb268",
             "path": "quick-ask"
           }
         }
