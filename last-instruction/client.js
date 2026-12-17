@@ -190,6 +190,7 @@ window.__ModuleLoader__.load({
       const useSession = typeof props.useSession === 'function' ? props.useSession : null;
 
       const [data, setData] = React.useState(null);
+      const [dataSession, setDataSession] = React.useState(null);
       const [open, setOpen] = React.useState(false);
       const [place, setPlace] = React.useState(null);
       const [tick, setTick] = React.useState(0);
@@ -229,7 +230,10 @@ window.__ModuleLoader__.load({
           })
             .then((response) => (response.ok ? response.json() : null))
             .then((value) => {
-              if (alive && value && typeof value === 'object') setData(value);
+              if (alive && value && typeof value === 'object') {
+                setData(value);
+                setDataSession(sessionId);
+              }
             })
             .catch(() => {});
         };
@@ -321,10 +325,11 @@ window.__ModuleLoader__.load({
         };
       }, [open]);
 
-      if (data === null || data.empty === true) return null;
-      const text = typeof data.text === 'string' && data.text.length > 0
-        ? data.text
-        : data.hasImage === true ? t('image') : data.hasFile === true ? t('attachment') : '';
+      const current = dataSession === sessionId ? data : null;
+      if (current === null || current.empty === true) return null;
+      const text = typeof current.text === 'string' && current.text.length > 0
+        ? current.text
+        : current.hasImage === true ? t('image') : current.hasFile === true ? t('attachment') : '';
       if (text.length === 0) return null;
 
       const bar = h(
