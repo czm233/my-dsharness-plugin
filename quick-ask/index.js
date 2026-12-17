@@ -36,7 +36,7 @@ const MIN_SUGGEST_ANSWER = 160
 const MAX_SUGGEST_ANSWER = 6000
 const MAX_SUGGEST_PICK = 3
 const SUGGEST_CACHE_MAX = 300
-const SUGGEST_TIMEOUT_MS = 45000
+const SUGGEST_TIMEOUT_MS = 120000
 
 const SUGGEST_PROMPT = [
   '你是「继续推进」问题生成器。用户刚看完助手的一条回答，你要给他三组东西：3 条能推动正在做的事继续往前的问题、3 道检验他是否真懂的题、3 条猜他可能不懂哪些词的概念题。',
@@ -501,7 +501,7 @@ async function generateSuggestions(ctx, body, question, answer) {
     const options = {
       provider: selection.provider,
       model: selection.model,
-      maxTokens: 3000,
+      maxTokens: 12000,
       messages: [{
         id: randomUUID(),
         role: 'system',
