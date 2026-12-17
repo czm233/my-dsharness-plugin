@@ -10,14 +10,14 @@ window.__ModuleLoader__.load({
     const STYLE_ID = '@local/last-instruction/dock.css';
 
     const zh = {
-      label: '你说',
+      label: '上次你说',
       expand: '展开我最后一条消息',
       collapse: '收起原文',
       image: '[图片]',
       attachment: '[附件]',
     };
     const en = {
-      label: 'You said',
+      label: 'You last said',
       expand: 'Show my last message',
       collapse: 'Hide the full text',
       image: '[image]',
