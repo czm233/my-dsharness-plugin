@@ -39,15 +39,27 @@ const SUGGEST_CACHE_MAX = 300
 const SUGGEST_TIMEOUT_MS = 20000
 
 const SUGGEST_PROMPT = [
-  '你是「追问建议」生成器。用户刚看完助手的一条回答，你要给他几个可以一键接着问的问题。',
+  '你是「追问建议」生成器。用户刚看完助手的一条回答，你要给他几个可以一键接着问的问题，外加一道检验他是否真懂的题。',
   '规则：',
-  '1. 一共 3 条，每条不超过 28 个汉字，必须是完整问句。',
+  '1. questions 一共 3 条，每条不超过 28 个汉字，必须是完整问句。',
   '2. 其中恰好 1 条是「校准」：直指这条回答里最容易被误解、或用户最可能漏掉的一环，让人点开就发现自己没想清楚。',
   '3. 另外 2 条是「延伸」：问为什么选这个做法、边界在哪、怎么落地、和相近概念有什么区别。',
-  '4. 禁止复述题（「这段讲了什么」「总结一下」）和泛泛而谈（「还有别的吗」）。',
-  '5. 用用户提问的语言。',
-  '6. 只输出 JSON，不要解释、不要代码块：',
-  '{"questions":[{"kind":"check","text":"..."},{"kind":"extend","text":"..."},{"kind":"extend","text":"..."}]}',
+  '4. quiz 是一道检验题，只有一句、不超过 40 个汉字：要求用户用自己的话说清这条回答的关键机制或取舍。不能是照抄原句就能答的，要让他暴露有没有真的理解。',
+  '5. 禁止复述题（「这段讲了什么」「总结一下」）和泛泛而谈（「还有别的吗」）。',
+  '6. 用用户提问的语言。',
+  '7. 只输出 JSON，不要解释、不要代码块：',
+  '{"questions":[{"kind":"check","text":"..."},{"kind":"extend","text":"..."},{"kind":"extend","text":"..."}],"quiz":"..."}',
+].join('\n')
+
+const QUIZ_PROMPT = [
+  '你是判卷人。用户刚看完助手的一段回答，现在正用自己的话回答一道检验题，你要判断他是否真的理解了那段回答。',
+  '按三档判定：懂了 / 半懂 / 没懂。',
+  '规则：',
+  '1. 第一行只写结论，用「懂了」「半懂」「没懂」开头。',
+  '2. 然后指出他答对了什么、漏了哪个环节、错在哪；不要复述题目。',
+  '3. 如果半懂或没懂，用一两句话给出正确说法。',
+  '4. 不要场面话，不要因为用户写得多就说他懂了；答得含糊按半懂处理。',
+  '5. 总共不超过 150 字，用用户的语言。',
 ].join('\n')
 
 const SYSTEM_PROMPT = [
@@ -365,11 +377,12 @@ export function extractTurn(events, turn) {
 
 /** 模型可能把 JSON 包在代码块或解释里，只取最外层对象。 */
 export function parseQuestions(text) {
+  const empty = { items: [], quiz: '' }
   const start = text.indexOf('{')
   const end = text.lastIndexOf('}')
-  if (start < 0 || end <= start) return []
+  if (start < 0 || end <= start) return empty
   let parsed
-  try { parsed = JSON.parse(text.slice(start, end + 1)) } catch { return [] }
+  try { parsed = JSON.parse(text.slice(start, end + 1)) } catch { return empty }
   const list = Array.isArray(parsed?.questions) ? parsed.questions : []
   const out = []
   const seen = new Set()
@@ -382,15 +395,16 @@ export function parseQuestions(text) {
     seen.add(line)
     out.push({ kind: item?.kind === 'check' ? 'check' : 'extend', text: line })
   }
-  return out
+  const quiz = oneLine(String(parsed?.quiz ?? '')).replace(/^["'「]+|["'」]+$/gu, '')
+  return { items: out, quiz: quiz.length >= 4 && quiz.length <= 80 ? quiz : '' }
 }
 
 /** sessionId:turn → 已生成的问题。纯内存，进程重启后重新生成即可。 */
 const suggestCache = new Map()
 const suggestInflight = new Map()
 
-function rememberSuggestions(key, items, answer) {
-  suggestCache.set(key, { items, answer })
+function rememberSuggestions(key, payload) {
+  suggestCache.set(key, payload)
   while (suggestCache.size > SUGGEST_CACHE_MAX) {
     const oldest = suggestCache.keys().next().value
     suggestCache.delete(oldest)
@@ -427,12 +441,12 @@ async function generateSuggestions(ctx, body, question, answer) {
         throw new Error(chunk.reason?.failure?.message ?? 'model error')
       }
     }
-    const items = parseQuestions(text)
-    trace('suggest-done', { count: items.length, chars: text.length })
-    return items
+    const parsed = parseQuestions(text)
+    trace('suggest-done', { count: parsed.items.length, quiz: parsed.quiz.length > 0, chars: text.length })
+    return parsed
   } catch (error) {
     trace('suggest-error', { message: String(error?.message ?? error) })
-    return []
+    return { items: [], quiz: '' }
   } finally {
     clearTimeout(timer)
   }
@@ -450,7 +464,7 @@ async function handleSuggest(ctx, request) {
 
   const key = `${sessionId}:${turn}`
   const cached = suggestCache.get(key)
-  if (cached !== undefined) return jsonResponse(200, { items: cached.items, answer: cached.answer })
+  if (cached !== undefined) return jsonResponse(200, cached)
 
   const query = typeof ctx.get === 'function' ? ctx.get('sessionQuery') : undefined
   if (query === undefined || typeof query.readSession !== 'function') return jsonResponse(200, { items: [] })
@@ -473,10 +487,11 @@ async function handleSuggest(ctx, request) {
       .finally(() => { suggestInflight.delete(key) })
     suggestInflight.set(key, pending)
   }
-  const items = await pending
-  if (items.length === 0) return jsonResponse(200, { items: [] })
-  rememberSuggestions(key, items, answer)
-  return jsonResponse(200, { items, answer })
+  const result = await pending
+  if (result.items.length === 0 && result.quiz.length === 0) return jsonResponse(200, { items: [] })
+  const payload = { items: result.items, answer, quiz: result.quiz }
+  rememberSuggestions(key, payload)
+  return jsonResponse(200, payload)
 }
 
 function jsonResponse(status, value) {
@@ -500,10 +515,11 @@ async function handleAsk(ctx, request) {
     return jsonResponse(400, { error: 'invalid json' })
   }
 
-  const scope = body?.scope === 'session' ? 'session' : 'quote'
+  const scope = body?.scope === 'quiz' ? 'quiz' : (body?.scope === 'session' ? 'session' : 'quote')
   const sessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : ''
   let quote = typeof body?.quote === 'string' ? body.quote.trim() : ''
   let context = typeof body?.context === 'string' ? body.context.trim().slice(0, MAX_CONTEXT) : ''
+  const quizQuestion = typeof body?.question === 'string' ? body.question.trim().slice(0, 500) : ''
   let transcript = ''
   if (scope === 'session') {
     if (sessionId.length === 0) return jsonResponse(400, { error: 'missing sessionId' })
@@ -516,6 +532,7 @@ async function handleAsk(ctx, request) {
   } else {
     if (quote.length === 0) return jsonResponse(400, { error: 'quote is empty' })
     if (quote.length > MAX_QUOTE) return jsonResponse(400, { error: 'quote is too long' })
+    if (scope === 'quiz' && quizQuestion.length === 0) return jsonResponse(400, { error: 'missing question' })
   }
   const messages = Array.isArray(body?.messages) ? body.messages.map(textOf).filter(Boolean).slice(-MAX_MESSAGES) : []
   if (messages.length === 0) return jsonResponse(400, { error: 'no question' })
@@ -562,9 +579,11 @@ async function handleAsk(ctx, request) {
                 type: 'text',
                 text: scope === 'session'
                   ? `${SESSION_PROMPT}\n\n会话记录：\n<<<\n${transcript}\n>>>`
-                  : (context.length === 0
-                    ? `${SYSTEM_PROMPT}\n\n引用原文：\n<<<\n${quote}\n>>>`
-                    : `${SYSTEM_PROMPT}\n\n引用原文：\n<<<\n${quote}\n>>>\n\n引用在会话中的上下文（仅用于理解所指）：\n<<<\n${context}\n>>>`),
+                  : scope === 'quiz'
+                    ? `${QUIZ_PROMPT}\n\n助手的回答：\n<<<\n${quote}\n>>>\n\n检验题：\n${quizQuestion}`
+                    : (context.length === 0
+                      ? `${SYSTEM_PROMPT}\n\n引用原文：\n<<<\n${quote}\n>>>`
+                      : `${SYSTEM_PROMPT}\n\n引用原文：\n<<<\n${quote}\n>>>\n\n引用在会话中的上下文（仅用于理解所指）：\n<<<\n${context}\n>>>`),
               }],
             },
             ...messages.map((message) => ({

@@ -56,6 +56,9 @@ window.__ModuleLoader__.load({
       'suggest.title': '接着问',
       'suggest.check': '你可能漏了这一环',
       'suggest.extend': '继续深挖',
+      'quiz.title': '你知道吗',
+      'quiz.card': '自测',
+      'quiz.placeholder': '用你自己的话说…',
       'settings.nav': '临时提问',
       'settings.provider': '渠道',
       'settings.model': '模型',
@@ -79,6 +82,9 @@ window.__ModuleLoader__.load({
       'suggest.title': 'Ask next',
       'suggest.check': 'You may have missed this',
       'suggest.extend': 'Go deeper',
+      'quiz.title': 'Do you know',
+      'quiz.card': 'Self-check',
+      'quiz.placeholder': 'In your own words…',
       'settings.nav': 'Quick ask',
       'settings.provider': 'Provider',
       'settings.model': 'Model',
@@ -181,6 +187,8 @@ window.__ModuleLoader__.load({
   text-overflow:ellipsis;transition:border-color .15s ease,color .15s ease}
 .qa_sgChip:hover{border-color:var(--dsw-alias-state-business-primary,#4d6bfe);color:var(--dsw-alias-label-primary)}
 .qa_sgChip[data-kind="check"]{border-style:dashed}
+.qa_sgBox{display:flex;flex-direction:column;gap:2px}
+.qa_sgQuiz{border-style:dashed;font-weight:500;max-width:100%}
 `
 
     // ---- diagnostics -------------------------------------------------------
@@ -253,6 +261,7 @@ window.__ModuleLoader__.load({
         scope,
         quote,
         context,
+        question: '',
         model: resolveSessionModel(ctx, sessionId),
         thread: [],
         contextOpen: false,
@@ -293,6 +302,17 @@ window.__ModuleLoader__.load({
         trail('menu-open-failed', { sessionId })
       }
       window.setTimeout(watch, 100)
+    }
+
+    /** 判卷模式：题目作为第一颗消息挂在卡里，等用户作答。 */
+    function openQuiz(ctx, sessionId, quote, question) {
+      if (typeof question !== 'string' || question.length === 0) return
+      openCard(ctx, sessionId, quote, '', 'quiz')
+      patchCard(sessionId, {
+        question,
+        thread: [{ role: 'assistant', text: question, quiz: true }],
+      })
+      trail('quiz-open', { chars: question.length })
     }
 
     function closeCard(sessionId) {
@@ -341,7 +361,7 @@ window.__ModuleLoader__.load({
         return
       }
       const messages = card.thread
-        .filter((message) => message.text.length > 0)
+        .filter((message) => message.text.length > 0 && message.quiz !== true)
         .map((message) => ({ role: message.role, text: message.text }))
       if (messages.length === 0 || messages[messages.length - 1].role !== 'user') return
 
@@ -364,6 +384,7 @@ window.__ModuleLoader__.load({
             session: card.model,
             quote: card.quote,
             context: card.context,
+            question: card.question,
             messages,
           }),
           signal: controller.signal,
@@ -814,10 +835,12 @@ window.__ModuleLoader__.load({
           .then((value) => {
             if (cancelled) return
             const items = Array.isArray(value?.items) ? value.items : []
-            if (items.length === 0) { setState({ kind: 'empty' }); return }
+            const quiz = typeof value?.quiz === 'string' ? value.quiz : ''
+            if (items.length === 0 && quiz.length === 0) { setState({ kind: 'empty' }); return }
             setState({
               kind: 'ready',
               items,
+              quiz,
               answer: typeof value?.answer === 'string' ? value.answer : '',
             })
           })
@@ -831,16 +854,26 @@ window.__ModuleLoader__.load({
         patchCard(sessionId, { draft: text })
         void send(sessionId)
       }
-      return h('div', { className: 'qa_sgRow', 'data-quick-ask-suggest': String(turnNo) },
-        h('span', { className: 'qa_sgHint' }, t('suggest.title')),
-        state.items.map((item, index) => h('button', {
-          key: `s${index}`,
-          type: 'button',
-          className: 'qa_sgChip',
-          'data-kind': item.kind,
-          title: item.kind === 'check' ? t('suggest.check') : t('suggest.extend'),
-          onClick: () => { ask(item.text) },
-        }, item.text)))
+      return h('div', { className: 'qa_sgBox', 'data-quick-ask-suggest': String(turnNo) },
+        state.items.length === 0 ? null : h('div', { className: 'qa_sgRow' },
+          h('span', { className: 'qa_sgHint' }, t('suggest.title')),
+          state.items.map((item, index) => h('button', {
+            key: `s${index}`,
+            type: 'button',
+            className: 'qa_sgChip',
+            'data-kind': item.kind,
+            title: item.kind === 'check' ? t('suggest.check') : t('suggest.extend'),
+            onClick: () => { ask(item.text) },
+          }, item.text))),
+        state.quiz.length === 0 ? null : h('div', { className: 'qa_sgRow' },
+          h('span', { className: 'qa_sgHint' }, t('quiz.title')),
+          h('button', {
+            key: 'quiz',
+            type: 'button',
+            className: 'qa_sgChip qa_sgQuiz',
+            title: state.quiz,
+            onClick: () => { openQuiz(ctx, sessionId, state.answer, state.quiz) },
+          }, state.quiz)))
     }
 
     function QuickAskCard({ ctx, t }) {
@@ -967,7 +1000,7 @@ window.__ModuleLoader__.load({
         onPointerUp: onHeaderPointerUp,
         onPointerCancel: onHeaderPointerUp,
       },
-      h('span', { className: 'qa_title' }, t('ask.title')),
+      h('span', { className: 'qa_title' }, card.scope === 'quiz' ? t('quiz.card') : t('ask.title')),
       h('button', {
         type: 'button',
         className: 'qa_x',
@@ -1012,7 +1045,7 @@ window.__ModuleLoader__.load({
           ref: inputRef,
           className: 'qa_input',
           rows: 1,
-          placeholder: t('ask.placeholder'),
+          placeholder: card.scope === 'quiz' ? t('quiz.placeholder') : t('ask.placeholder'),
           value: card.draft,
           onChange: (event) => {
             const value = event.target.value
@@ -1231,7 +1264,7 @@ window.__ModuleLoader__.load({
         console.log(LOG, 'registered')
       },
     }
-    api.__test = { openCard, closeCard, openSessionCard, conversationOnScreen, send, patchCard, snapshot, renderMarkdown, resolveSessionModel, pillPlacement, triggerContext, messageContext }
+    api.__test = { openCard, closeCard, openSessionCard, openQuiz, conversationOnScreen, send, patchCard, snapshot, renderMarkdown, resolveSessionModel, pillPlacement, triggerContext, messageContext }
     return api
   },
 })

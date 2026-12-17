@@ -414,6 +414,32 @@ async function main() {
   mod.__test.closeCard('s1')
   check('closing drops the session thread', mod.__test.snapshot().cards.get('s1') === undefined)
 
+  // ---- 判卷模式 ----
+  mod.__test.openQuiz(ctx, 's1', '那段回答正文', '它为什么这么设计？')
+  const quizState = mod.__test.snapshot().cards.get('s1')
+  check('quiz opens in quiz scope', quizState?.scope === 'quiz')
+  check('quiz keeps the question', quizState?.question === '它为什么这么设计？')
+  check('quiz puts the question in the thread', quizState?.thread.length === 1
+    && quizState.thread[0].role === 'assistant'
+    && quizState.thread[0].quiz === true
+    && quizState.thread[0].text === '它为什么这么设计？')
+
+  let quizTree = cardSlot.component({ t: (key) => key })
+  if (quizTree !== null && typeof quizTree.tag === 'function') quizTree = quizTree.tag(quizTree.props)
+  const quizNodes = []
+  walk(quizTree, (node) => quizNodes.push(node))
+  check('quiz card is titled 自测', quizNodes.some((node) => node.props?.className === 'qa_title' && node.children?.includes('quiz.card')))
+  check('quiz shows the question', textOf(quizTree).includes('它为什么这么设计？'))
+
+  mod.__test.patchCard('s1', { draft: '因为要隔离状态' })
+  await mod.__test.send('s1')
+  check('quiz ask carries its scope', lastAskBody?.scope === 'quiz')
+  check('quiz ask carries the question', lastAskBody?.question === '它为什么这么设计？')
+  check('quiz ask sends only the answer', lastAskBody?.messages.length === 1
+    && lastAskBody.messages[0].role === 'user'
+    && lastAskBody.messages[0].text === '因为要隔离状态')
+  mod.__test.closeCard('s1')
+
   mod.__test.openSessionCard(ctx, 's2')
   check('menu reveals another session before opening its card', openedSessions.includes('s2')
     && mod.__test.snapshot().cards.get('s2')?.scope === 'session')

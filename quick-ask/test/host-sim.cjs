@@ -269,11 +269,12 @@ async function main() {
   check('extractTurn: goal injection is not the question', !secondTurn.answer.includes('目标续轮'))
   check('lastTurnOf', mod.lastTurnOf([...beforeTurn, ...afterTurn]) === 2)
 
-  const parsed = mod.parseQuestions('说明如下：\n```json\n{"questions":[{"kind":"check","text":"那 X 为什么不是 Y？"},{"kind":"extend","text":"如果换成 Z 会怎样？"},{"kind":"extend","text":"那 X 为什么不是 Y？"},{"kind":"extend","text":"短"},{"kind":"extend","text":"这里到底要不要先做 A 再做 B 再回来做 C？"}]}\n```')
-  check('parseQuestions: fence and chatter tolerated', parsed.length === 3, JSON.stringify(parsed))
-  check('parseQuestions: check kept first', parsed[0].kind === 'check' && parsed[0].text === '那 X 为什么不是 Y？', JSON.stringify(parsed))
-  check('parseQuestions: duplicates dropped', parsed.filter((entry) => entry.text === '那 X 为什么不是 Y？').length === 1)
-  check('parseQuestions: garbage yields empty', mod.parseQuestions('no json here').length === 0)
+  const parsed = mod.parseQuestions('说明如下：\n```json\n{"questions":[{"kind":"check","text":"那 X 为什么不是 Y？"},{"kind":"extend","text":"如果换成 Z 会怎样？"},{"kind":"extend","text":"那 X 为什么不是 Y？"},{"kind":"extend","text":"短"},{"kind":"extend","text":"这里到底要不要先做 A 再做 B 再回来做 C？"}],"quiz":"用自己的话说清它为什么这么设计？"}\n```')
+  check('parseQuestions: fence and chatter tolerated', parsed.items.length === 3, JSON.stringify(parsed))
+  check('parseQuestions: check kept first', parsed.items[0].kind === 'check' && parsed.items[0].text === '那 X 为什么不是 Y？', JSON.stringify(parsed))
+  check('parseQuestions: duplicates dropped', parsed.items.filter((entry) => entry.text === '那 X 为什么不是 Y？').length === 1)
+  check('parseQuestions: quiz kept', parsed.quiz === '用自己的话说清它为什么这么设计？', JSON.stringify(parsed.quiz))
+  check('parseQuestions: garbage yields empty', mod.parseQuestions('no json here').items.length === 0)
 
   const longAnswer = '这是一段足够长的回答，用来触发追问建议。'.repeat(12)
   check('fixture answer is long enough', longAnswer.length >= 200)
@@ -283,7 +284,7 @@ async function main() {
     { type: 'assistant/message', surfaceOp: 'append', data: { message: { role: 'assistant', content: [{ type: 'text', text: longAnswer }] } } },
     { type: 'turn/end', data: { turn: 1 } },
   ]
-  const suggestJson = '{"questions":[{"kind":"check","text":"那 A 为什么不是 B？"},{"kind":"extend","text":"如果 C 不成立会怎样？"},{"kind":"extend","text":"这个怎么落地？"}]}'
+  const suggestJson = '{"questions":[{"kind":"check","text":"那 A 为什么不是 B？"},{"kind":"extend","text":"如果 C 不成立会怎样？"},{"kind":"extend","text":"这个怎么落地？"}],"quiz":"用自己的话说清它为什么这么设计？"}'
   const suggestCtx = makeContext({ sessionQuery: { async readSession() { return { events: oneTurn } } }, llmText: suggestJson })
   mod.apply(suggestCtx.ctx)
   check('suggest route registered', suggestCtx.routes.has('/api/quick-ask/suggest'))
@@ -295,6 +296,7 @@ async function main() {
   check('suggest returns three questions', askedBody.items?.length === 3, JSON.stringify(askedBody))
   check('suggest keeps the kinds', askedBody.items[0].kind === 'check' && askedBody.items[1].kind === 'extend', JSON.stringify(askedBody))
   check('suggest returns the answer for quoting', typeof askedBody.answer === 'string' && askedBody.answer.includes('足够长'), String(askedBody.answer?.length))
+  check('suggest returns the quiz', askedBody.quiz === '用自己的话说清它为什么这么设计？', JSON.stringify(askedBody.quiz))
   const suggestUpstream = suggestCtx.streamed.at(-1)
   check('suggest prompt carries the question', suggestUpstream.messages[0].content[0].text.includes('第一问'))
   check('suggest prompt carries the answer', suggestUpstream.messages[0].content[0].text.includes('足够长'))
@@ -307,6 +309,7 @@ async function main() {
   const againBody = await again.json()
   check('suggest cache hits the same turn', againBody.items?.length === 3)
   check('suggest cache still returns the answer', typeof againBody.answer === 'string' && againBody.answer.includes('足够长'))
+  check('suggest cache still returns the quiz', againBody.quiz === '用自己的话说清它为什么这么设计？', JSON.stringify(againBody.quiz))
   check('suggest cache avoids a second model call', suggestCtx.streamed.length === callsAfterFirst)
 
   const shortCtx = makeContext({
@@ -355,6 +358,31 @@ async function main() {
   })
   check('switching suggestions off yields nothing', (await offResp.json()).items.length === 0)
   await callRoute(routes, '/api/quick-ask/settings', 'POST', { provider: '', model: '', suggestions: true })
+
+  // ---- 判卷 ----
+  const quizAsk = await callRoute(routes, '/api/quick-ask/ask', 'POST', {
+    scope: 'quiz',
+    quote: '这是那段回答：状态隔离靠的是每次请求重建上下文。',
+    question: '它为什么这么设计？',
+    messages: [{ role: 'user', text: '因为要隔离状态，避免串味。' }],
+  })
+  check('quiz ask succeeds', quizAsk.status === 200, String(quizAsk.status))
+  await quizAsk.text()
+  const quizUpstream = streamed.at(-1)
+  const quizSystem = quizUpstream.messages[0].content[0].text
+  check('quiz prompt is a grader', quizSystem.includes('判卷人'))
+  check('quiz prompt carries the answer', quizSystem.includes('状态隔离靠的是每次请求重建上下文'))
+  check('quiz prompt carries the question', quizSystem.includes('它为什么这么设计？'))
+  check('quiz answer reaches messages', quizUpstream.messages[1].content[0].text === '因为要隔离状态，避免串味。')
+
+  const quizNoQuestion = await callRoute(routes, '/api/quick-ask/ask', 'POST', {
+    scope: 'quiz', quote: 'q', messages: [{ role: 'user', text: 'a' }],
+  })
+  check('quiz needs a question', quizNoQuestion.status === 400, String(quizNoQuestion.status))
+  const quizNoQuote = await callRoute(routes, '/api/quick-ask/ask', 'POST', {
+    scope: 'quiz', question: 'q', messages: [{ role: 'user', text: 'a' }],
+  })
+  check('quiz needs the answer as quote', quizNoQuote.status === 400, String(quizNoQuote.status))
 
   // Restore the original context so the settings checks keep using its routes.
   mod.apply(ctx)
