@@ -305,6 +305,8 @@ window.__ModuleLoader__.load({
       }
       .tqCount[data-count="pending"] {
         --tq-tone: var(--tq-pending);
+        cursor: default;
+        pointer-events: none;
       }
       .tqCount[data-count="working"] {
         --tq-tone: var(--tq-working);
@@ -1563,6 +1565,9 @@ window.__ModuleLoader__.load({
           return typeof panel.contains === 'function' && panel.contains(node)
         }
         const openAt = (kind) => {
+          // 待处理 is a plain readout: those sessions are already on the
+          // header's standing row, so its counter has no list to open.
+          if (kind === 'pending') return
           // A counter reading 0 has nothing to list: hovering it stays inert.
           if ((values.current[kind] ?? 0) <= 0) return
           const node = pillNodes.current[kind]
@@ -1597,7 +1602,7 @@ window.__ModuleLoader__.load({
             const x = event?.clientX
             const y = event?.clientY
             if (typeof x !== 'number' || typeof y !== 'number') return
-            const hovered = ['pending', 'working', 'recover', 'inspect'].find((kind) => covers(pillNodes.current[kind], x, y, 0, 6))
+            const hovered = ['working', 'recover', 'inspect'].find((kind) => covers(pillNodes.current[kind], x, y, 0, 6))
             if (menuRef.current !== null) {
               // Wider margin on the way out than on the way in: a pointer
               // grazing the border must not chatter the list open and shut.
@@ -1803,7 +1808,9 @@ window.__ModuleLoader__.load({
 
         // Leaving the pill for the list is not leaving: the list closes the
         // instant the pointer goes anywhere else.
-        const counter = (kind, label, value, band) => h('span', {
+        const counter = (kind, label, value, band) => {
+          const readout = kind === 'pending'
+          return h('span', {
           key: kind,
           className: 'tqCountWrap',
           'data-band': band,
@@ -1815,8 +1822,11 @@ window.__ModuleLoader__.load({
             if (next !== null && next !== undefined && event.currentTarget.contains?.(next) !== false) return
             closeMenu('blur')
           },
-        },
-        h('button', {
+        }, readout ? h('span', {
+          className: 'tqCount',
+          ref: (node) => { pillNodes.current[kind] = node },
+          'data-count': kind,
+        }, label, h('span', { className: 'tqNum' }, String(value))) : h('button', {
           type: 'button',
           className: 'tqCount',
           ref: (node) => { pillNodes.current[kind] = node },
@@ -1826,6 +1836,7 @@ window.__ModuleLoader__.load({
           'aria-expanded': menu === kind ? 'true' : 'false',
           onFocus: () => openAt(kind),
         }, label, h('span', { className: 'tqNum' }, String(value))))
+        }
 
         values.current = {
           pending: pendingItems.length,

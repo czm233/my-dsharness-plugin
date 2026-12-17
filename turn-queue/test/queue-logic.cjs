@@ -1084,7 +1084,7 @@ function check(name, condition) {
     && !css.includes('currentColor 20%'))
 }
 
-// 30. Both counters open a dropdown that jumps straight to the session
+// 30. 待处理 is a plain readout; the other counters open a dropdown
 {
   const env = boot()
   env.list.set([
@@ -1099,71 +1099,73 @@ function check(name, condition) {
   map.set('C', { running: true, completionUnread: false })
   env.status.set(new Map(map))
 
-  check('nothing is open before a click', menuOf(env) === null)
+  check('nothing is open before a hover', menuOf(env) === null)
+  render(env)
+  const pendingReadout = counterNodes(env)[0].children[0]
+  check('the pending counter is a plain readout, not a button',
+    pendingReadout.type === 'span' && pendingReadout.props['aria-haspopup'] === undefined
+    && pendingReadout.props.onFocus === undefined)
   openMenu(env, 'pending')
-  const pending = menuItems(env)
-  check('the pending dropdown lists every queued session', pending.length === 2)
-  check('rows carry the session titles', pending[0].children[0] === 'Session A')
-  pending[0].props.onClick()
-  check('clicking a row opens that session', env.opened.join(',') === 'A')
-  check('picking a row closes the dropdown', menuOf(env) === null)
+  check('hovering the pending counter opens no dropdown', menuOf(env) === null)
 
   openMenu(env, 'working')
   const working = menuItems(env)
   check('the working dropdown lists the running session', working.length === 1)
   check('only the running session is listed', working[0].children[0] === 'Session C')
+  working[0].props.onClick()
+  check('clicking a row opens that session', env.opened.join(',') === 'C')
+  check('picking a row closes the dropdown', menuOf(env) === null)
+  env.moveTo(400, 500)
 
   // Openness follows the pointer's position, so moving from the pill onto the
   // list keeps it up and moving anywhere else drops it at once.
+  openMenu(env, 'working')
   env.setPanel({ left: 120, top: 39, right: 290, bottom: 300 })
   env.moveTo(200, 120)
   check('the pointer over the list keeps it open', menuOf(env) !== null)
   env.moveTo(200, 600)
   check('the pointer away from both closes it at once', menuOf(env) === null)
 
-  // Moving from one counter straight to the next hands the list over: the old
-  // one closes and the new one opens in the same gesture.
-  openMenu(env, 'pending')
-  check('the first counter is open', menuItems(env).length === 2)
-  env.moveTo(175, 30)
-  check('a pointer grazing the edge keeps the list up', menuOf(env) !== null)
-  env.moveTo(215, 30)
-  check('the next counter takes over as the pointer reaches it', menuOf(env) !== null)
-  check('the new list belongs to the working counter', menuItems(env).length === 1)
-  env.moveTo(400, 500)
-  check('leaving for good closes it', menuOf(env) === null)
+  // The pending readout is not a dropdown target: parking the pointer on it
+  // withdraws any list that was open for its neighbour.
+  openMenu(env, 'working')
+  check('the working list is open before crossing over', menuOf(env) !== null)
+  env.moveTo(135, 30)
+  check('moving onto the pending readout closes the list', menuOf(env) === null)
 
   // Moving away sideways and straight back must work every time: the list
   // closes on the way out and reopens on the way in, with nothing latching.
-  openMenu(env, 'pending')
+  openMenu(env, 'working')
   check('the list is up again', menuOf(env) !== null)
   env.moveTo(60, 30)
   check('moving left off the counter closes it', menuOf(env) === null)
-  env.moveTo(135, 30)
+  env.moveTo(215, 30)
   check('moving straight back reopens it', menuOf(env) !== null)
   env.moveTo(60, 30)
-  env.moveTo(135, 30)
+  env.moveTo(215, 30)
   check('a second round trip behaves the same', menuOf(env) !== null)
 
   // The counter's own box is 20px tall inside a 28px row: the few pixels just
   // above and below it belong to the counter too, otherwise the row's edge
   // flickers the list on and off while the pointer travels along it.
-  openMenu(env, 'pending')
-  env.moveTo(110, 44)
+  // Keep the panel clear of this x position so the pill's own hit box is tested.
+  env.setPanel({ left: 200, top: 39, right: 230, bottom: 300 })
+  openMenu(env, 'working')
+  env.moveTo(182, 44)
   check('just below the pill still counts as on it', menuOf(env) !== null)
-  env.moveTo(110, 41)
+  env.moveTo(182, 41)
   check('drifting a pixel does not drop the list', menuOf(env) !== null)
-  env.moveTo(110, 43)
+  env.moveTo(182, 43)
   check('drifting back does not drop the list either', menuOf(env) !== null)
   env.moveTo(60, 200)
   check('a real departure closes it', menuOf(env) === null)
 
   // Dropping into the list and climbing back out keeps it open, and the pane
   // is wide enough that sliding down from the pill never falls through a gap.
-  openMenu(env, 'pending')
+  openMenu(env, 'working')
   env.moveTo(200, 120)
   check('sliding down into the list keeps it open', menuOf(env) !== null)
-  env.moveTo(135, 30)
+  env.moveTo(215, 30)
   check('climbing back to the counter keeps it open', menuOf(env) !== null)
 
   // Scrolling - transcript streaming or the list itself - must not slam the
@@ -1187,16 +1189,16 @@ function check(name, condition) {
   // A counter reading 0 has nothing behind it: hovering must do nothing at all.
   const empty = boot()
   openMenu(empty, 'pending')
-  check('a zero counter does not open a list', menuOf(empty) === null)
+  check('the zero pending readout never opens a list', menuOf(empty) === null)
   openMenu(empty, 'working')
   check('the other zero counter stays closed too', menuOf(empty) === null)
 
-  // With a row in the queue the list does open, flush under the counter.
+  // With a running row the working list opens, flush under the counter.
   const one = boot()
   one.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
   one.setCurrent('Z')
-  finishTurn(one, 'A', new Map())
-  openMenu(one, 'pending')
+  one.status.set(new Map([['A', { running: true, completionUnread: false }]]))
+  openMenu(one, 'working')
   check('the dropdown hangs flush under the counter', menuOf(one).props.style.top === '39px')
 }
 
@@ -1205,13 +1207,14 @@ function check(name, condition) {
   const env = boot()
   env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
   env.setCurrent('Z')
-  finishTurn(env, 'A', new Map())
-  openMenu(env, 'pending')
+  env.status.set(new Map([['A', { running: true, completionUnread: false }]]))
+  env.poke()
+  openMenu(env, 'working')
   check('the list is open while the counter reads one', menuItems(env).length === 1)
 
-  // The user sends into that session: the row leaves the queue, so the
-  // counter drops to zero and the list must go with it.
-  env.status.set(new Map([['A', { running: true, completionUnread: false }]]))
+  // The user's turn ends: the working counter drops to zero and the list must
+  // go with it.
+  env.status.set(new Map([['A', { running: false, completionUnread: true }]]))
   env.poke()
   env.list.set([{ id: 'A', displayTitle: 'Session A', subagent: null }])
   env.setCurrent('Z')
