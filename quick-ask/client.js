@@ -58,7 +58,6 @@ window.__ModuleLoader__.load({
       'suggest.extend': '继续深挖',
       'quiz.title': '你知道吗',
       'quiz.card': '自测',
-      'quiz.placeholder': '用你自己的话说…',
       'settings.nav': '临时提问',
       'settings.provider': '渠道',
       'settings.model': '模型',
@@ -84,7 +83,6 @@ window.__ModuleLoader__.load({
       'suggest.extend': 'Go deeper',
       'quiz.title': 'Do you know',
       'quiz.card': 'Self-check',
-      'quiz.placeholder': 'In your own words…',
       'settings.nav': 'Quick ask',
       'settings.provider': 'Provider',
       'settings.model': 'Model',
@@ -1045,7 +1043,7 @@ window.__ModuleLoader__.load({
           ref: inputRef,
           className: 'qa_input',
           rows: 1,
-          placeholder: card.scope === 'quiz' ? t('quiz.placeholder') : t('ask.placeholder'),
+          placeholder: card.scope === 'quiz' ? '' : t('ask.placeholder'),
           value: card.draft,
           onChange: (event) => {
             const value = event.target.value
