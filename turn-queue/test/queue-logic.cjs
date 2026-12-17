@@ -1092,15 +1092,27 @@ function check(name, condition) {
     const found = menuRule(selector).match(/font-size:\s*(\d+)px/)
     return found === null ? null : Number(found[1])
   }
-  check('dropdown menu typography is one step larger',
-    menuFont('.tqMenuItem') === 14
-    && menuFont('.tqMenuItemTitle') === 14
-    && menuFont('.tqMenuItemSub') === 12
-    && menuFont('.tqAlarmMeta') === 12
-    && menuFont('.tqAlarmTitle') === 14
-    && menuFont('.tqAlarmScore') === 12
-    && menuFont('.tqAlarmSummary') === 13
-    && menuFont('.tqAlarmLine') === 13)
+  check('dropdown menu typography is larger again',
+    menuFont('.tqMenuItem') === 16
+    && menuFont('.tqMenuItemTitle') === 16
+    && menuFont('.tqMenuItemSub') === 14
+    && menuFont('.tqAlarmMeta') === 14
+    && menuFont('.tqAlarmTitle') === 16
+    && menuFont('.tqAlarmScore') === 14
+    && menuFont('.tqAlarmSummary') === 15
+    && menuFont('.tqAlarmLine') === 15)
+  check('dropdown menu line spacing is wider',
+    menuRule('.tqMenuItem').includes('line-height: 40px')
+    && menuRule('.tqMenuItemTitle').includes('line-height: 22px')
+    && menuRule('.tqMenuItemSub').includes('line-height: 20px')
+    && menuRule('.tqAlarmMeta').includes('line-height: 20px')
+    && menuRule('.tqAlarmTitle').includes('line-height: 22px')
+    && menuRule('.tqAlarmScore').includes('line-height: 22px')
+    && menuRule('.tqAlarmSummary').includes('line-height: 22px')
+    && menuRule('.tqAlarmLine').includes('line-height: 22px')
+    && menuRule('.tqMenu').includes('gap: 4px')
+    && menuRule('.tqMenuItemStacked').includes('gap: 4px')
+    && menuRule('.tqAlarmItem').includes('gap: 5px'))
 }
 
 // 30. 待处理 is a plain readout; the other counters open a dropdown

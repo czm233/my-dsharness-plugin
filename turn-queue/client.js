@@ -267,8 +267,8 @@ window.__ModuleLoader__.load({
         overflow-y: auto;
         display: flex;
         flex-direction: column;
-        gap: 2px;
-        padding: 6px;
+        gap: 4px;
+        padding: 8px;
         box-sizing: border-box;
         border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28));
         border-radius: 0 0 10px 10px;
@@ -278,16 +278,16 @@ window.__ModuleLoader__.load({
       .tqMenuItem {
         display: block;
         width: 100%;
-        height: 34px;
-        padding: 0 10px;
+        height: 40px;
+        padding: 0 12px;
         box-sizing: border-box;
         border: none;
         border-radius: 7px;
         background: transparent;
         color: var(--dsw-alias-label-primary, inherit);
         font-family: inherit;
-        font-size: 14px;
-        line-height: 34px;
+        font-size: 16px;
+        line-height: 40px;
         text-align: left;
         white-space: nowrap;
         overflow: hidden;
@@ -326,9 +326,9 @@ window.__ModuleLoader__.load({
       .tqAlarmItem {
         display: flex;
         flex-direction: column;
-        gap: 3px;
+        gap: 5px;
         width: 100%;
-        padding: 7px 10px;
+        padding: 10px 12px;
         box-sizing: border-box;
         border: none;
         border-radius: 7px;
@@ -345,27 +345,27 @@ window.__ModuleLoader__.load({
       .tqMenuItemStacked {
         display: flex;
         height: auto;
-        min-height: 34px;
-        padding-top: 6px;
-        padding-bottom: 6px;
+        min-height: 40px;
+        padding-top: 8px;
+        padding-bottom: 8px;
         align-items: flex-start;
         flex-direction: column;
-        gap: 2px;
+        gap: 4px;
         line-height: normal;
       }
       .tqMenuItemTitle {
-        font-size: 14px;
-        line-height: 18px;
+        font-size: 16px;
+        line-height: 22px;
         color: var(--dsw-alias-label-primary, inherit);
       }
       .tqMenuItemSub {
-        font-size: 12px;
-        line-height: 15px;
+        font-size: 14px;
+        line-height: 20px;
         color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
       }
       .tqAlarmMeta {
-        font-size: 12px;
-        line-height: 15px;
+        font-size: 14px;
+        line-height: 20px;
         color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
         opacity: 0.75;
       }
@@ -377,8 +377,8 @@ window.__ModuleLoader__.load({
       .tqAlarmTitle {
         flex: 1 1 auto;
         min-width: 0;
-        font-size: 14px;
-        line-height: 18px;
+        font-size: 16px;
+        line-height: 22px;
         font-weight: 600;
         color: var(--dsw-alias-label-primary, inherit);
         overflow: hidden;
@@ -387,8 +387,8 @@ window.__ModuleLoader__.load({
       }
       .tqAlarmScore {
         flex: none;
-        font-size: 12px;
-        line-height: 18px;
+        font-size: 14px;
+        line-height: 22px;
         font-variant-numeric: tabular-nums;
         color: var(--dsw-alias-state-success-primary, #3fb950);
       }
@@ -401,16 +401,16 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-state-warn-primary, #f59e0b);
       }
       .tqAlarmSummary {
-        font-size: 13px;
-        line-height: 17px;
+        font-size: 15px;
+        line-height: 22px;
         white-space: normal;
         color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
       }
       .tqAlarmLine {
         display: flex;
-        gap: 6px;
-        font-size: 13px;
-        line-height: 17px;
+        gap: 8px;
+        font-size: 15px;
+        line-height: 22px;
         white-space: normal;
       }
       .tqAlarmKey {
