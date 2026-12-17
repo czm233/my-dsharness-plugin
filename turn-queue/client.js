@@ -223,7 +223,7 @@ window.__ModuleLoader__.load({
         font-family: inherit;
         font-size: 12px;
         line-height: 20px;
-        color: var(--dsw-alias-state-warn-primary, #f59e0b);
+        color: var(--dsw-alias-state-success-primary, #3fb950);
         background: color-mix(in srgb, currentColor 16%, transparent);
         cursor: pointer;
       }

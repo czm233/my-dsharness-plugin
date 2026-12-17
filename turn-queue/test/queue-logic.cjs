@@ -1066,8 +1066,10 @@ function check(name, condition) {
 
   const css = empty.styles.map((element) => element.textContent).join('\n')
   check('no grey rule is left for zero values', css.includes('data-zero') === false)
-  check('pending wears the warn hue',
-    css.includes('.tqCount {') && css.includes('var(--dsw-alias-state-warn-primary'))
+  const pendingBlock = css.slice(css.indexOf('.tqCount {'), css.indexOf('}', css.indexOf('.tqCount {')))
+  check('pending wears the success hue, not the warn hue',
+    pendingBlock.includes('var(--dsw-alias-state-success-primary')
+    && !pendingBlock.includes('var(--dsw-alias-state-warn-primary'))
   check('working wears the link hue',
     css.includes('.tqCount[data-count="working"]') && css.includes('var(--dsw-alias-link'))
 }
