@@ -36,7 +36,7 @@ const MIN_SUGGEST_ANSWER = 160
 const MAX_SUGGEST_ANSWER = 6000
 const MAX_SUGGEST_PICK = 3
 const SUGGEST_CACHE_MAX = 300
-const SUGGEST_TIMEOUT_MS = 20000
+const SUGGEST_TIMEOUT_MS = 45000
 
 const SUGGEST_PROMPT = [
   '你是「继续推进」问题生成器。用户刚看完助手的一条回答，你要给他三组东西：3 条能推动正在做的事继续往前的问题、3 道检验他是否真懂的题、3 条猜他可能不懂哪些词的概念题。',
@@ -470,7 +470,7 @@ function rememberSuggestions(key, payload) {
   }
 }
 
-/** 追问这么短的输出不许开思考链：推理模型的 max 档会把 1500 token 全用在想上，一分钟也吐不出字。 */
+/** 追问这么短的输出一律 low 档：推理模型的高档位会把 token 全用在想上，一分钟也吐不出字。 */
 async function collectSuggestionText(llm, options) {
   let text = ''
   let finish = ''
@@ -501,7 +501,7 @@ async function generateSuggestions(ctx, body, question, answer) {
     const options = {
       provider: selection.provider,
       model: selection.model,
-      maxTokens: 1500,
+      maxTokens: 3000,
       messages: [{
         id: randomUUID(),
         role: 'system',

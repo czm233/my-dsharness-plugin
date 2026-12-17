@@ -306,7 +306,7 @@ async function main() {
   check('suggest prompt carries the question', suggestUpstream.messages[0].content[0].text.includes('第一问'))
   check('suggest prompt carries the answer', suggestUpstream.messages[0].content[0].text.includes('足够长'))
   check('suggest uses the lowest explicit thinking level', suggestUpstream.reasoningEffort === 'low', String(suggestUpstream.reasoningEffort))
-  check('suggest budget leaves room for thinking', suggestUpstream.maxTokens <= 2000, String(suggestUpstream.maxTokens))
+  check('suggest budget leaves room for thinking', suggestUpstream.maxTokens >= 3000 && suggestUpstream.maxTokens <= 4000, String(suggestUpstream.maxTokens))
   check('suggest bans essay questions', suggestUpstream.messages[0].content[0].text.includes('禁止评价题和论文题'))
   check('suggest questions push the task forward', suggestUpstream.messages[0].content[0].text.includes('让用户手头的任务继续推进下去'))
   check('suggest asks for exactly three quizzes', suggestUpstream.messages[0].content[0].text.includes('quizzes 一共 3 道检验题'))
