@@ -188,26 +188,35 @@ window.__ModuleLoader__.load({
         ? props.t
         : (typeof ctx.locale?.bind === 'function' ? ctx.locale.bind(NS) : (key) => zh[key] ?? key);
       const useSession = typeof props.useSession === 'function' ? props.useSession : null;
-      const useProjection = typeof props.useProjection === 'function' ? props.useProjection : null;
 
       const [data, setData] = React.useState(null);
       const [open, setOpen] = React.useState(false);
       const [place, setPlace] = React.useState(null);
       const [tick, setTick] = React.useState(0);
+      const [queueAbove, setQueueAbove] = React.useState(false);
+      const dockRef = React.useRef(null);
       const barRef = React.useRef(null);
       const popRef = React.useRef(null);
 
       const running = useSession !== null ? useSession((snapshot) => snapshot.running) : false;
       const pendingCount = useSession !== null ? useSession((snapshot) => snapshot.pendingSubmissions.length) : 0;
-      const queued = useSession !== null
-        ? useSession((snapshot) => snapshot.pendingSubmissions.some((item) => item.placement === 'queued'))
-        : false;
-      const inbox = useProjection !== null ? useProjection('inbox') : undefined;
-      const inboxCount = Array.isArray(inbox?.['next-turn']) ? inbox['next-turn'].length : 0;
+
       // The queue strip cancels its own bottom gap so it can tuck under the
-      // input card. When it sits above us, cancel that pull instead of
-      // overlapping it.
-      const queueAbove = inboxCount > 0 || queued;
+      // input card. When it sits above us, become its square continuation
+      // instead of showing a rounded top under its square bottom.
+      React.useLayoutEffect(() => {
+        const root = dockRef.current;
+        const parent = root?.parentElement;
+        if (!root || !parent) return undefined;
+        const update = () => {
+          setQueueAbove(root.previousElementSibling?.hasAttribute('data-queue-dock') === true);
+        };
+        update();
+        if (typeof MutationObserver !== 'function') return undefined;
+        const observer = new MutationObserver(update);
+        observer.observe(parent, { childList: true });
+        return () => observer.disconnect();
+      }, [sessionId, data]);
 
       React.useEffect(() => {
         if (typeof sessionId !== 'string' || sessionId.length === 0) return undefined;
@@ -323,6 +332,7 @@ window.__ModuleLoader__.load({
         {
           className: 'li-dock',
           'data-last-instruction-dock': '',
+          ref: dockRef,
           style: queueAbove ? { marginTop: '3px' } : undefined,
         },
         h(
@@ -335,6 +345,17 @@ window.__ModuleLoader__.load({
             'aria-controls': 'last-instruction-popover',
             'aria-label': open ? t('collapse') : t('expand'),
             onClick: () => setOpen((value) => !value),
+            style: queueAbove
+              ? {
+                borderTopLeftRadius: 0,
+                borderTopRightRadius: 0,
+                boxShadow: 'none',
+                borderWidth: '0.5px',
+                borderStyle: 'solid',
+                borderColor: 'var(--dsw-alias-border-l1)',
+                borderTopWidth: 0,
+              }
+              : undefined,
           },
           h('span', { className: 'li-glyph' }, GLYPH),
           h('span', { className: 'li-label' }, t('label')),
