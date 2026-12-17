@@ -3203,12 +3203,12 @@
           }
         },
         {
-          "version": "0.3.0",
-          "publishTimestamp": 1797488795,
+          "version": "0.3.1",
+          "publishTimestamp": 1797488931,
           "source": {
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
-            "commit": "a4030fb710c0d27c69471837ab6f2587a2cfb268",
+            "commit": "fd2efd52c2d9c6925eae24a064287b004e56a107",
             "path": "quick-ask"
           }
         }
