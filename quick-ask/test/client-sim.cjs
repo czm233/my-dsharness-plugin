@@ -227,6 +227,7 @@ async function main() {
   const tailWrapper = tailSlot.component({ turn: undefined, sessionId: undefined, t: (key) => key })
   const tailRendered = typeof tailWrapper?.tag === 'function' ? tailWrapper.tag(tailWrapper.props) : tailWrapper
   check('suggestion tail renders nothing without a turn', tailRendered === null)
+  check('quiz row keeps its 你知道吗 label', SOURCE.includes("t('quiz.title')"))
 
   askResponse = () => {
     const body = [
