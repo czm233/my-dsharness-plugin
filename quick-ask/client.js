@@ -834,7 +834,8 @@ window.__ModuleLoader__.load({
             return null
           })
         : null
-      const isLatest = lastTurn === null || lastTurn === undefined || lastTurn === turnNo
+      // 拿到 Chat 快照时才敢按「最后一轮」过滤；快照还没来（turnOrder 空）就先不显示占位。
+      const isLatest = typeof props.useChat === 'function' ? lastTurn === turnNo : true
       // 最后一轮的初值就是「出题中」：第一帧就有占位，命中缓存也只会闪一下。
       const [state, setState] = useState({ kind: 'loading' })
 
