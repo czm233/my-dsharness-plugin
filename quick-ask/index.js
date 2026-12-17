@@ -429,15 +429,17 @@ function rememberSuggestions(key, payload) {
 async function collectSuggestionText(llm, options) {
   let text = ''
   let finish = ''
+  let usage
   const upstream = llm.stream(options)
   for await (const chunk of upstream) {
     if (chunk?.type === 'text-delta') text += chunk.text
+    else if (chunk?.type === 'usage') usage = chunk.usage
     else if (chunk?.type === 'finish') {
       finish = String(chunk.reason?.kind ?? '')
       if (chunk.reason?.kind === 'error') throw new Error(chunk.reason?.failure?.message ?? 'model error')
     }
   }
-  return { text, finish }
+  return { text, finish, usage }
 }
 
 /** One non-streaming model round trip: the JSON is only usable once it is complete. */
@@ -453,7 +455,7 @@ async function generateSuggestions(ctx, body, question, answer) {
     const options = {
       provider: selection.provider,
       model: selection.model,
-      maxTokens: 800,
+      maxTokens: 1500,
       messages: [{
         id: randomUUID(),
         role: 'system',
@@ -465,9 +467,9 @@ async function generateSuggestions(ctx, body, question, answer) {
       signal: abort.signal,
     }
     let result
-    let effort = 'off'
+    let effort = 'low'
     try {
-      result = await collectSuggestionText(llm, { ...options, reasoningEffort: 'off' })
+      result = await collectSuggestionText(llm, { ...options, reasoningEffort: 'low' })
     } catch (error) {
       // 有的模型不声明 off 档，这种就直接用它的默认档重试一次。
       if (!/reasoning effort/i.test(String(error?.message ?? error))) throw error
@@ -482,6 +484,8 @@ async function generateSuggestions(ctx, body, question, answer) {
       chars: text.length,
       finish: result.finish,
       effort,
+      out: result.usage?.outputTokens,
+      think: result.usage?.reasoningTokens,
       ms: Date.now() - started,
     })
     return parsed
