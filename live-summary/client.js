@@ -151,6 +151,7 @@ window.__ModuleLoader__.load({
  .lv_mt{font-size:9.5px;fill:var(--dsw-alias-label-tertiary,#81858c);text-anchor:middle}
  .lv_mt.active{fill:var(--dsw-alias-state-business-primary,#4d6bfe)}
  .lv_gl{font-size:9.5px;fill:var(--dsw-alias-label-tertiary,#81858c)}
+ .lv_ga{font-size:9.5px;font-weight:500;fill:var(--dsw-alias-state-business-primary,#4d6bfe)}
  .lv_track{fill:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.05))}
  .lv_bar{fill:var(--dsw-alias-state-business-primary,#4d6bfe);opacity:.85}
  .lv_plan{fill:var(--dsw-alias-state-business-primary,#4d6bfe);opacity:.22}
@@ -471,9 +472,15 @@ window.__ModuleLoader__.load({
 
     function VizGit({ viz }) {
       const branches = viz.branches.slice(0, 3)
-      const LANE = 26, TOP = 12, X0 = 70, DX = 26
+      const LANE = 26, TOP = 12, DX = 25, X0 = branches.length > 1 ? 88 : 70
       const height = TOP + branches.length * LANE
       const out = [vizDefs('git')]
+      if (branches.length > 1) {
+        out.push(h('line', {
+          key: 'fork', className: 'lv_edge',
+          x1: X0, y1: TOP, x2: X0, y2: TOP + (branches.length - 1) * LANE,
+        }))
+      }
       branches.forEach((branch, li) => {
         const y = TOP + li * LANE
         const count = branch.commits.length
@@ -482,7 +489,7 @@ window.__ModuleLoader__.load({
           end = Math.max(end, X0 + branches[viz.merge.from].commits.length * DX)
         }
         out.push(h('text', { key: `n${li}`, className: 'lv_gl', x: 0, y: y + 3.5 }, branch.name))
-        if (count > 0 || end > X0) out.push(h('line', { key: `ln${li}`, className: 'lv_edge', x1: X0, y1: y, x2: end, y2: y }))
+        out.push(h('line', { key: `ln${li}`, className: 'lv_edge', x1: X0, y1: y, x2: end, y2: y }))
         branch.commits.forEach((commit, ci) => {
           const cx = X0 + ci * DX
           out.push(h('circle', {
@@ -491,6 +498,9 @@ window.__ModuleLoader__.load({
             opacity: commit.state === 'done' ? 0.45 : 1,
           }))
         })
+        if (branch.ahead !== undefined) {
+          out.push(h('text', { key: `a${li}`, className: 'lv_ga', x: end + 7, y: y + 3.5 }, `领先 ${branch.ahead}`))
+        }
       })
       if (viz.merge !== undefined && branches[viz.merge.from] !== undefined && branches[viz.merge.to] !== undefined) {
         const yf = TOP + viz.merge.from * LANE

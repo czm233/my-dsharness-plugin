@@ -21,8 +21,8 @@ export const SYSTEM_PROMPT = [
   'flow：任务分成几步，有失败、回退、重试时用。{"kind":"flow","steps":[{"label":"复现","state":"done"},{"label":"改重试","state":"active"}],"branch":{"after":1,"label":"失败","node":{"label":"回修","state":"pending"}}}',
   'block：程序框图，有判断和循环时用。{"kind":"block","nodes":[{"label":"开始","state":"done"},{"label":"发请求","state":"active"},{"label":"成功?","state":"decision"},{"label":"落盘","state":"pending"}],"loop":{"from":2,"to":1,"label":"否"}}',
   'seq：几方来回，比如你、助手、工具、子智能体。{"kind":"seq","actors":["你","助手","工具"],"messages":[{"from":0,"to":1,"label":"布置","state":"done"}]}',
-  'git：有提交、分支、合并。{"kind":"git","branches":[{"name":"main","commits":[{},{}]},{"name":"fix","commits":[{},{},{}]}],"merge":{"from":1,"to":0,"state":"pending"}}',
-  'gantt：几件事并行、有先后和重叠。{"kind":"gantt","now":0.6,"tasks":[{"label":"读文档","start":0,"end":0.4,"state":"done"}]}，start、end、now 用 0 到 1 的小数。',
+  'git：当下的核心事实是提交、分支、领先/落后、分叉、合并时就优先用它。{"kind":"git","branches":[{"name":"main","commits":[{},{},{}],"ahead":44},{"name":"origin/main","commits":[{}],"ahead":10}]}；ahead 是这条分支比另一条多出的提交数，没有就不写；commits 用 1-4 个点表示。',
+  'gantt：只有多件事同时在跑、各有起止且时间重叠时才用。{"kind":"gantt","now":0.6,"tasks":[{"label":"读文档","start":0,"end":0.4,"state":"done"}]}，start、end、now 用 0 到 1 的小数。按顺序走完的步骤、循环巡检、只有一个活动都不是 gantt，改用 flow 或 block。',
   'kanban：条目在待做、在做、完成之间流动。{"kind":"kanban","cards":[{"label":"扫引用","col":2,"state":"done"}]}，col 是 0、1、2。',
   'donut：只剩数量占比。{"kind":"donut","segments":[{"label":"通过","value":128,"tone":"brand"},{"label":"失败","value":6,"tone":"red"}]}',
   '同一任务里沿用已经选好的图类型；阶段、卡片的名字保持一致，不要改名，也不要合并已经画过的步骤。',
@@ -295,10 +295,15 @@ export function parseViz(value) {
 
   if (kind === 'git') {
     const branches = items(value.branches, 3)
-      .map((item) => ({
-        name: clip(oneLine(item.name), 12),
-        commits: items(item.commits, 4).map((commit) => ({ state: state(commit.state, 'done') })),
-      }))
+      .map((item) => {
+        const branch = {
+          name: clip(oneLine(item.name), 12),
+          commits: items(item.commits, 4).map((commit) => ({ state: state(commit.state, 'done') })),
+        }
+        const ahead = Number(item.ahead)
+        if (Number.isFinite(ahead) && ahead > 0) branch.ahead = Math.min(9999, Math.round(ahead))
+        return branch
+      })
       .filter((item) => item.name.length > 0 && item.commits.length > 0)
     if (branches.length === 0) return null
     const out = { kind, branches }

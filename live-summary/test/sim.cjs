@@ -271,6 +271,15 @@ async function main() {
     check(`the ${kind} diagram draws shapes`, nodes.some((node) => ['rect', 'circle', 'path', 'polygon', 'line'].includes(node.tag)))
   }
 
+  mod.__test.patchCard('s1', { state: { ...running, viz: { kind: 'git', branches: [
+    { name: 'main', commits: [{}, {}, {}], ahead: 44 },
+    { name: 'origin/main', commits: [{}], ahead: 10 },
+  ] } } })
+  const divergedText = textOf(renderSection())
+  const divergedNodes = shapesOf(renderSection())
+  check('git ahead labels show on both branches', divergedText.includes('领先 44') && divergedText.includes('领先 10'), divergedText)
+  check('git divergence connects the branches', divergedNodes.some((node) => node.tag === 'line' && node.props?.x1 === node.props?.x2 && node.props?.y1 === 12 && node.props?.y2 === 38), 'fork spine missing')
+
   mod.__test.patchCard('s1', { state: { ...running, viz: { kind: 'sankey' } } })
   check('an unknown diagram renders nothing', !shapesOf(renderSection()).some((node) => node.props?.['data-viz'] !== undefined))
 

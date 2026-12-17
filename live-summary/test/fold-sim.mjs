@@ -1,4 +1,4 @@
-import { foldSession, buildMessages, parseSummary } from '../fold.js'
+import { SYSTEM_PROMPT, foldSession, buildMessages, parseSummary } from '../fold.js'
 
 let failures = 0
 function check(name, condition, detail) {
@@ -164,6 +164,26 @@ function result(id, text, seq, isError = false) {
     viz: { kind: 'block', nodes: [{ label: '开始' }, { label: '发请求' }, { label: '成功?', state: 'decision' }, { label: '落盘' }], loop: { from: 2, to: 1, label: '否' } },
   }))
   check('decision nodes keep their shape', decision.viz.nodes[2].state === 'decision')
+
+  const diverged = parseSummary(JSON.stringify({
+    now: 'x',
+    viz: { kind: 'git', branches: [
+      { name: 'main', commits: [{}, {}, {}], ahead: 44 },
+      { name: 'origin/main', commits: [{}], ahead: '10' },
+    ] },
+  }))
+  check('git ahead is kept on each branch', diverged !== null && diverged.viz.branches[0].ahead === 44 && diverged.viz.branches[1].ahead === 10)
+  const junkAhead = parseSummary(JSON.stringify({
+    now: 'x',
+    viz: { kind: 'git', branches: [
+      { name: 'main', commits: [{}], ahead: -3 },
+      { name: 'fix', commits: [{}], ahead: 'abc' },
+    ] },
+  }))
+  check('non-positive or junk ahead is dropped', junkAhead.viz.branches.every((branch) => branch.ahead === undefined))
+  check('the prompt sends divergence to git', SYSTEM_PROMPT.includes('领先/落后') && SYSTEM_PROMPT.includes('就优先用它'))
+  check('the prompt forbids gantt for ordered steps', SYSTEM_PROMPT.includes('按顺序走完的步骤') && SYSTEM_PROMPT.includes('都不是 gantt'))
+  check('the prompt names ahead as commits of one branch', SYSTEM_PROMPT.includes('这条分支比另一条多出的提交数'))
 }
 
 if (failures > 0) {

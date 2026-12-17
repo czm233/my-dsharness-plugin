@@ -17,6 +17,7 @@ const TIMEOUT = 60_000
 const AUTO_AFTER = 60_000
 
 const DEFAULTS = { provider: '', model: '', maxTokens: 900, prompt: SYSTEM_PROMPT }
+const VIZ_KINDS = new Set(['flow', 'block', 'seq', 'git', 'gantt', 'kanban', 'donut'])
 const MAX_PROMPT = 20000
 
 function trace(event, extra = {}) {
@@ -100,13 +101,26 @@ export function apply(ctx) {
   }
 
   const saveEnabled = () => {
-    writeJson(STATE_FILE, { sessions: Array.from(records.keys()) })
+    const locks = {}
+    for (const [id, record] of records) {
+      if (record.vizKind !== null && record.vizTask.length > 0) locks[id] = { kind: record.vizKind, task: record.vizTask }
+    }
+    writeJson(STATE_FILE, { sessions: Array.from(records.keys()), locks })
   }
 
   const loadEnabled = () => {
     const saved = readJson(STATE_FILE, { sessions: [] })
     const ids = Array.isArray(saved.sessions) ? saved.sessions.filter((id) => typeof id === 'string') : []
-    for (const id of ids) records.set(id, makeRecord(id))
+    const locks = saved.locks !== null && typeof saved.locks === 'object' ? saved.locks : {}
+    for (const id of ids) {
+      const record = makeRecord(id)
+      const lock = locks[id]
+      if (lock !== null && typeof lock === 'object' && VIZ_KINDS.has(lock.kind) && typeof lock.task === 'string') {
+        record.vizKind = lock.kind
+        record.vizTask = lock.task
+      }
+      records.set(id, record)
+    }
     trace('restore', { count: ids.length })
   }
 
@@ -272,9 +286,11 @@ export function apply(ctx) {
         if (parsed.viz !== null) {
           record.vizKind = parsed.viz.kind
           record.vizTask = folded.task
+          saveEnabled()
         } else if (!sameTask) {
           record.vizKind = null
           record.vizTask = folded.task
+          saveEnabled()
         }
         record.data = parsed
         trace('summary', {

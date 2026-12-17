@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -268,6 +268,27 @@ await routes.get('/api/live-summary/refresh').fetch(post('/api/live-summary/refr
 await settle()
 const freshPrompt = llmCallsLog[llmCallsLog.length - 1] ?? ''
 check('a new task is not pinned to the old kind', !freshPrompt.includes('上一轮的图类型'), freshPrompt.slice(0, 120))
+
+/* --- the chosen kind survives a host restart --- */
+eventsById.set('sk', [userEvent('把分叉画出来', 1), turnStart(2), assistantEvent('领先 44 / 落后 10', 3)])
+llmReply = '{"now":"分叉中","done":[],"block":"","viz":{"kind":"git","branches":[{"name":"main","commits":[{},{}],"ahead":44},{"name":"origin/main","commits":[{}],"ahead":10}]}}'
+await routes.get('/api/live-summary/enable').fetch(post('/api/live-summary/enable', { sessionId: 'sk' }))
+await settle()
+const divergedState = await getState('sk')
+check('git ahead reaches the state', divergedState.viz?.branches?.[0]?.ahead === 44 && divergedState.viz?.branches?.[1]?.ahead === 10)
+
+let persisted = null
+try { persisted = JSON.parse(readFileSync(join(home, 'Library', 'Application Support', 'dsh-live-summary', 'enabled.json'), 'utf8')) } catch {}
+check('the chosen kind is written to disk', persisted?.locks?.sk?.kind === 'git' && persisted?.locks?.sk?.task === '把分叉画出来', JSON.stringify(persisted?.locks))
+
+ticks.length = 0
+globalThis.setInterval = (fn) => { ticks.push(fn); return 0 }
+mod.apply(ctx)
+globalThis.setInterval = realSetInterval
+await routes.get('/api/live-summary/refresh').fetch(post('/api/live-summary/refresh', { sessionId: 'sk' }))
+await settle()
+const afterRestart = llmCallsLog[llmCallsLog.length - 1] ?? ''
+check('after a restart the same kind is still requested', afterRestart.includes('上一轮的图类型是 git'), afterRestart.slice(0, 160))
 
 if (failures > 0) {
   console.log(`\n${failures} check(s) failed`)

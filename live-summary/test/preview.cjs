@@ -41,6 +41,10 @@ const VISUALS = {
     branches: [{ name: 'main', commits: [{}, {}] }, { name: 'fix/login', commits: [{}, {}, {}] }],
     merge: { from: 1, to: 0, state: 'pending' },
   },
+  diverged: {
+    kind: 'git',
+    branches: [{ name: 'main', commits: [{}, {}, {}], ahead: 44 }, { name: 'origin/main', commits: [{}], ahead: 10 }],
+  },
   gantt: {
     kind: 'gantt',
     now: 0.56,
