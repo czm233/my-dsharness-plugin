@@ -273,7 +273,7 @@ window.__ModuleLoader__.load({
       return null
     }
 
-    function openCard(ctx, sessionId, quote, context = '', scope = 'quote') {
+    function openCard(ctx, sessionId, quote, context = '', scope = 'quote', hideQuote = false) {
       if (typeof sessionId !== 'string' || sessionId.length === 0) return
       const previous = cardOf(sessionId)
       if (previous !== null) abortAsk(sessionId)
@@ -281,6 +281,7 @@ window.__ModuleLoader__.load({
         scope,
         quote,
         context,
+        hideQuote,
         question: '',
         model: resolveSessionModel(ctx, sessionId),
         thread: [],
@@ -458,6 +459,13 @@ window.__ModuleLoader__.load({
         }
         finishAsk(sessionId, String(error?.message ?? error))
       }
+    }
+
+    /** 「接着问」：引用上一轮回答当上下文，但界面上只显示用户问的那一句。 */
+    function askSuggestion(ctx, sessionId, answer, text) {
+      openCard(ctx, sessionId, answer, '', 'quote', true)
+      patchCard(sessionId, { draft: text })
+      return send(sessionId)
     }
 
     /** The quote row itself is the control: click anywhere but × to fold the context out. */
@@ -901,11 +909,7 @@ window.__ModuleLoader__.load({
           h('span', { className: 'qa_sgHint qa_sgLoading' }, t('suggest.loading')))
       }
       if (state.kind !== 'ready' || state.answer.length === 0) return null
-      const ask = (text) => {
-        openCard(ctx, sessionId, state.answer, '', 'quote')
-        patchCard(sessionId, { draft: text })
-        void send(sessionId)
-      }
+      const ask = (text) => { void askSuggestion(ctx, sessionId, state.answer, text) }
       return h('div', { className: 'qa_sgBox', 'data-quick-ask-suggest': String(turnNo) },
         state.items.length === 0 ? null : h('div', { className: 'qa_sgRow' },
           h('span', { className: 'qa_sgHint' }, t('suggest.title')),
@@ -1063,6 +1067,7 @@ window.__ModuleLoader__.load({
       h('div', { className: 'qa_thread', ref: threadRef },
         thread.map((message, index) => {
           if (message.role === 'user' && message.quote !== undefined) {
+            if (card.hideQuote) return h('div', { key: `u${index}`, className: 'qa_u' }, message.text)
             return h('div', { key: `u${index}`, className: 'qa_uGroup' },
               h('div', {
                 className: 'qa_u qa_uRich',
@@ -1083,7 +1088,7 @@ window.__ModuleLoader__.load({
         h('span', null, card.error),
         h('button', { type: 'button', className: 'qa_retry', onClick: () => retry(sessionId) }, t('ask.retry'))) : null,
       h('div', { className: 'qa_compose' },
-        card.thread.length === 0 && card.quote.length > 0 ? h('div', { className: 'qa_pending' },
+        card.thread.length === 0 && card.quote.length > 0 && !card.hideQuote ? h('div', { className: 'qa_pending' },
           h('div', {
             className: 'qa_quote',
             'data-context-open': card.contextOpen ? '' : undefined,
@@ -1343,7 +1348,7 @@ window.__ModuleLoader__.load({
         console.log(LOG, 'registered')
       },
     }
-    api.__test = { openCard, closeCard, openSessionCard, openQuiz, conversationOnScreen, send, patchCard, snapshot, renderMarkdown, resolveSessionModel, pillPlacement, triggerContext, messageContext }
+    api.__test = { openCard, closeCard, openSessionCard, openQuiz, askSuggestion, conversationOnScreen, send, patchCard, snapshot, renderMarkdown, resolveSessionModel, pillPlacement, triggerContext, messageContext }
     return api
   },
 })

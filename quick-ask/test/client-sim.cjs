@@ -408,6 +408,36 @@ async function main() {
   mod.__test.closeCard('s1')
   check('closing drops the thread', mod.__test.snapshot().cards.get('s1') === undefined)
 
+  // ---- 「接着问」：引用只喂给模型，不在浮窗里显示出来 ---------------------
+  const suggestedBody = [
+    JSON.stringify({ type: 'delta', text: '因为那是上一轮。' }),
+    JSON.stringify({ type: 'done' }),
+  ].join('\n') + '\n'
+  askResponse = () => ({
+    ok: true,
+    status: 200,
+    body: new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(suggestedBody))
+        controller.close()
+      },
+    }),
+  })
+  await mod.__test.askSuggestion(ctx, 's1', '上一轮回答的原文', '为什么说这样算修好？')
+  const suggested = mod.__test.snapshot().cards.get('s1')
+  check('suggestion ask still carries the answer as quote', lastAskBody?.quote === '上一轮回答的原文')
+  check('suggestion ask keeps the question as the visible message', lastAskBody?.messages.length === 1
+    && lastAskBody.messages[0].text === '为什么说这样算修好？')
+  check('suggestion card remembers to hide the quote', suggested.hideQuote === true
+    && suggested.thread[0].quote === '上一轮回答的原文')
+  let suggestedTree = cardSlot.component({ t: (key) => key })
+  if (suggestedTree !== null && typeof suggestedTree.tag === 'function') suggestedTree = suggestedTree.tag(suggestedTree.props)
+  check('suggestion ask hides the quoted answer from the bubble', !textOf(suggestedTree).includes('上一轮回答的原文')
+    && !textOf(suggestedTree).includes('“上一轮回答的原文”'))
+  check('suggestion ask shows the question bubble without a quote block', textOf(suggestedTree).includes('为什么说这样算修好？')
+    && !textOf(suggestedTree).includes('“'))
+  mod.__test.closeCard('s1')
+
   // ---- whole-session mode -------------------------------------------------
   menuItems[0].run()
   const sessionCard = mod.__test.snapshot().cards.get('s1')
