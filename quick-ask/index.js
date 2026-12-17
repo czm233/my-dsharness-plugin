@@ -89,7 +89,7 @@ const SESSION_PROMPT = [
 ].join('\n')
 
 /** 设置页里可查看 / 可修改的 prompt，键是存盘名。 */
-const PROMPT_DEFAULTS = {
+export const PROMPT_DEFAULTS = {
   answer: SYSTEM_PROMPT,
   session: SESSION_PROMPT,
   suggest: SUGGEST_PROMPT,

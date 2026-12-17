@@ -248,6 +248,7 @@ async function main() {
   // ---- 追问建议 ------------------------------------------------------------
   check('exports extractTurn', typeof mod.extractTurn === 'function')
   check('exports parseQuestions', typeof mod.parseQuestions === 'function')
+  check('exports PROMPT_DEFAULTS for prompt backups', typeof mod.PROMPT_DEFAULTS?.suggest === 'string' && typeof mod.PROMPT_DEFAULTS?.quiz === 'string')
   check('exports lastTurnOf', typeof mod.lastTurnOf === 'function')
 
   const beforeTurn = [
