@@ -3190,8 +3190,8 @@
         "zh": "临时提问"
       },
       "description": {
-        "en": "Opens an \"Ask\" card from the selection quote bar or the session row context menu; no session is created and nothing enters the sidebar or the log. Under each answer sit three rows: Ask next puts a follow-up question in the composer without sending it; Do you know offers three self-check questions graded as understood, half-understood, or not understood; I wonder offers three questions about terms and flows you may not know, asked in the card with a hidden quote. Supports follow-ups, light Markdown, and the current session model or a fixed one.",
-        "zh": "在划词引用旁边、或会话右键菜单里开一个「临时提问」浮窗：划词时引用那段文字，从会话菜单进时带整个会话内容（浮窗不显示历史）；不建会话、不进左栏、不写会话日志，关掉即清空。回复下方分三行：「接着问」三个可点的追问，点一下只把问句填进输入框（不发送）；「你知道吗」三道检验题，各用自己的话作答，模型按「懂 / 半懂 / 没懂」判分并指出漏掉的环节；「我想知道」三条猜你可能不懂的词/流程的概念题，点开在浮窗里问（引用只喂给模型、不显示）。支持连续追问、轻量 Markdown，默认跟随当前会话模型。"
+        "en": "Opens an \"Ask\" card from the selection quote bar or the session row context menu; no session is created and nothing enters the sidebar or the log. Under each answer sit three rows: Move forward puts a task-advancing question in the composer without sending it; Do you know offers three self-check questions graded as understood, half-understood, or not understood; I wonder offers three questions about terms and flows you may not know, asked in the card with a hidden quote. Supports follow-ups, light Markdown, and the current session model or a fixed one.",
+        "zh": "在划词引用旁边、或会话右键菜单里开一个「临时提问」浮窗：划词时引用那段文字，从会话菜单进时带整个会话内容（浮窗不显示历史）；不建会话、不进左栏、不写会话日志，关掉即清空。回复下方分三行：「继续推进」三个能推动任务继续往前的问题，点一下只把问句填进输入框（不发送）；「你知道吗」三道检验题，各用自己的话作答，模型按「懂 / 半懂 / 没懂」判分并指出漏掉的环节；「我想知道」三条猜你可能不懂的词/流程的概念题，点开在浮窗里问（引用只喂给模型、不显示）。支持连续追问、轻量 Markdown，默认跟随当前会话模型。"
       },
       "repository": {
         "url": "https://github.com/czm233/my-dsharness-plugin",
@@ -3349,6 +3349,16 @@
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
             "commit": "50f31c8a05786618d3ffcf9e26f4691d15a6f5e6",
+            "path": "quick-ask"
+          }
+        },
+        {
+          "version": "0.7.1",
+          "publishTimestamp": 1797495284,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "352d9fd3a55d0464271adc9b17030fdabf3a10bc",
             "path": "quick-ask"
           }
         }
