@@ -40,6 +40,8 @@ window.__ModuleLoader__.load({
       'settings.save': '保存',
       'settings.saved': '已保存',
       'settings.loading': '读取中…',
+      'settings.prompt': '总结提示词',
+      'settings.reset': '恢复默认',
     }
     const en = {
       'menu.open': 'Live summary',
@@ -64,6 +66,8 @@ window.__ModuleLoader__.load({
       'settings.save': 'Save',
       'settings.saved': 'Saved',
       'settings.loading': 'Loading…',
+      'settings.prompt': 'Summary prompt',
+      'settings.reset': 'Reset to default',
     }
 
     const CSS = `
@@ -117,6 +121,14 @@ window.__ModuleLoader__.load({
    background:var(--dsw-alias-state-business-primary,#4d6bfe);color:#fff;font-size:12px}
  .ls_setSave[disabled]{opacity:.5;cursor:default}
  .ls_setNote{font-size:11px;color:var(--dsw-alias-label-tertiary)}
+ .ls_setPromptHead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+ .ls_setPromptLabel{font-size:12px;color:var(--dsw-alias-label-secondary)}
+ .ls_setReset{border:0;background:transparent;padding:0;font-size:11px;cursor:pointer;
+  color:var(--dsw-alias-state-business-primary,#4d6bfe)}
+ .ls_setPrompt{box-sizing:border-box;width:100%;min-height:180px;resize:vertical;border-radius:6px;
+  border:1px solid var(--dsw-alias-border-l2,#0000001a);padding:8px 10px;font:12px/1.6 inherit;
+  background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary);outline:none}
+ .ls_setPrompt:focus{border-color:var(--dsw-alias-state-business-primary,#4d6bfe)}
  .lv_viz{padding:3px 2px 0;overflow:hidden}
  .lv_viz svg{display:block;width:100%;height:auto;overflow:visible}
  .lv_box{fill:var(--dsw-alias-bg-layer-1,#fff);stroke:var(--dsw-alias-border-l3,rgba(0,0,0,.14));stroke-width:1.1}
@@ -726,6 +738,7 @@ window.__ModuleLoader__.load({
 
     function LiveSummarySettings({ ctx, t, catalog }) {
       const [form, setForm] = useState(null)
+      const [promptDefault, setPromptDefault] = useState('')
       const [note, setNote] = useState('')
       const [busy, setBusy] = useState(false)
 
@@ -740,9 +753,10 @@ window.__ModuleLoader__.load({
           .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
           .then((data) => {
             if (!alive) return
-            setForm({ provider: data.provider ?? '', model: data.model ?? '' })
+            setForm({ provider: data.provider ?? '', model: data.model ?? '', prompt: data.prompt ?? '' })
+            setPromptDefault(data.promptDefault ?? '')
           })
-          .catch(() => { if (alive) setForm({ provider: '', model: '' }) })
+          .catch(() => { if (alive) setForm({ provider: '', model: '', prompt: '' }) })
         try { void catalog?.load?.() } catch {}
         return () => { alive = false }
       }, [catalog])
@@ -759,7 +773,7 @@ window.__ModuleLoader__.load({
           const response = await fetch(SETTINGS_URL, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ provider: form.provider, model: form.model }),
+            body: JSON.stringify({ provider: form.provider, model: form.model, prompt: form.prompt ?? '' }),
           })
           if (!response.ok) throw new Error(`HTTP ${response.status}`)
           setNote(t('settings.saved'))
@@ -793,6 +807,18 @@ window.__ModuleLoader__.load({
           },
           option('', ''),
           models.map((model) => option(model.id, model.name ?? model.id)))),
+        h('div', { className: 'ls_setPromptHead' },
+          h('span', { className: 'ls_setPromptLabel' }, t('settings.prompt')),
+          h('button', {
+            type: 'button',
+            className: 'ls_setReset',
+            onClick: () => setForm({ ...form, prompt: promptDefault }),
+          }, t('settings.reset'))),
+        h('textarea', {
+          className: 'ls_setPrompt',
+          value: form.prompt ?? '',
+          onChange: (event) => setForm({ ...form, prompt: event.target.value }),
+        }),
         h('div', { className: 'ls_setActions' },
           h('button', { type: 'button', className: 'ls_setSave', disabled: busy, onClick: () => { void save() } }, t('settings.save')),
           note.length > 0 ? h('span', { className: 'ls_setNote' }, note) : null))

@@ -183,6 +183,29 @@ const settingsPost = await routes.get('/api/live-summary/settings').fetch(new Re
 const settings = await settingsPost.json()
 check('settings round-trip', settings.provider === 'p-fixed' && settings.model === 'm-fixed')
 
+const promptRead = await (await routes.get('/api/live-summary/settings').fetch(new Request('http://127.0.0.1/api/live-summary/settings'))).json()
+check('settings expose the summary prompt', typeof promptRead.prompt === 'string' && promptRead.prompt.includes('用三句话汇报'))
+check('settings expose the prompt default', promptRead.promptDefault === promptRead.prompt)
+
+await (await routes.get('/api/live-summary/settings').fetch(new Request('http://127.0.0.1/api/live-summary/settings', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ provider: 'p-fixed', model: 'm-fixed', prompt: 'CUSTOM_LIVE_SUMMARY_PROMPT' }),
+}))).json()
+const promptSaved = await (await routes.get('/api/live-summary/settings').fetch(new Request('http://127.0.0.1/api/live-summary/settings'))).json()
+check('prompt setting round-trips', promptSaved.prompt === 'CUSTOM_LIVE_SUMMARY_PROMPT')
+await routes.get('/api/live-summary/refresh').fetch(post('/api/live-summary/refresh', { sessionId: 's1' }))
+await settle()
+check('custom summary prompt reaches the model', llmCallsLog.at(-1).includes('CUSTOM_LIVE_SUMMARY_PROMPT'))
+
+await (await routes.get('/api/live-summary/settings').fetch(new Request('http://127.0.0.1/api/live-summary/settings', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ provider: 'p-fixed', model: 'm-fixed', prompt: '' }),
+}))).json()
+const promptReset = await (await routes.get('/api/live-summary/settings').fetch(new Request('http://127.0.0.1/api/live-summary/settings'))).json()
+check('blank prompt falls back to the default', promptReset.prompt === promptReset.promptDefault)
+
 const disabled = await routes.get('/api/live-summary/disable').fetch(post('/api/live-summary/disable', { sessionId: 's1' }))
 check('disable answers off', (await disabled.json()).enabled === false)
 check('state is off after disable', (await getState('s1')).enabled === false)

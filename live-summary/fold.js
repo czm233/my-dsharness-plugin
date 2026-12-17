@@ -7,7 +7,7 @@ const MAX_RESULT = 120
 const MAX_USER = 200
 const MAX_TASK = 120
 
-const SYSTEM_PROMPT = [
+export const SYSTEM_PROMPT = [
   '你在看一个正在运行的会话，用三句话汇报它此刻的进展。',
   '只依据给出的过程，不猜测、不评价、不给建议。',
   '只输出一个 JSON 对象，不要代码块、不要任何额外文字：',
@@ -196,12 +196,12 @@ export function foldSession(events) {
   }
 }
 
-export function buildMessages(task, lines, kind) {
+export function buildMessages(task, lines, kind, systemPrompt) {
   const head = task.length > 0 ? `任务：${task}` : '任务：（没有识别到明确任务，只看最近的过程）'
   const body = lines.length > 0 ? lines.join('\n') : '（刚开了个头，还没有动作）'
   const hint = typeof kind === 'string' && kind.length > 0 ? `上一轮的图类型是 ${kind}，这个任务继续用它。\n\n` : ''
   return {
-    system: SYSTEM_PROMPT,
+    system: typeof systemPrompt === 'string' && systemPrompt.trim() !== '' ? systemPrompt : SYSTEM_PROMPT,
     user: `${hint}${head}\n\n过程（从任务开始到现在）：\n${body}`,
   }
 }

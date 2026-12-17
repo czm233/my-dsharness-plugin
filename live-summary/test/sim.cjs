@@ -37,6 +37,7 @@ const dict = {
   'foot.next': '{n} 秒后更新', refresh: '立刻更新', openFailed: '打不开',
   'settings.nav': '实时总结', 'settings.provider': '渠道', 'settings.model': '模型',
   'settings.follow': '跟随当前会话', 'settings.save': '保存', 'settings.saved': '已保存', 'settings.loading': '读取中…',
+  'settings.prompt': '总结提示词', 'settings.reset': '恢复默认',
 }
 
 async function main() {

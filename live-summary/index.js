@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { buildMessages, foldSession, parseSummary } from './fold.js'
+import { SYSTEM_PROMPT, buildMessages, foldSession, parseSummary } from './fold.js'
 
 const DIR = join(process.env.HOME ?? '.', 'Library', 'Application Support', 'dsh-live-summary')
 const LOG_FILE = join(DIR, 'client-events.jsonl')
@@ -16,7 +16,8 @@ const FIRST_DELAY = 3_000
 const TIMEOUT = 60_000
 const AUTO_AFTER = 60_000
 
-const DEFAULTS = { provider: '', model: '', maxTokens: 900 }
+const DEFAULTS = { provider: '', model: '', maxTokens: 900, prompt: SYSTEM_PROMPT }
+const MAX_PROMPT = 20000
 
 function trace(event, extra = {}) {
   try {
@@ -49,7 +50,9 @@ function writeJson(file, value) {
 }
 
 function readSettings() {
-  return { ...DEFAULTS, ...readJson(SETTINGS_FILE, {}) }
+  const settings = { ...DEFAULTS, ...readJson(SETTINGS_FILE, {}) }
+  if (typeof settings.prompt !== 'string' || settings.prompt.trim() === '') settings.prompt = SYSTEM_PROMPT
+  return settings
 }
 
 function sanitizeSettings(input) {
@@ -61,6 +64,7 @@ function sanitizeSettings(input) {
     const value = Math.round(Number(input.maxTokens))
     if (Number.isFinite(value)) out.maxTokens = Math.min(4000, Math.max(200, value))
   }
+  if (typeof input.prompt === 'string') out.prompt = input.prompt.trim().slice(0, MAX_PROMPT)
   return out
 }
 
@@ -261,7 +265,7 @@ export function apply(ctx) {
         const selection = resolveModel(record)
         if (selection === null) throw new Error('没有可用的模型')
         const sameTask = record.vizTask.length > 0 && record.vizTask === folded.task
-        const { system, user } = buildMessages(folded.task, folded.lines, sameTask ? record.vizKind : null)
+        const { system, user } = buildMessages(folded.task, folded.lines, sameTask ? record.vizKind : null, readSettings().prompt)
         const text = await complete(selection, system, user)
         const parsed = parseSummary(text)
         if (parsed === null) throw new Error('摘要返回格式不对')
@@ -440,7 +444,7 @@ export function apply(ctx) {
         writeJson(SETTINGS_FILE, next)
         trace('settings', { provider: next.provider, model: next.model })
       }
-      return json(200, readSettings())
+      return json(200, { ...readSettings(), promptDefault: SYSTEM_PROMPT })
     }, 'live-summary: settings route')
 
     route('/api/live-summary/log', ['POST'], async (request) => {

@@ -156,6 +156,8 @@ function result(id, text, seq, isError = false) {
   const hinted = buildMessages('接图', ['助手：在写'], 'seq')
   check('the prompt carries the chosen kind', hinted.user.includes('上一轮的图类型是 seq'))
   check('no hint without a kind', !buildMessages('接图', []).user.includes('上一轮的图类型'))
+  check('a custom system prompt replaces the default', buildMessages('接图', [], null, 'CUSTOM_PROMPT').system === 'CUSTOM_PROMPT')
+  check('a blank system prompt keeps the default', buildMessages('接图', [], null, '  ').system.includes('用三句话汇报'))
 
   const decision = parseSummary(JSON.stringify({
     now: 'x',
