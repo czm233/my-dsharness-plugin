@@ -310,9 +310,13 @@ async function main() {
   check('suggest budget leaves room for thinking', suggestUpstream.maxTokens === 12000, String(suggestUpstream.maxTokens))
   check('suggest bans essay questions', suggestUpstream.messages[0].content[0].text.includes('禁止评价题和论文题'))
   check('suggest questions push the task forward', suggestUpstream.messages[0].content[0].text.includes('让用户手头的任务继续推进下去'))
-  check('suggest asks for exactly three quizzes', suggestUpstream.messages[0].content[0].text.includes('quizzes 一共 3 道检验题'))
-  check('suggest asks for exactly three wonders', suggestUpstream.messages[0].content[0].text.includes('wonders 一共 3 条'))
-  check('suggest wonders use the 我想知道 patterns', suggestUpstream.messages[0].content[0].text.includes('我想知道xxxx是什么'))
+  check('suggest asks for exactly three quizzes', suggestUpstream.messages[0].content[0].text.includes('3 道检验用户是否真看懂这条回答的小题'))
+  check('suggest asks for exactly three wonders', suggestUpstream.messages[0].content[0].text.includes('3 条用户口吻的术语追问'))
+  check('suggest wonders use the 我想知道 patterns', suggestUpstream.messages[0].content[0].text.includes('我想知道 xxxx 是什么') && suggestUpstream.messages[0].content[0].text.includes('xxxx 的流程是什么，给我介绍一下') && suggestUpstream.messages[0].content[0].text.includes('xxx 是怎么做到的'))
+  check('suggest no longer demands quiz openers', !suggestUpstream.messages[0].content[0].text.includes('之一开头'))
+  check('suggest separates the two next-step questions', suggestUpstream.messages[0].content[0].text.includes('1 条问马上能做什么') && suggestUpstream.messages[0].content[0].text.includes('另 1 条问怎么验证做成了'))
+  check('suggest states the kind values explicitly', suggestUpstream.messages[0].content[0].text.includes('kind 填 check') && suggestUpstream.messages[0].content[0].text.includes('kind 填 extend'))
+  check('suggest wonders may pick fitting sentence patterns', suggestUpstream.messages[0].content[0].text.includes('三条句式不要一样') && suggestUpstream.messages[0].content[0].text.includes('可参考'))
 
   const callsAfterFirst = suggestCtx.streamed.length
   const again = await callRoute(suggestCtx.routes, '/api/quick-ask/suggest', 'POST', {
