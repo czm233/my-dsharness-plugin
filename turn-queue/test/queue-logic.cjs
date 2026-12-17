@@ -1066,12 +1066,20 @@ function check(name, condition) {
 
   const css = empty.styles.map((element) => element.textContent).join('\n')
   check('no grey rule is left for zero values', css.includes('data-zero') === false)
-  const pendingBlock = css.slice(css.indexOf('.tqCount {'), css.indexOf('}', css.indexOf('.tqCount {')))
-  check('pending wears the success hue, not the warn hue',
-    pendingBlock.includes('var(--dsw-alias-state-success-primary')
-    && !pendingBlock.includes('var(--dsw-alias-state-warn-primary'))
-  check('working wears the link hue',
-    css.includes('.tqCount[data-count="working"]') && css.includes('var(--dsw-alias-link'))
+  check('pending is vivid green',
+    css.includes('.tqCount[data-count="pending"]') && css.includes('color: var(--tq-pending)')
+    && css.includes('--tq-pending: #4ade80'))
+  check('working is vivid blue',
+    css.includes('.tqCount[data-count="working"]') && css.includes('color: var(--tq-working)')
+    && css.includes('--tq-working: #38bdf8'))
+  check('recover is vivid rose',
+    css.includes('.tqCount[data-count="recover"]') && css.includes('color: var(--tq-recover)')
+    && css.includes('--tq-recover: #fb7185'))
+  check('inspect is vivid violet',
+    css.includes('.tqCount[data-count="inspect"]') && css.includes('color: var(--tq-inspect)')
+    && css.includes('--tq-inspect: #a78bfa'))
+  check('counter tints are stronger than before',
+    css.includes('currentColor 20%') && !css.includes('currentColor 16%'))
 }
 
 // 30. Both counters open a dropdown that jumps straight to the session

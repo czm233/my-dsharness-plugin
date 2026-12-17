@@ -211,6 +211,18 @@ window.__ModuleLoader__.load({
         line-height: 28px;
         white-space: nowrap;
         user-select: none;
+        --tq-pending: #16a34a;
+        --tq-working: #0284c7;
+        --tq-recover: #e11d48;
+        --tq-inspect: #7c3aed;
+        --tq-suspect: #d97706;
+      }
+      body[data-ds-dark-theme] .tqCounts {
+        --tq-pending: #4ade80;
+        --tq-working: #38bdf8;
+        --tq-recover: #fb7185;
+        --tq-inspect: #a78bfa;
+        --tq-suspect: #fbbf24;
       }
       .tqCount {
         display: inline-flex;
@@ -223,8 +235,8 @@ window.__ModuleLoader__.load({
         font-family: inherit;
         font-size: 12px;
         line-height: 20px;
-        color: var(--dsw-alias-state-success-primary, #3fb950);
-        background: color-mix(in srgb, currentColor 16%, transparent);
+        color: var(--tq-pending);
+        background: color-mix(in srgb, currentColor 20%, transparent);
         cursor: pointer;
       }
       /* The counters sit flush: square the corners that touch so the row reads
@@ -239,11 +251,11 @@ window.__ModuleLoader__.load({
       }
       @media (hover: hover) {
         .tqCount:hover {
-          background: color-mix(in srgb, currentColor 28%, transparent);
+          background: color-mix(in srgb, currentColor 32%, transparent);
         }
       }
       .tqCount[data-open="true"] {
-        background: color-mix(in srgb, currentColor 34%, transparent);
+        background: color-mix(in srgb, currentColor 38%, transparent);
       }
       /* Dropdown under a counter: fixed so the header never clips it. */
       .tqMenu {
@@ -290,20 +302,23 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
         cursor: default;
       }
+      .tqCount[data-count="pending"] {
+        color: var(--tq-pending);
+      }
       .tqCount[data-count="working"] {
-        color: var(--dsw-alias-link, #4d6bfe);
+        color: var(--tq-working);
       }
       .tqCount[data-count="recover"] {
-        color: var(--dsw-alias-state-error-primary, #e5484d);
+        color: var(--tq-recover);
       }
       .tqCount[data-count="inspect"] {
-        color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
+        color: var(--tq-inspect);
       }
       .tqCountWrap[data-band="suspect"] .tqCount[data-count="inspect"] {
-        color: var(--dsw-alias-state-warn-primary, #f59e0b);
+        color: var(--tq-suspect);
       }
       .tqCountWrap[data-band="low"] .tqCount[data-count="inspect"] {
-        color: var(--dsw-alias-state-error-primary, #e5484d);
+        color: var(--tq-recover);
       }
       .tqAlarmItem {
         display: flex;
