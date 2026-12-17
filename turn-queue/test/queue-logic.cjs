@@ -1082,6 +1082,25 @@ function check(name, condition) {
     css.includes('background: var(--tq-tone, var(--tq-pending))')
     && css.includes('color: var(--tq-ink)')
     && !css.includes('currentColor 20%'))
+  const menuRule = (selector) => {
+    const at = css.indexOf(`${selector} {`)
+    if (at === -1) return ''
+    const close = css.indexOf('}', at)
+    return close === -1 ? '' : css.slice(at, close)
+  }
+  const menuFont = (selector) => {
+    const found = menuRule(selector).match(/font-size:\s*(\d+)px/)
+    return found === null ? null : Number(found[1])
+  }
+  check('dropdown menu typography is one step larger',
+    menuFont('.tqMenuItem') === 14
+    && menuFont('.tqMenuItemTitle') === 14
+    && menuFont('.tqMenuItemSub') === 12
+    && menuFont('.tqAlarmMeta') === 12
+    && menuFont('.tqAlarmTitle') === 14
+    && menuFont('.tqAlarmScore') === 12
+    && menuFont('.tqAlarmSummary') === 13
+    && menuFont('.tqAlarmLine') === 13)
 }
 
 // 30. 待处理 is a plain readout; the other counters open a dropdown

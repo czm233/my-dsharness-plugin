@@ -286,7 +286,7 @@ window.__ModuleLoader__.load({
         background: transparent;
         color: var(--dsw-alias-label-primary, inherit);
         font-family: inherit;
-        font-size: 13px;
+        font-size: 14px;
         line-height: 34px;
         text-align: left;
         white-space: nowrap;
@@ -354,17 +354,17 @@ window.__ModuleLoader__.load({
         line-height: normal;
       }
       .tqMenuItemTitle {
-        font-size: 13px;
+        font-size: 14px;
         line-height: 18px;
         color: var(--dsw-alias-label-primary, inherit);
       }
       .tqMenuItemSub {
-        font-size: 11px;
+        font-size: 12px;
         line-height: 15px;
         color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
       }
       .tqAlarmMeta {
-        font-size: 11px;
+        font-size: 12px;
         line-height: 15px;
         color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
         opacity: 0.75;
@@ -377,7 +377,7 @@ window.__ModuleLoader__.load({
       .tqAlarmTitle {
         flex: 1 1 auto;
         min-width: 0;
-        font-size: 13px;
+        font-size: 14px;
         line-height: 18px;
         font-weight: 600;
         color: var(--dsw-alias-label-primary, inherit);
@@ -387,7 +387,7 @@ window.__ModuleLoader__.load({
       }
       .tqAlarmScore {
         flex: none;
-        font-size: 11px;
+        font-size: 12px;
         line-height: 18px;
         font-variant-numeric: tabular-nums;
         color: var(--dsw-alias-state-success-primary, #3fb950);
@@ -401,7 +401,7 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-state-warn-primary, #f59e0b);
       }
       .tqAlarmSummary {
-        font-size: 12px;
+        font-size: 13px;
         line-height: 17px;
         white-space: normal;
         color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
@@ -409,7 +409,7 @@ window.__ModuleLoader__.load({
       .tqAlarmLine {
         display: flex;
         gap: 6px;
-        font-size: 12px;
+        font-size: 13px;
         line-height: 17px;
         white-space: normal;
       }
