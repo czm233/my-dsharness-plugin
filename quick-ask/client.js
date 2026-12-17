@@ -53,9 +53,9 @@ window.__ModuleLoader__.load({
       'ask.empty': '引用已移除',
       'ask.context': '上下文',
       'ask.openFailed': '这个会话打不开（已归档的会话不能提问）',
-      'suggest.title': '接着问',
+      'suggest.title': '继续推进',
       'suggest.check': '你可能漏了这一环',
-      'suggest.extend': '继续深挖',
+      'suggest.extend': '下一步怎么做',
       'suggest.loading': '出题中…',
       'quiz.title': '你知道吗',
       'wonder.title': '我想知道',
@@ -85,9 +85,9 @@ window.__ModuleLoader__.load({
       'ask.empty': 'Quote removed',
       'ask.context': 'Context',
       'ask.openFailed': 'This session cannot be opened (archived sessions cannot be asked)',
-      'suggest.title': 'Ask next',
+      'suggest.title': 'Move forward',
       'suggest.check': 'You may have missed this',
-      'suggest.extend': 'Go deeper',
+      'suggest.extend': 'Next step',
       'suggest.loading': 'Writing questions…',
       'quiz.title': 'Do you know',
       'wonder.title': 'I wonder',
@@ -470,7 +470,7 @@ window.__ModuleLoader__.load({
       return send(sessionId)
     }
 
-    /** 「接着问」：把问句放进主输入框，不发送；已有草稿就接在后面。 */
+    /** 「继续推进」：把问句放进主输入框，不发送；已有草稿就接在后面。 */
     function suggestionDraft(current, text) {
       const base = typeof current === 'string' ? current.replace(/\s+$/u, '') : ''
       return base.length === 0 ? text : `${base}\n${text}`
@@ -850,7 +850,7 @@ window.__ModuleLoader__.load({
       return null
     }
 
-    /** 回复下方的一行追问建议：点一下就用临时提问的浮窗接着问。 */
+    /** 回复下方的三组问题：继续推进 / 你知道吗 / 我想知道。 */
     function SuggestionTail(props) {
       const location = props.turn
       const turnNo = typeof location?.turn === 'number' ? location.turn : undefined

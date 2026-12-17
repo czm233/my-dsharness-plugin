@@ -308,6 +308,7 @@ async function main() {
   check('suggest uses the lowest explicit thinking level', suggestUpstream.reasoningEffort === 'low', String(suggestUpstream.reasoningEffort))
   check('suggest budget leaves room for thinking', suggestUpstream.maxTokens <= 2000, String(suggestUpstream.maxTokens))
   check('suggest bans essay questions', suggestUpstream.messages[0].content[0].text.includes('禁止评价题和论文题'))
+  check('suggest questions push the task forward', suggestUpstream.messages[0].content[0].text.includes('让用户手头的任务继续推进下去'))
   check('suggest asks for exactly three quizzes', suggestUpstream.messages[0].content[0].text.includes('quizzes 一共 3 道检验题'))
   check('suggest asks for exactly three wonders', suggestUpstream.messages[0].content[0].text.includes('wonders 一共 3 条'))
   check('suggest wonders use the 我想知道 patterns', suggestUpstream.messages[0].content[0].text.includes('我想知道xxxx是什么'))

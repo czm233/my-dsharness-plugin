@@ -442,7 +442,7 @@ async function main() {
     && !textOf(suggestedTree).includes('“'))
   mod.__test.closeCard('s1')
 
-  // ---- 「接着问」：把问句塞进主输入框，不发送 -----------------------------
+  // ---- 「继续推进」：把问句塞进主输入框，不发送 -----------------------------
   const beforePaste = lastAskBody
   const drafts = []
   const composer = { setDraft: (text) => drafts.push(text) }
@@ -453,6 +453,7 @@ async function main() {
   check('pasting a suggestion does not send it', lastAskBody === beforePaste)
   check('pasting a suggestion without input actions is a no-op', mod.__test.pasteSuggestion(undefined, '', 'x') === false)
   check('the third row is 我想知道', SOURCE.includes("t('wonder.title')") && SOURCE.includes('qa_sgWonder'))
+  check('the first row is 继续推进', SOURCE.includes("'suggest.title': '继续推进'"))
 
   // ---- whole-session mode -------------------------------------------------
   menuItems[0].run()
