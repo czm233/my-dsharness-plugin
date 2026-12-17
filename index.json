@@ -3747,8 +3747,8 @@
         "zh": "补丁·空发送继续"
       },
       "description": {
-        "zh": "DSH 的「继续生成」只在错误码属于白名单时出现；blocked、aborted、UNKNOWN_MODEL 等其他停下的轮次，即使最后一条是你的消息，输入框空着时发送按钮也灰着，只能随便打点字才能再次提交。本插件在这种状态下让发送按钮可以点，空发送等于让上一句继续。内核自己能处理之后应卸载本插件。",
-        "en": "The harness offers “Continue generating” only for a whitelist of error codes. After any other stopped turn (blocked, aborted, UNKNOWN_MODEL, …), the Send button stays disabled while the draft is empty even when the last message is yours, so you have to type something just to submit again. This patch makes that Send button clickable: an empty send continues the previous message. Uninstall it once the harness handles this itself."
+        "zh": "DSH 的「继续生成」只在错误码属于白名单时出现；blocked、aborted、UNKNOWN_MODEL 等其他停下的轮次，即使最后一条是你的消息（或一条被强行中断的 AI 回复），输入框空着时发送按钮也灰着，只能随便打点字才能再次提交。本插件在这种状态下让发送按钮可以点，空发送等于让上一句继续。内核自己能处理之后应卸载本插件。",
+        "en": "The harness offers “Continue generating” only for a whitelist of error codes. After any other stopped turn (blocked, aborted, UNKNOWN_MODEL, …), the Send button stays disabled while the draft is empty even when the last message is yours (or an AI reply that was interrupted mid-answer), so you have to type something just to submit again. This patch makes that Send button clickable: an empty send continues the previous message. Uninstall it once the harness handles this itself."
       },
       "repository": {
         "url": "https://github.com/czm233/my-dsharness-plugin",
@@ -3794,6 +3794,16 @@
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
             "commit": "7740443cec5b10bab20a009e4286ccb782c99a1b",
+            "path": "empty-send-continue"
+          }
+        },
+        {
+          "version": "0.1.3",
+          "publishTimestamp": 1797500610,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "e2c672b04ed9de9f7730486c9761ded12585346e",
             "path": "empty-send-continue"
           }
         }
