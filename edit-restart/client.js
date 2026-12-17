@@ -812,30 +812,6 @@ window.__ModuleLoader__.load({
           if (messageId !== null) editable.push({ item, messageId })
         }
         if (contentHost === null || next === null || editable.length === 0) {
-          // temporary diag (0.22.7-diag): why did the scan find nothing?
-          if (contentHost !== null) {
-            const all = Array.from(contentHost.querySelectorAll('div'))
-            const rowsLike = all.filter((n) => hasClassLike(n, '_userRow'))
-            const suffix = {}
-            for (const n of all) {
-              for (const c of classListOf(n)) {
-                if (c.endsWith('_userRow') || c.endsWith('_userStack') || c.endsWith('_actions') || c.endsWith('_action')) suffix[c] = (suffix[c] || 0) + 1
-              }
-            }
-            const detail = rowsLike.slice(0, 2).map((row) => ({
-              children: Array.from(row.children).slice(0, 8).map((c) => ({
-                tag: tagOf(c), cls: classListOf(c).join('.').slice(0, 140),
-                buttons: c.querySelectorAll('button').length,
-                inner: Array.from(c.querySelectorAll('div')).slice(0, 8).map((d) => classListOf(d).join('.') || '(none)'),
-                innerBtn: c.querySelectorAll('div button').length,
-              })),
-              key: (() => { const w = row.closest(`[${CHAT_NODE_KEY_ATTR}]`); return w === null ? null : w.getAttribute(CHAT_NODE_KEY_ATTR) })(),
-              parentKey: row.parentElement === null ? null : row.parentElement.getAttribute(CHAT_NODE_KEY_ATTR),
-            }))
-            report(`diag0.22.7 host=yes session=${next} items=${items.length} editable=${editable.length} allDiv=${all.length} rowsLike=${rowsLike.length} keyEls=${contentHost.querySelectorAll('[data-chat-node-key]').length} suffix=${JSON.stringify(suffix)} detail=${JSON.stringify(detail)}`)
-          } else {
-            report(`diag0.22.7 host=no content=${document.querySelectorAll('[data-conversation-content]').length} anySentence=${Array.from(document.querySelectorAll('main,section')).length} attrs=${Array.from(new Set(Array.from(document.querySelectorAll('*')).flatMap((n) => Array.from(n.attributes || []).map((a) => a.name)).filter((x) => x.startsWith('data-conversation')))).join(',')}`)
-          }
           if (current !== null) closeEditor()
           for (const button of actionEls.values()) button.remove()
           actionEls.clear()
@@ -915,7 +891,7 @@ window.__ModuleLoader__.load({
 
       const observer = new MutationObserver(schedule)
       observer.observe(document.body, { childList: true, subtree: true })
-      diag('boot 0.22.7-diag', `host=${describe(document.querySelector('[data-conversation-content]'))}`, `fetch=${typeof fetch}`)
+      diag('boot 0.22.7', `host=${describe(document.querySelector('[data-conversation-content]'))}`, `fetch=${typeof fetch}`)
       scan()
 
       return () => {
