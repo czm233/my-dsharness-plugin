@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Patch · Continue with empty send",
-    "description": "The harness offers “Continue generating” only for a whitelist of error codes. After any other stopped turn (blocked, aborted, UNKNOWN_MODEL, …), the Send button stays disabled while the draft is empty even when the last message is yours, so you have to type something just to submit again. This patch makes that Send button clickable: an empty send continues the previous message. Uninstall it once the harness handles this itself."
+    "description": "The harness offers “Continue generating” only for a whitelist of error codes. After any other stopped turn (blocked, aborted, UNKNOWN_MODEL, …), the Send button stays disabled while the draft is empty even when the last message is yours (or an AI reply that was interrupted mid-answer), so you have to type something just to submit again. This patch makes that Send button clickable: an empty send continues the previous message. Uninstall it once the harness handles this itself."
   }
 }

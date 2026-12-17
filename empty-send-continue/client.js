@@ -69,6 +69,30 @@ window.__ModuleLoader__.load({
       return false;
     }
 
+    /**
+     * Whether the last visible message is an assistant step the harness marked
+     * as interrupted — the partial answer left when a turn is stopped while it
+     * is streaming (assistant/message interrupted, or the synthetic closed-step
+     * boundary). A settled assistant answer is not a continuation state.
+     * @param chat - ChatSnapshot from ConversationSnapshot.views.get('chat').
+     * @returns whether that last message is an interrupted assistant step.
+     */
+    function lastVisibleAssistantInterrupted(chat) {
+      if (chat === null || chat === undefined || chat.nodes === undefined || !Array.isArray(chat.order)) {
+        return false;
+      }
+      for (let i = chat.order.length - 1; i >= 0; i -= 1) {
+        const node = chat.nodes.get(chat.order[i]);
+        if (node === null || node === undefined) continue;
+        if (node.visibility !== undefined && node.visibility !== 'visible') continue;
+        if (node.kind === 'user' || node.kind === 'steering') return false;
+        if (node.kind === 'assistant-step') {
+          return node.data !== undefined && node.data !== null && node.data.status === 'interrupted';
+        }
+      }
+      return false;
+    }
+
     /** Whether an inbox next-step claim still holds a human message. */
     function hasPendingNextStepUser(inbox) {
       if (inbox === null || inbox === undefined || !Array.isArray(inbox['next-step'])) return false;
@@ -79,8 +103,9 @@ window.__ModuleLoader__.load({
 
     /**
      * The shipped Send button may be turned on only when the composer is idle,
-     * empty, and the last visible message is the user's, and the shipped
-     * continuation is not already offered (it owns that case).
+     * empty, and the last visible message is the user's or an interrupted
+     * assistant reply, and the shipped continuation is not already offered
+     * (it owns that case).
      * @param state - collected snapshot facts.
      * @returns whether this patch should enable the Send button.
      */
@@ -95,7 +120,7 @@ window.__ModuleLoader__.load({
         && state.queue === 0
         && state.nextStepHuman === false
         && (state.continuation === null || state.continuation === undefined)
-        && state.lastMessageIsUser === true
+        && (state.lastMessageIsUser === true || state.lastMessageInterrupted === true)
         && state.accessDenied === false
         && state.block === undefined;
     }
@@ -220,6 +245,9 @@ window.__ModuleLoader__.load({
       const lastMessageIsUser = useConversation((s) => (s === undefined || s === null
         ? false
         : lastVisibleMessageIsUser(s.views.get('chat'))));
+      const lastMessageInterrupted = useConversation((s) => (s === undefined || s === null
+        ? false
+        : lastVisibleAssistantInterrupted(s.views.get('chat'))));
       const continuation = useProjection('conversationContinuation');
       const nextStepHuman = useProjection('inbox', hasPendingNextStepUser);
       const promptDenied = typeof useAccess === 'function' && useAccess('session/prompt') === false;
@@ -237,6 +265,7 @@ window.__ModuleLoader__.load({
         nextStepHuman: nextStepHuman === true,
         continuation,
         lastMessageIsUser,
+        lastMessageInterrupted,
         accessDenied: promptDenied,
         block,
       });
@@ -308,6 +337,7 @@ window.__ModuleLoader__.load({
           sessionId,
           offer: shouldEnable,
           lastMessageIsUser,
+          lastMessageInterrupted,
           empty,
           phase: phase === undefined ? null : phase,
           running,
@@ -343,6 +373,7 @@ window.__ModuleLoader__.load({
       apply,
       __test: {
         lastVisibleMessageIsUser,
+        lastVisibleAssistantInterrupted,
         hasPendingNextStepUser,
         shouldOfferEmptyContinue,
         primaryButtonIn,

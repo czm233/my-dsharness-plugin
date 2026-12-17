@@ -83,6 +83,20 @@ if (__test) {
   check('chat: unknown / command rows are skipped',
     isUser(node('user'), node('command'), node('compaction')) === true)
 
+  const isInterrupted = (...nodes) => __test.lastVisibleAssistantInterrupted(chatOf(...nodes))
+  const interruptedStep = node('assistant-step', { data: { status: 'interrupted' } })
+  const settledStep = node('assistant-step', { data: { status: 'settled' } })
+  check('chat: interrupted assistant reply is detected', isInterrupted(interruptedStep) === true)
+  check('chat: a settled assistant reply is not an interruption', isInterrupted(settledStep) === false)
+  check('chat: a running assistant step is not an interruption', isInterrupted(node('assistant-step', { data: { status: 'running' } })) === false)
+  check('chat: a last user bubble is not an interrupted assistant reply', isInterrupted(node('user')) === false)
+  check('chat: a user bubble then an interrupted reply is detected', isInterrupted(node('user'), interruptedStep) === true)
+  check('chat: later process / error / tail rows do not hide the interruption',
+    isInterrupted(node('user'), interruptedStep, node('turn-process'), node('turn-tail'), node('turn-error')) === true)
+  check('chat: a settled assistant reply after an interrupted step is not offered',
+    isInterrupted(interruptedStep, settledStep) === false)
+  check('chat: a hidden interrupted step is not a visible answer', isInterrupted(node('user'), node('assistant-step', { visibility: 'hidden', data: { status: 'interrupted' } })) === false)
+
   const base = {
     open: true,
     running: false,
@@ -95,6 +109,7 @@ if (__test) {
     nextStepHuman: false,
     continuation: null,
     lastMessageIsUser: true,
+    lastMessageInterrupted: false,
     accessDenied: false,
     block: undefined,
   }
@@ -110,6 +125,10 @@ if (__test) {
   check('condition: queued next-turn message blocks it', !__test.shouldOfferEmptyContinue({ ...base, queue: 1 }))
   check('condition: next-step human message blocks it', !__test.shouldOfferEmptyContinue({ ...base, nextStepHuman: true }))
   check('condition: last message not user blocks it', !__test.shouldOfferEmptyContinue({ ...base, lastMessageIsUser: false }))
+  check('condition: interrupted assistant reply offers it too',
+    __test.shouldOfferEmptyContinue({ ...base, lastMessageIsUser: false, lastMessageInterrupted: true }) === true)
+  check('condition: a settled assistant reply offers nothing',
+    !__test.shouldOfferEmptyContinue({ ...base, lastMessageIsUser: false, lastMessageInterrupted: false }))
   check('condition: prompt access denial blocks it', !__test.shouldOfferEmptyContinue({ ...base, accessDenied: true }))
   check('condition: a composer block blocks it', !__test.shouldOfferEmptyContinue({ ...base, block: { reason: 'busy' } }))
   check('condition: closed history blocks it', !__test.shouldOfferEmptyContinue({ ...base, open: false }))
@@ -314,6 +333,12 @@ async function clientRuntimeTest() {
   render()
   check('state: last message assistant → button handed back to React',
     !button.hasAttribute('data-empty-send-continue') && button.disabled === true)
+  // A stopped assistant reply (assistant-step data.status === 'interrupted')
+  // is the other continuation state: the partial answer was cut off.
+  chatValue.nodes.set('a1', { kind: 'assistant-step', visibility: 'visible', data: { status: 'interrupted' } })
+  render()
+  check('state: interrupted assistant reply → button on',
+    button.hasAttribute('data-empty-send-continue') && button.disabled === false)
   chatValue.order.pop()
 
   // Back to eligible → turns on again.
