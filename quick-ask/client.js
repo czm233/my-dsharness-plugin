@@ -860,13 +860,15 @@ window.__ModuleLoader__.load({
           .then((value) => {
             if (cancelled) return
             const items = Array.isArray(value?.items) ? value.items : []
-            const quiz = typeof value?.quiz === 'string' ? value.quiz : ''
-            trail('suggest-ready', { turn: turnNo, count: items.length, quiz: quiz.length > 0 })
-            if (items.length === 0 && quiz.length === 0) { setState({ kind: 'empty' }); return }
+            const quizzes = Array.isArray(value?.quizzes)
+              ? value.quizzes.filter((quiz) => typeof quiz === 'string' && quiz.length > 0)
+              : []
+            trail('suggest-ready', { turn: turnNo, count: items.length, quizzes: quizzes.length })
+            if (items.length === 0 && quizzes.length === 0) { setState({ kind: 'empty' }); return }
             setState({
               kind: 'ready',
               items,
-              quiz,
+              quizzes,
               answer: typeof value?.answer === 'string' ? value.answer : '',
             })
           })
@@ -896,15 +898,15 @@ window.__ModuleLoader__.load({
             title: item.kind === 'check' ? t('suggest.check') : t('suggest.extend'),
             onClick: () => { ask(item.text) },
           }, item.text))),
-        state.quiz.length === 0 ? null : h('div', { className: 'qa_sgRow' },
+        state.quizzes.length === 0 ? null : h('div', { className: 'qa_sgRow' },
           h('span', { className: 'qa_sgHint' }, t('quiz.title')),
-          h('button', {
-            key: 'quiz',
+          state.quizzes.map((quiz, index) => h('button', {
+            key: `q${index}`,
             type: 'button',
             className: 'qa_sgChip qa_sgQuiz',
-            title: state.quiz,
-            onClick: () => { openQuiz(ctx, sessionId, state.answer, state.quiz) },
-          }, state.quiz)))
+            title: quiz,
+            onClick: () => { openQuiz(ctx, sessionId, state.answer, quiz) },
+          }, quiz))))
     }
 
     function QuickAskCard({ ctx, t }) {

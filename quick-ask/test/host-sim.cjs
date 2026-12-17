@@ -269,11 +269,13 @@ async function main() {
   check('extractTurn: goal injection is not the question', !secondTurn.answer.includes('目标续轮'))
   check('lastTurnOf', mod.lastTurnOf([...beforeTurn, ...afterTurn]) === 2)
 
-  const parsed = mod.parseQuestions('说明如下：\n```json\n{"questions":[{"kind":"check","text":"那 X 为什么不是 Y？"},{"kind":"extend","text":"如果换成 Z 会怎样？"},{"kind":"extend","text":"那 X 为什么不是 Y？"},{"kind":"extend","text":"短"},{"kind":"extend","text":"这里到底要不要先做 A 再做 B 再回来做 C？"}],"quiz":"用自己的话说清它为什么这么设计？"}\n```')
+  const parsed = mod.parseQuestions('说明如下：\n```json\n{"questions":[{"kind":"check","text":"那 X 为什么不是 Y？"},{"kind":"extend","text":"如果换成 Z 会怎样？"},{"kind":"extend","text":"那 X 为什么不是 Y？"},{"kind":"extend","text":"短"},{"kind":"extend","text":"这里到底要不要先做 A 再做 B 再回来做 C？"}],"quizzes":["用自己的话说清它为什么这么设计？","它依赖哪个前提？","什么情况下就不成立？"]}\n```')
   check('parseQuestions: fence and chatter tolerated', parsed.items.length === 3, JSON.stringify(parsed))
   check('parseQuestions: check kept first', parsed.items[0].kind === 'check' && parsed.items[0].text === '那 X 为什么不是 Y？', JSON.stringify(parsed))
   check('parseQuestions: duplicates dropped', parsed.items.filter((entry) => entry.text === '那 X 为什么不是 Y？').length === 1)
-  check('parseQuestions: quiz kept', parsed.quiz === '用自己的话说清它为什么这么设计？', JSON.stringify(parsed.quiz))
+  check('parseQuestions: three quizzes kept', parsed.quizzes.length === 3 && parsed.quizzes[0] === '用自己的话说清它为什么这么设计？', JSON.stringify(parsed.quizzes))
+  const loneQuiz = mod.parseQuestions('{"quiz":"旧格式的一道题？"}')
+  check('parseQuestions: a lone quiz string still accepted', loneQuiz.quizzes.length === 1 && loneQuiz.quizzes[0] === '旧格式的一道题？', JSON.stringify(loneQuiz.quizzes))
   check('parseQuestions: garbage yields empty', mod.parseQuestions('no json here').items.length === 0)
 
   const longAnswer = '这是一段足够长的回答，用来触发追问建议。'.repeat(12)
@@ -284,7 +286,7 @@ async function main() {
     { type: 'assistant/message', surfaceOp: 'append', data: { message: { role: 'assistant', content: [{ type: 'text', text: longAnswer }] } } },
     { type: 'turn/end', data: { turn: 1 } },
   ]
-  const suggestJson = '{"questions":[{"kind":"check","text":"那 A 为什么不是 B？"},{"kind":"extend","text":"如果 C 不成立会怎样？"},{"kind":"extend","text":"这个怎么落地？"}],"quiz":"用自己的话说清它为什么这么设计？"}'
+  const suggestJson = '{"questions":[{"kind":"check","text":"那 A 为什么不是 B？"},{"kind":"extend","text":"如果 C 不成立会怎样？"},{"kind":"extend","text":"这个怎么落地？"}],"quizzes":["用自己的话说清它为什么这么设计？","它依赖哪个前提？","什么情况下就不成立？"]}'
   const suggestCtx = makeContext({ sessionQuery: { async readSession() { return { events: oneTurn } } }, llmText: suggestJson })
   mod.apply(suggestCtx.ctx)
   check('suggest route registered', suggestCtx.routes.has('/api/quick-ask/suggest'))
@@ -296,13 +298,14 @@ async function main() {
   check('suggest returns three questions', askedBody.items?.length === 3, JSON.stringify(askedBody))
   check('suggest keeps the kinds', askedBody.items[0].kind === 'check' && askedBody.items[1].kind === 'extend', JSON.stringify(askedBody))
   check('suggest returns the answer for quoting', typeof askedBody.answer === 'string' && askedBody.answer.includes('足够长'), String(askedBody.answer?.length))
-  check('suggest returns the quiz', askedBody.quiz === '用自己的话说清它为什么这么设计？', JSON.stringify(askedBody.quiz))
+  check('suggest returns three quizzes', askedBody.quizzes?.length === 3 && askedBody.quizzes[0] === '用自己的话说清它为什么这么设计？', JSON.stringify(askedBody.quizzes))
   const suggestUpstream = suggestCtx.streamed.at(-1)
   check('suggest prompt carries the question', suggestUpstream.messages[0].content[0].text.includes('第一问'))
   check('suggest prompt carries the answer', suggestUpstream.messages[0].content[0].text.includes('足够长'))
   check('suggest turns reasoning off (no thinking burn)', suggestUpstream.reasoningEffort === 'off', String(suggestUpstream.reasoningEffort))
   check('suggest budget is small', suggestUpstream.maxTokens <= 1000, String(suggestUpstream.maxTokens))
   check('suggest bans essay questions', suggestUpstream.messages[0].content[0].text.includes('禁止评价题和论文题'))
+  check('suggest asks for exactly three quizzes', suggestUpstream.messages[0].content[0].text.includes('quizzes 一共 3 道检验题'))
 
   const callsAfterFirst = suggestCtx.streamed.length
   const again = await callRoute(suggestCtx.routes, '/api/quick-ask/suggest', 'POST', {
@@ -311,7 +314,7 @@ async function main() {
   const againBody = await again.json()
   check('suggest cache hits the same turn', againBody.items?.length === 3)
   check('suggest cache still returns the answer', typeof againBody.answer === 'string' && againBody.answer.includes('足够长'))
-  check('suggest cache still returns the quiz', againBody.quiz === '用自己的话说清它为什么这么设计？', JSON.stringify(againBody.quiz))
+  check('suggest cache still returns the quizzes', againBody.quizzes?.length === 3, JSON.stringify(againBody.quizzes))
   check('suggest cache avoids a second model call', suggestCtx.streamed.length === callsAfterFirst)
 
   // 不声明 off 档的模型：自动退回默认档重试一次。

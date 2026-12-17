@@ -39,12 +39,13 @@ const SUGGEST_CACHE_MAX = 300
 const SUGGEST_TIMEOUT_MS = 20000
 
 const SUGGEST_PROMPT = [
-  '你是「追问建议」生成器。用户刚看完助手的一条回答，你要给他几个可以一键接着问的问题，外加一道检验他是否真懂的题。',
+  '你是「追问建议」生成器。用户刚看完助手的一条回答，你要给他几个可以一键接着问的问题，外加三道检验他是否真懂的题。',
   '规则：',
   '1. questions 一共 3 条，每条不超过 28 个汉字，必须是完整问句。',
   '2. 其中恰好 1 条是「校准」：直指这条回答里最容易被误解、或用户最可能漏掉的一环，让人点开就发现自己没想清楚。',
   '3. 另外 2 条是「延伸」：问为什么选这个做法、边界在哪、怎么落地、和相近概念有什么区别。',
-  '4. quiz 是检验题：只问一个点，不超过 26 个汉字，像朋友随口一问；题目必须以「你知道」「你理解」「你能说出」「你搞明白」之一开头（四选一，按语气挑顺的）。',
+  '4. quizzes 一共 3 道检验题：每道只问一个点，不超过 26 个汉字，像朋友随口一问；每道必须以「你知道」「你理解」「你能说出」「你搞明白」之一开头（四选一，按语气挑顺的）。',
+  '   - 三道题问不同的点（比如一道问结论、一道问前提、一道问边界），不许换着说法问同一件事；',
   '   - 只能问这条回答里已经给出的内容（结论、前提、代价、边界），不许引入回答之外的概念；',
   '   - 优先问「这轮最关键的结论是什么」「它依赖哪个前提」「什么情况下就不成立」；',
   '   - 禁止评价题和论文题：不要出现「失去了什么、换来了什么」「怎么评价」「有什么取舍」这类要写一段话的题目；',
@@ -52,7 +53,7 @@ const SUGGEST_PROMPT = [
   '5. 禁止复述题（「这段讲了什么」「总结一下」）和泛泛而谈（「还有别的吗」）。',
   '6. 用用户提问的语言。',
   '7. 只输出 JSON，不要解释、不要代码块：',
-  '{"questions":[{"kind":"check","text":"..."},{"kind":"extend","text":"..."},{"kind":"extend","text":"..."}],"quiz":"..."}',
+  '{"questions":[{"kind":"check","text":"..."},{"kind":"extend","text":"..."},{"kind":"extend","text":"..."}],"quizzes":["...","...","..."]}',
 ].join('\n')
 
 const QUIZ_PROMPT = [
@@ -382,7 +383,7 @@ export function extractTurn(events, turn) {
 
 /** 模型可能把 JSON 包在代码块或解释里，只取最外层对象。 */
 export function parseQuestions(text) {
-  const empty = { items: [], quiz: '' }
+  const empty = { items: [], quizzes: [] }
   const start = text.indexOf('{')
   const end = text.lastIndexOf('}')
   if (start < 0 || end <= start) return empty
@@ -400,8 +401,16 @@ export function parseQuestions(text) {
     seen.add(line)
     out.push({ kind: item?.kind === 'check' ? 'check' : 'extend', text: line })
   }
-  const quiz = oneLine(String(parsed?.quiz ?? '')).replace(/^["'「]+|["'」]+$/gu, '')
-  return { items: out, quiz: quiz.length >= 4 && quiz.length <= 80 ? quiz : '' }
+  const rawQuizzes = Array.isArray(parsed?.quizzes) ? parsed.quizzes : (typeof parsed?.quiz === 'string' ? [parsed.quiz] : [])
+  const quizzes = []
+  for (const candidate of rawQuizzes) {
+    const line = oneLine(String(candidate ?? '')).replace(/^["'「]+|["'」]+$/gu, '')
+    if (line.length < 4 || line.length > 80) continue
+    if (quizzes.includes(line)) continue
+    quizzes.push(line)
+    if (quizzes.length >= 3) break
+  }
+  return { items: out, quizzes }
 }
 
 /** sessionId:turn → 已生成的问题。纯内存，进程重启后重新生成即可。 */
@@ -469,7 +478,7 @@ async function generateSuggestions(ctx, body, question, answer) {
     const parsed = parseQuestions(text)
     trace('suggest-done', {
       count: parsed.items.length,
-      quiz: parsed.quiz.length > 0,
+      quizzes: parsed.quizzes.length,
       chars: text.length,
       finish: result.finish,
       effort,
@@ -478,7 +487,7 @@ async function generateSuggestions(ctx, body, question, answer) {
     return parsed
   } catch (error) {
     trace('suggest-error', { message: String(error?.message ?? error), ms: Date.now() - started })
-    return { items: [], quiz: '' }
+    return { items: [], quizzes: [] }
   } finally {
     clearTimeout(timer)
   }
@@ -520,8 +529,8 @@ async function handleSuggest(ctx, request) {
     suggestInflight.set(key, pending)
   }
   const result = await pending
-  if (result.items.length === 0 && result.quiz.length === 0) return jsonResponse(200, { items: [] })
-  const payload = { items: result.items, answer, quiz: result.quiz }
+  if (result.items.length === 0 && result.quizzes.length === 0) return jsonResponse(200, { items: [] })
+  const payload = { items: result.items, answer, quizzes: result.quizzes }
   rememberSuggestions(key, payload)
   return jsonResponse(200, payload)
 }
