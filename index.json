@@ -3501,8 +3501,8 @@
         "zh": "实时总结"
       },
       "description": {
-        "en": "See what a long session is doing right now: right-click a session in the sidebar and turn on Live summary, and its Session panel gains a section that re-summarises every 30 seconds — what is happening now, what this task has finished, and whether anything is stuck — plus one diagram picked for the situation: a flow chart when the task runs in stages, a block diagram when there are decisions and retries, a sequence diagram for back-and-forth between you, the agent and its tools, a git graph for commits and merges, a gantt chart for parallel work, a kanban board for items moving through stages, a donut for plain counts. A turn that runs past one minute turns the section on automatically (subagent sessions excluded); right-click again to turn it off and the section disappears. It only reads what happened after the task you last gave it, not the whole transcript; when the session stops and waits for you, the last result stays and shows how long it has been idle. Uses the session model by default, and can be pinned to a cheaper model in settings.",
-        "zh": "长会话里随时看得见它在干什么：在左侧会话列表里右键一个会话，把「实时总结」打开，该会话的会话面板里就多出一节，每 30 秒重新总结一次——现在在做什么、这个任务已经做完什么、有没有卡住，并按当前情况自动配一张图：任务分几步就画流程图，有判断和重试就画程序框图，几方来回画时序图，有提交合并画 Git 图，几件事并行画甘特图，条目在流动画看板，只剩数量画占比环。会话跑超过 1 分钟还没结束时也会自动打开这一节（子智能体不算）；再右键一次即关闭，面板里随之消失。只看你最后布置的那个任务之后的内容，不翻整段聊天记录；会话停下来等你输入时保留最后一次结果，并标出已空闲多久。默认用当前会话的模型，也可以在设置里固定成别的小模型。"
+        "en": "See what a long session is doing right now: right-click a session in the sidebar and turn on Live summary, and its Session panel gains a section that re-summarises every 30 seconds — what is happening now, what this task has finished, and whether anything is stuck — plus one diagram picked for the situation: a flow chart when the task runs in stages, a block diagram when there are decisions and retries, a sequence diagram for back-and-forth between you, the agent and its tools, a git graph for commits, branches and ahead/behind divergence, a gantt chart only for genuinely parallel work, a kanban board for items moving through stages, a donut for plain counts. A turn that runs past one minute turns the section on automatically (subagent sessions excluded); right-click again to turn it off and the section disappears. It only reads what happened after the task you last gave it, not the whole transcript; when the session stops and waits for you, the last result stays and shows how long it has been idle. Uses the session model by default, and can be pinned to a cheaper model in settings.",
+        "zh": "长会话里随时看得见它在干什么：在左侧会话列表里右键一个会话，把「实时总结」打开，该会话的会话面板里就多出一节，每 30 秒重新总结一次——现在在做什么、这个任务已经做完什么、有没有卡住，并按当前情况自动配一张图：任务分几步就画流程图，有判断和重试就画程序框图，几方来回画时序图，有提交、分支或领先/落后画 Git 图，多件事真正并行才画甘特图，条目在流动画看板，只剩数量画占比环。会话跑超过 1 分钟还没结束时也会自动打开这一节（子智能体不算）；再右键一次即关闭，面板里随之消失。只看你最后布置的那个任务之后的内容，不翻整段聊天记录；会话停下来等你输入时保留最后一次结果，并标出已空闲多久。默认用当前会话的模型，也可以在设置里固定成别的小模型。"
       },
       "repository": {
         "url": "https://github.com/czm233/my-dsharness-plugin",
@@ -3618,6 +3618,16 @@
             "type": "git",
             "url": "https://github.com/czm233/my-dsharness-plugin",
             "commit": "ca938f065388dee46b8b357274b60fa8b06b65c6",
+            "path": "live-summary"
+          }
+        },
+        {
+          "version": "0.5.1",
+          "publishTimestamp": 1797500086,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/czm233/my-dsharness-plugin",
+            "commit": "5d94a25b5171d28ec203ef90547656afa69f9e24",
             "path": "live-summary"
           }
         }
