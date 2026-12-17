@@ -8,11 +8,12 @@
  * something into the composer first.
  *
  * This patch keeps everything the harness already does and only flips the
- * shipped submit button's disabled state in that situation. A click is
- * routed through the same empty submission the shipped retry uses:
- *   shell.submit('queue', 'click', true) → session.prompt([], 'queue')
- * The host records that empty input as a retry and lets the previous user
- * message continue. No extra UI, no extra text, no host route.
+ * shipped submit button's disabled state in that situation. A click asks the
+ * Host to deliver the same zero-content `retry` user message the shipped
+ * retry delivers (a turn-trigger, not a user bubble). The shipped composer
+ * submission cannot be used: its prompt command accepts an empty prompt only
+ * after one of the whitelisted failed attempts and answers
+ * `session/agent-busy` ("generation continuation is unavailable") otherwise.
  *
  * Kernel gap this bridges: a continuation offer not limited to whitelisted
  * error codes (or a native empty-send continuation). Uninstall once the
@@ -30,6 +31,7 @@ window.__ModuleLoader__.load({
     const ANCHOR = 'data-empty-send-continue-anchor';
     const CARD = '[data-composer-card]';
     const PROBE = '/api/empty-send-continue/probe';
+    const CONTINUE = '/api/empty-send-continue/continue';
 
     /** Fire-and-forget diagnostic; never kept in the UI or allowed to throw. */
     function note(event, data) {
@@ -170,19 +172,28 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Use the harness's own empty submission path (`allowEmpty`, the same one
-     * InputHub.retry calls): the host turns the empty prompt into source.kind
-     * 'retry', so a new turn wakes on the previous user message.
+     * Ask the Host to deliver the same empty retry message the shipped retry
+     * does. The shipped prompt command accepts an empty prompt only after a
+     * whitelisted failed attempt (its continuation projection), so submitting
+     * through the ordinary composer rejects every other stopped turn with
+     * `session/agent-busy`. The Host's own `agent.followup` path has no such
+     * gate: an empty user message whose source is `retry` becomes a
+     * turn-trigger (not a visible user bubble) and starts the next turn.
+     * @param sessionId - the session whose empty send was clicked.
+     * @returns whether the Host accepted the continuation.
      */
-    function submitEmptyContinue(ctx, sessionId) {
+    async function requestContinue(sessionId) {
       try {
-        const binding = ctx.sessions.binding(sessionId);
-        if (binding === undefined) return;
-        const facade = ctx.conversation.input.for(binding.ctx);
-        if (facade === undefined || typeof facade.submit !== 'function') return;
-        facade.submit('queue', 'click', true);
+        const response = await fetch(CONTINUE, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ sessionId }),
+        });
+        if (!response.ok) return false;
+        const body = await response.json();
+        return body !== null && typeof body === 'object' && body.ok === true;
       } catch (_error) {
-        /* never let a stale click surface as an uncaught plugin error */
+        return false;
       }
     }
 
@@ -232,11 +243,9 @@ window.__ModuleLoader__.load({
 
       const anchorRef = React.useRef(null);
       const stateRef = React.useRef(null);
-      stateRef.current = {
-        shouldEnable,
-        sessionId,
-        submit: () => submitEmptyContinue(ctx, sessionId),
-      };
+      const busyRef = React.useRef(false);
+      stateRef.current = { shouldEnable, sessionId };
+      if (!shouldEnable) busyRef.current = false;
 
       // Enable / release the shipped Send button for this render's state.
       React.useLayoutEffect(() => {
@@ -266,9 +275,10 @@ window.__ModuleLoader__.load({
         return () => observer.disconnect();
       }, [sessionId]);
 
-      // A click on the button this patch enabled: do what the shipped retry
-      // does (submit an empty continuation). Capture phase, so the button's
-      // own click handler does not also run (it is a no-op on an empty draft).
+      // A click on the button this patch enabled: ask the Host to deliver the
+      // same empty retry message the shipped retry would. Capture phase, so
+      // the button's own click handler does not also run (it is a no-op on an
+      // empty draft).
       React.useEffect(() => {
         function onClick(event) {
           const target = event.target;
@@ -276,11 +286,16 @@ window.__ModuleLoader__.load({
           const button = target.closest('button[' + MARK + ']');
           if (button === null || button === undefined) return;
           const current = stateRef.current;
-          if (current === null || !current.shouldEnable) return;
+          if (current === null || !current.shouldEnable || busyRef.current) return;
           event.preventDefault();
           event.stopPropagation();
-          current.submit();
-          note('click', { sessionId: current.sessionId });
+          busyRef.current = true;
+          const requestSessionId = current.sessionId;
+          note('click', { sessionId: requestSessionId });
+          void requestContinue(requestSessionId).then((ok) => {
+            note('continue', { sessionId: requestSessionId, ok });
+            if (!ok) busyRef.current = false;
+          });
         }
         document.addEventListener('click', onClick, true);
         return () => document.removeEventListener('click', onClick, true);
@@ -333,7 +348,7 @@ window.__ModuleLoader__.load({
         primaryButtonIn,
         reactDisabledOf,
         syncPrimaryButton,
-        submitEmptyContinue,
+        requestContinue,
         EmptySendContinue,
       },
     };

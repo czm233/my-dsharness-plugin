@@ -121,7 +121,7 @@ if (__test) {
 }
 
 // ---------------------------------------------------- client DOM/React runtime
-try {
+async function clientRuntimeTest() {
   const listeners = []
   const document = {
     addEventListener(type, fn, capture) { listeners.push({ type, fn, capture }) },
@@ -172,7 +172,6 @@ try {
   }
 
   const registered = []
-  const submitted = []
   const state = {
     session: { running: false, removed: false, subagent: null, pendingSubmissions: [], openState: 'open' },
     input: { phase: 'plain', draft: '', attachmentIds: [], queue: [] },
@@ -204,12 +203,6 @@ try {
       },
     },
     conversation: {
-      input: {
-        for(actx) {
-          assert.equal(actx.scope, 's1')
-          return { submit: (...args) => { submitted.push(args) } }
-        },
-      },
       blocks: {
         storeFor: () => ({ getSnapshot: () => state.block, subscribe: () => () => {} }),
       },
@@ -289,7 +282,8 @@ try {
   check('dom: the button is still the shipped last button (not a new control)', card.querySelectorAll('button').at(-1) === button)
   check('probe: the first state line reports the offer', probeCalls.some((c) => c.body && c.body.event === 'state' && c.body.data && c.body.data.offer === true && c.body.data.lastMessageIsUser === true))
 
-  // Click → the harness's own empty submission.
+  // Click → the Host continue endpoint (not the shipped prompt command,
+  // which rejects an empty prompt outside its whitelist with agent-busy).
   const listener = listeners.find((entry) => entry.type === 'click')
   check('dom: installs a capture click listener', listener !== undefined && listener.capture === true)
   let prevented = 0
@@ -299,12 +293,20 @@ try {
     preventDefault() { prevented += 1 },
     stopPropagation() { stopped += 1 },
   })
-  check('click: submits the harness empty continuation via allowEmpty',
-    submitted.length === 1 && submitted[0].length === 3
-      && submitted[0][0] === 'queue' && submitted[0][1] === 'click' && submitted[0][2] === true,
-    JSON.stringify(submitted))
   check('click: consumes the event', prevented === 1 && stopped === 1)
   check('probe: the click is logged', probeCalls.some((c) => c.body && c.body.event === 'click' && c.body.data.sessionId === 's1'))
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const continueCalls = probeCalls.filter((c) => c.url === '/api/empty-send-continue/continue')
+  check('click: asks the host continue endpoint for this session',
+    continueCalls.length === 1 && continueCalls[0].body && continueCalls[0].body.sessionId === 's1',
+    JSON.stringify(probeCalls.map((c) => [c.url, c.body])))
+  check('click: the host accepted the continuation',
+    probeCalls.some((c) => c.body && c.body.event === 'continue' && c.body.data.ok === true))
+  // A fast second click is ignored while the first request is in flight.
+  listener.fn({ target: button, preventDefault() { prevented += 1 }, stopPropagation() { stopped += 1 } })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  check('click: a second click while busy is ignored',
+    probeCalls.filter((c) => c.url === '/api/empty-send-continue/continue').length === 1)
 
   // A non-user last message (e.g. assistant answered) is not offered.
   chatValue.order.push('a1')
@@ -384,12 +386,9 @@ try {
   // detach cleanup: removing the listener works (mounting/unmounting the composer).
   for (const entry of [...listeners]) document.removeEventListener(entry.type, entry.fn)
   check('dom: click listener removed', listeners.length === 0)
-} catch (error) {
-  console.log('FAIL client runtime ::', error && error.stack || error)
-  failures += 1
 }
 
-// ------------------------------------------------------- host probe round trip
+// ----------------------------------------------- host probe + continue round trip
 async function hostTest() {
   const os = require('node:os')
   const { pathToFileURL } = require('node:url')
@@ -398,19 +397,59 @@ async function hostTest() {
   process.env.HOME = tempHome
   try {
     const host = await import(pathToFileURL(path.join(__dirname, '..', 'index.js')).href)
-    check('host: probe path exported', host.PROBE_PATH === '/api/empty-send-continue/probe')
-    let route = null
+    check('host: paths exported',
+      host.PROBE_PATH === '/api/empty-send-continue/probe'
+        && host.CONTINUE_PATH === '/api/empty-send-continue/continue')
+
+    const followups = []
+    const agent = {
+      status: 'idle',
+      session: { id: 's1' },
+      inbox: { nextTurn: [], nextStep: [] },
+      busyMaintenance: false,
+      runMaintenance(task) {
+        if (agent.busyMaintenance) return Promise.reject(new Error('busy'))
+        agent.busyMaintenance = true
+        try {
+          return Promise.resolve(task(new AbortController().signal)).finally(() => { agent.busyMaintenance = false })
+        } catch (error) {
+          agent.busyMaintenance = false
+          return Promise.reject(error)
+        }
+      },
+      followup(message) {
+        followups.push(message)
+        agent.inbox.nextTurn.push(message)
+      },
+    }
+
+    const routes = []
+    const seenDeps = []
+    let flushed = 0
     host.apply({
       inject(deps, cb) {
-        check('host: injects connection', Array.isArray(deps) && deps.includes('connection'))
+        seenDeps.push(...deps)
         cb({
-          connection: { fetch: { register(registered) { route = registered; return () => {} } } },
+          connection: { fetch: { register(registered) { routes.push(registered); return () => {} } } },
+          sessionController: {
+            async resolveAgent(id) {
+              return id === 's1' ? { agent } : { error: { code: 'session/not-found' } }
+            },
+          },
+          sessions: { async flush() { flushed += 1; return true } },
           effect(fn) { return fn() },
         })
       },
     })
-    check('host: registers a POST probe route', !!route && route.path === host.PROBE_PATH && route.methods.includes('POST'))
-    const response = await route.fetch(new Request('http://127.0.0.1' + host.PROBE_PATH, {
+
+    check('host: injects connection/sessionController/sessions',
+      seenDeps.includes('connection') && seenDeps.includes('sessionController') && seenDeps.includes('sessions'))
+    const probeRoute = routes.find((route) => route.path === host.PROBE_PATH)
+    const continueRoute = routes.find((route) => route.path === host.CONTINUE_PATH)
+    check('host: registers both POST routes',
+      !!probeRoute && probeRoute.methods.includes('POST') && !!continueRoute && continueRoute.methods.includes('POST'))
+
+    const response = await probeRoute.fetch(new Request('http://127.0.0.1' + host.PROBE_PATH, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ event: 'client-loaded', data: { offer: true } }),
@@ -419,8 +458,48 @@ async function hostTest() {
     const file = host.logFile()
     check('host: probe wrote the JSONL line under the temp home',
       fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('client-loaded'))
-    const bad = await route.fetch(new Request('http://127.0.0.1' + host.PROBE_PATH, { method: 'POST', body: '{' }))
+    const bad = await probeRoute.fetch(new Request('http://127.0.0.1' + host.PROBE_PATH, { method: 'POST', body: '{' }))
     check('host: malformed probe body is 400', bad.status === 400)
+
+    const callContinue = async (sessionId) => {
+      const answer = await continueRoute.fetch(new Request('http://127.0.0.1' + host.CONTINUE_PATH, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId }),
+      }))
+      return { status: answer.status, body: await answer.json() }
+    }
+
+    const accepted = await callContinue('s1')
+    check('continue: answer is ok', accepted.status === 200 && accepted.body.ok === true, JSON.stringify(accepted))
+    check('continue: one empty retry follow-up was delivered', followups.length === 1)
+    const message = followups[0]
+    check('continue: message is a zero-content user retry (a turn-trigger, not a bubble)',
+      !!message && message.role === 'user' && Array.isArray(message.content) && message.content.length === 0
+        && message.source && message.source.kind === 'retry' && typeof message.source.rpcId === 'string'
+        && typeof message.id === 'string' && message.id.length > 0,
+      JSON.stringify(message))
+    check('continue: the session is flushed after the follow-up', flushed === 1)
+
+    const again = await callContinue('s1')
+    check('continue: an inbox that already holds work answers busy, delivers nothing',
+      again.body.ok === false && again.body.reason === 'busy' && followups.length === 1)
+
+    const missing = await callContinue('nope')
+    check('continue: unresolved session answers not-ok and delivers nothing',
+      missing.body.ok === false && followups.length === 1)
+
+    const badContinue = await continueRoute.fetch(new Request('http://127.0.0.1' + host.CONTINUE_PATH, {
+      method: 'POST', body: JSON.stringify({ sessionId: 7 }),
+    }))
+    check('continue: malformed body is 400', badContinue.status === 400)
+
+    // A running Agent is refused before its maintenance gate is even entered.
+    agent.status = 'running'
+    agent.inbox.nextTurn.length = 0
+    const busy = await callContinue('s1')
+    check('continue: a running agent answers busy', busy.body.ok === false && busy.body.reason === 'busy' && followups.length === 1)
+    agent.status = 'idle'
   } finally {
     if (oldHome === undefined) delete process.env.HOME
     else process.env.HOME = oldHome
@@ -428,10 +507,13 @@ async function hostTest() {
   }
 }
 
-hostTest().then(() => {
+Promise.allSettled([clientRuntimeTest(), hostTest()]).then((results) => {
+  for (const result of results) {
+    if (result.status === 'rejected') {
+      failures += 1
+      console.log('FAIL test block ::', result.reason && result.reason.stack || result.reason)
+    }
+  }
   console.log(failures === 0 ? 'ALL GREEN' : `${failures} FAILED`)
   process.exit(failures === 0 ? 0 : 1)
-}).catch((error) => {
-  console.log('FAIL host ::', error && error.stack || error)
-  process.exit(1)
 })
