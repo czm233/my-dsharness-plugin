@@ -29,6 +29,7 @@ window.__ModuleLoader__.load({
     const LAYER = '[data-shell-overlay]'
     const CONV = '[data-conversation-session]'
     const ASK_URL = '/api/quick-ask/ask'
+    const SUGGEST_URL = '/api/quick-ask/suggest'
     const SETTINGS_URL = '/api/quick-ask/settings'
     const TRAIL_URL = '/api/quick-ask/log'
     const POS_KEY = 'quickAsk.pos.v1'
@@ -52,6 +53,9 @@ window.__ModuleLoader__.load({
       'ask.empty': '引用已移除',
       'ask.context': '上下文',
       'ask.openFailed': '这个会话打不开（已归档的会话不能提问）',
+      'suggest.title': '接着问',
+      'suggest.check': '你可能漏了这一环',
+      'suggest.extend': '继续深挖',
       'settings.nav': '临时提问',
       'settings.provider': '渠道',
       'settings.model': '模型',
@@ -59,6 +63,7 @@ window.__ModuleLoader__.load({
       'settings.save': '保存',
       'settings.saved': '已保存',
       'settings.loading': '读取中…',
+      'settings.suggest': '回复下方给追问建议',
     }
     const en = {
       'ask.trigger': 'Ask',
@@ -71,6 +76,9 @@ window.__ModuleLoader__.load({
       'ask.empty': 'Quote removed',
       'ask.context': 'Context',
       'ask.openFailed': 'This session cannot be opened (archived sessions cannot be asked)',
+      'suggest.title': 'Ask next',
+      'suggest.check': 'You may have missed this',
+      'suggest.extend': 'Go deeper',
       'settings.nav': 'Quick ask',
       'settings.provider': 'Provider',
       'settings.model': 'Model',
@@ -78,6 +86,7 @@ window.__ModuleLoader__.load({
       'settings.save': 'Save',
       'settings.saved': 'Saved',
       'settings.loading': 'Loading…',
+      'settings.suggest': 'Suggest follow-ups under answers',
     }
 
     const CSS = `
@@ -163,6 +172,15 @@ window.__ModuleLoader__.load({
   background:var(--dsw-alias-state-business-primary,#4d6bfe);color:#fff}
 .qa_setSave:disabled{opacity:.4;cursor:default}
 .qa_setNote{font-size:12px;color:var(--dsw-alias-label-tertiary,#888)}
+.qa_sgRow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 0 2px}
+.qa_sgHint{flex:none;font-size:12px;line-height:1.4;color:var(--dsw-alias-label-tertiary,#888);margin-right:2px}
+.qa_sgChip{flex:0 1 auto;max-width:100%;min-width:0;text-align:left;cursor:pointer;
+  border:1px solid var(--dsw-alias-border-l2,#0000001a);border-radius:999px;
+  background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-secondary);
+  font-size:12.5px;line-height:1.4;padding:4px 10px;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;transition:border-color .15s ease,color .15s ease}
+.qa_sgChip:hover{border-color:var(--dsw-alias-state-business-primary,#4d6bfe);color:var(--dsw-alias-label-primary)}
+.qa_sgChip[data-kind="check"]{border-style:dashed}
 `
 
     // ---- diagnostics -------------------------------------------------------
@@ -769,6 +787,62 @@ window.__ModuleLoader__.load({
       return null
     }
 
+    /** 回复下方的一行追问建议：点一下就用临时提问的浮窗接着问。 */
+    function SuggestionTail(props) {
+      const location = props.turn
+      const turnNo = typeof location?.turn === 'number' ? location.turn : undefined
+      const sessionId = typeof props.sessionId === 'string' && props.sessionId.length > 0
+        ? props.sessionId
+        : (typeof location?.sessionId === 'string' ? location.sessionId : undefined)
+      const ctx = props.ctx
+      const t = props.t
+      const [state, setState] = useState({ kind: 'idle' })
+
+      useEffect(() => {
+        if (typeof sessionId !== 'string' || sessionId === '' || turnNo === undefined) return undefined
+        let cancelled = false
+        fetch(SUGGEST_URL, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            sessionId,
+            turn: turnNo,
+            session: resolveSessionModel(ctx, sessionId) ?? undefined,
+          }),
+        })
+          .then((response) => (response.ok ? response.json() : { items: [] }))
+          .then((value) => {
+            if (cancelled) return
+            const items = Array.isArray(value?.items) ? value.items : []
+            if (items.length === 0) { setState({ kind: 'empty' }); return }
+            setState({
+              kind: 'ready',
+              items,
+              answer: typeof value?.answer === 'string' ? value.answer : '',
+            })
+          })
+          .catch(() => { if (!cancelled) setState({ kind: 'empty' }) })
+        return () => { cancelled = true }
+      }, [sessionId, turnNo])
+
+      if (state.kind !== 'ready' || state.answer.length === 0) return null
+      const ask = (text) => {
+        openCard(ctx, sessionId, state.answer, '', 'quote')
+        patchCard(sessionId, { draft: text })
+        void send(sessionId)
+      }
+      return h('div', { className: 'qa_sgRow', 'data-quick-ask-suggest': String(turnNo) },
+        h('span', { className: 'qa_sgHint' }, t('suggest.title')),
+        state.items.map((item, index) => h('button', {
+          key: `s${index}`,
+          type: 'button',
+          className: 'qa_sgChip',
+          'data-kind': item.kind,
+          title: item.kind === 'check' ? t('suggest.check') : t('suggest.extend'),
+          onClick: () => { ask(item.text) },
+        }, item.text)))
+    }
+
     function QuickAskCard({ ctx, t }) {
       const snap = useSyncExternalStore(subscribe, snapshot, snapshot)
       const sessionId = visibleCardSession(snap.cards)
@@ -991,7 +1065,7 @@ window.__ModuleLoader__.load({
           .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
           .then((data) => {
             if (!alive) return
-            setForm({ provider: data.provider ?? '', model: data.model ?? '' })
+            setForm({ provider: data.provider ?? '', model: data.model ?? '', suggestions: data.suggestions !== false })
           })
           .catch(() => { if (alive) setNote('') })
         try { void catalog?.load?.() } catch { /* catalog offline */ }
@@ -1010,7 +1084,11 @@ window.__ModuleLoader__.load({
           const response = await fetch(SETTINGS_URL, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ provider: form.provider, model: form.model }),
+            body: JSON.stringify({
+              provider: form.provider,
+              model: form.model,
+              suggestions: form.suggestions !== false,
+            }),
           })
           if (!response.ok) throw new Error(`HTTP ${response.status}`)
           setNote(t('settings.saved'))
@@ -1030,7 +1108,7 @@ window.__ModuleLoader__.load({
           h('select', {
             className: 'qa_setSelect',
             value: form.provider,
-            onChange: (event) => setForm({ provider: event.target.value, model: '' }),
+            onChange: (event) => setForm({ ...form, provider: event.target.value, model: '' }),
           },
           option('', t('settings.follow')),
           groups.map((group) => option(group.id, group.name ?? group.id)))),
@@ -1044,6 +1122,13 @@ window.__ModuleLoader__.load({
           },
           option('', ''),
           models.map((model) => option(model.id, model.name ?? model.id)))),
+        h('div', { className: 'qa_setRow' },
+          h('span', { className: 'qa_setLabel' }, t('settings.suggest')),
+          h('input', {
+            type: 'checkbox',
+            checked: form.suggestions !== false,
+            onChange: (event) => setForm({ ...form, suggestions: event.target.checked }),
+          })),
         h('div', { className: 'qa_setActions' },
           h('button', { type: 'button', className: 'qa_setSave', disabled: busy, onClick: () => { void save() } }, t('settings.save')),
           note.length > 0 ? h('span', { className: 'qa_setNote' }, note) : null))
@@ -1080,6 +1165,14 @@ window.__ModuleLoader__.load({
           locale: NS,
           inject: () => ({}),
         }, (props) => h(QuickAskCard, { ctx, t: props.t })))
+
+        ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
+          name: 'conversation.chat.turnTail',
+          id: '@local/quick-ask/suggest',
+          order: 60,
+          locale: NS,
+          inject: () => ({}),
+        }, (props) => h(SuggestionTail, { ctx, t: props.t, turn: props.turn, sessionId: props.sessionId })))
 
         try {
           ctx.inject(['contextMenus'], (scope) => {

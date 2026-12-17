@@ -29,7 +29,7 @@ function check(name, condition, detail) {
   console.log(`FAIL ${name}${detail === undefined ? '' : `\n     ${detail}`}`)
 }
 
-function makeContext({ defaultModel = { provider: 'default-p', model: 'default-m' }, sessionQuery = undefined } = {}) {
+function makeContext({ defaultModel = { provider: 'default-p', model: 'default-m' }, sessionQuery = undefined, llmText = '先答这个' } = {}) {
   const routes = new Map()
   const streamed = []
   const ctx = {
@@ -54,8 +54,7 @@ function makeContext({ defaultModel = { provider: 'default-p', model: 'default-m
           stream(options) {
             streamed.push(options)
             const chunks = [
-              { type: 'text-delta', text: '先' },
-              { type: 'text-delta', text: '答这个' },
+              { type: 'text-delta', text: llmText },
               { type: 'finish', reason: { kind: 'stop' } },
             ]
             return (async function* generate() { for (const chunk of chunks) yield chunk })()
@@ -245,6 +244,115 @@ async function main() {
     sessionId: 's1', scope: 'session', messages: [{ role: 'user', text: 'q' }],
   })
   check('missing session service reported', noService.status === 503, String(noService.status))
+
+  // ---- 追问建议 ------------------------------------------------------------
+  check('exports extractTurn', typeof mod.extractTurn === 'function')
+  check('exports parseQuestions', typeof mod.parseQuestions === 'function')
+  check('exports lastTurnOf', typeof mod.lastTurnOf === 'function')
+
+  const beforeTurn = [
+    { type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '前一问' }] } },
+    { type: 'turn/start', data: { turn: 1 } },
+    { type: 'assistant/message', surfaceOp: 'append', data: { message: { role: 'assistant', content: [{ type: 'text', text: '前一答' }] } } },
+  ]
+  const afterTurn = [
+    { type: 'turn/start', data: { turn: 2 } },
+    { type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '后一问' }] } },
+    { type: 'assistant/message', surfaceOp: 'append', data: { message: { role: 'assistant', content: [{ type: 'text', text: '后一答' }] } } },
+    { type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'goal' }, content: [{ type: 'text', text: '目标续轮' }] } },
+    { type: 'assistant/message', surfaceOp: 'append', data: { message: { role: 'assistant', content: [{ type: 'text', text: '后二答' }] } } },
+  ]
+  const firstTurn = mod.extractTurn(beforeTurn, 1)
+  check('extractTurn: user before turn/start', firstTurn.question === '前一问' && firstTurn.answer === '前一答', JSON.stringify(firstTurn))
+  const secondTurn = mod.extractTurn(afterTurn, 2)
+  check('extractTurn: user after turn/start', secondTurn.question === '后一问', JSON.stringify(secondTurn))
+  check('extractTurn: goal injection is not the question', !secondTurn.answer.includes('目标续轮'))
+  check('lastTurnOf', mod.lastTurnOf([...beforeTurn, ...afterTurn]) === 2)
+
+  const parsed = mod.parseQuestions('说明如下：\n```json\n{"questions":[{"kind":"check","text":"那 X 为什么不是 Y？"},{"kind":"extend","text":"如果换成 Z 会怎样？"},{"kind":"extend","text":"那 X 为什么不是 Y？"},{"kind":"extend","text":"短"},{"kind":"extend","text":"这里到底要不要先做 A 再做 B 再回来做 C？"}]}\n```')
+  check('parseQuestions: fence and chatter tolerated', parsed.length === 3, JSON.stringify(parsed))
+  check('parseQuestions: check kept first', parsed[0].kind === 'check' && parsed[0].text === '那 X 为什么不是 Y？', JSON.stringify(parsed))
+  check('parseQuestions: duplicates dropped', parsed.filter((entry) => entry.text === '那 X 为什么不是 Y？').length === 1)
+  check('parseQuestions: garbage yields empty', mod.parseQuestions('no json here').length === 0)
+
+  const longAnswer = '这是一段足够长的回答，用来触发追问建议。'.repeat(12)
+  check('fixture answer is long enough', longAnswer.length >= 200)
+  const oneTurn = [
+    { type: 'turn/start', data: { turn: 1 } },
+    { type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '第一问' }] } },
+    { type: 'assistant/message', surfaceOp: 'append', data: { message: { role: 'assistant', content: [{ type: 'text', text: longAnswer }] } } },
+    { type: 'turn/end', data: { turn: 1 } },
+  ]
+  const suggestJson = '{"questions":[{"kind":"check","text":"那 A 为什么不是 B？"},{"kind":"extend","text":"如果 C 不成立会怎样？"},{"kind":"extend","text":"这个怎么落地？"}]}'
+  const suggestCtx = makeContext({ sessionQuery: { async readSession() { return { events: oneTurn } } }, llmText: suggestJson })
+  mod.apply(suggestCtx.ctx)
+  check('suggest route registered', suggestCtx.routes.has('/api/quick-ask/suggest'))
+
+  const asked = await callRoute(suggestCtx.routes, '/api/quick-ask/suggest', 'POST', {
+    sessionId: 'sug-1', turn: 1, session: { provider: 'session-p', model: 'session-m' },
+  })
+  const askedBody = await asked.json()
+  check('suggest returns three questions', askedBody.items?.length === 3, JSON.stringify(askedBody))
+  check('suggest keeps the kinds', askedBody.items[0].kind === 'check' && askedBody.items[1].kind === 'extend', JSON.stringify(askedBody))
+  check('suggest returns the answer for quoting', typeof askedBody.answer === 'string' && askedBody.answer.includes('足够长'), String(askedBody.answer?.length))
+  const suggestUpstream = suggestCtx.streamed.at(-1)
+  check('suggest prompt carries the question', suggestUpstream.messages[0].content[0].text.includes('第一问'))
+  check('suggest prompt carries the answer', suggestUpstream.messages[0].content[0].text.includes('足够长'))
+  check('suggest asks for a short non-streaming answer', suggestUpstream.maxTokens <= 600, String(suggestUpstream.maxTokens))
+
+  const callsAfterFirst = suggestCtx.streamed.length
+  const again = await callRoute(suggestCtx.routes, '/api/quick-ask/suggest', 'POST', {
+    sessionId: 'sug-1', turn: 1, session: { provider: 'session-p', model: 'session-m' },
+  })
+  check('suggest cache hits the same turn', (await again.json()).items?.length === 3)
+  check('suggest cache avoids a second model call', suggestCtx.streamed.length === callsAfterFirst)
+
+  const shortCtx = makeContext({
+    sessionQuery: {
+      async readSession() {
+        return {
+          events: [
+            { type: 'turn/start', data: { turn: 1 } },
+            { type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '改一下' }] } },
+            { type: 'assistant/message', surfaceOp: 'append', data: { message: { role: 'assistant', content: [{ type: 'text', text: '好的，改好了。' }] } } },
+            { type: 'turn/end', data: { turn: 1 } },
+          ],
+        }
+      },
+    },
+  })
+  mod.apply(shortCtx.ctx)
+  const shortResp = await callRoute(shortCtx.routes, '/api/quick-ask/suggest', 'POST', {
+    sessionId: 'sug-2', turn: 1, session: { provider: 'p', model: 'm' },
+  })
+  check('a terse answer gets no suggestions', (await shortResp.json()).items.length === 0)
+  check('a terse answer never calls the model', shortCtx.streamed.length === 0)
+
+  const twoTurns = [
+    ...oneTurn,
+    { type: 'turn/start', data: { turn: 2 } },
+    { type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '第二问' }] } },
+    { type: 'assistant/message', surfaceOp: 'append', data: { message: { role: 'assistant', content: [{ type: 'text', text: longAnswer }] } } },
+    { type: 'turn/end', data: { turn: 2 } },
+  ]
+  const olderCtx = makeContext({ sessionQuery: { async readSession() { return { events: twoTurns } } }, llmText: suggestJson })
+  mod.apply(olderCtx.ctx)
+  const olderResp = await callRoute(olderCtx.routes, '/api/quick-ask/suggest', 'POST', {
+    sessionId: 'sug-3', turn: 1, session: { provider: 'p', model: 'm' },
+  })
+  check('an older turn gets no fresh suggestions', (await olderResp.json()).items.length === 0)
+  check('an older turn never calls the model', olderCtx.streamed.length === 0)
+
+  const badSuggest = await callRoute(suggestCtx.routes, '/api/quick-ask/suggest', 'POST', { sessionId: '', turn: 1 })
+  check('suggest needs a sessionId', badSuggest.status === 400, String(badSuggest.status))
+
+  const offSaved = await callRoute(routes, '/api/quick-ask/settings', 'POST', { provider: '', model: '', suggestions: false })
+  check('settings carry the suggestions switch', (await offSaved.json()).suggestions === false)
+  const offResp = await callRoute(suggestCtx.routes, '/api/quick-ask/suggest', 'POST', {
+    sessionId: 'sug-4', turn: 1, session: { provider: 'p', model: 'm' },
+  })
+  check('switching suggestions off yields nothing', (await offResp.json()).items.length === 0)
+  await callRoute(routes, '/api/quick-ask/settings', 'POST', { provider: '', model: '', suggestions: true })
 
   // Restore the original context so the settings checks keep using its routes.
   mod.apply(ctx)

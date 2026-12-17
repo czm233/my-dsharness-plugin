@@ -220,6 +220,13 @@ async function main() {
 
   const cardSlot = slots.find((slot) => slot.entry.id === '@local/quick-ask/card')
   check('card component exists', cardSlot !== undefined)
+  const tailSlot = slots.find((slot) => slot.entry.id === '@local/quick-ask/suggest')
+  check('turn-tail suggestion slot registered', tailSlot !== undefined
+    && tailSlot.entry.name === 'conversation.chat.turnTail'
+    && tailSlot.entry.order === 60)
+  const tailWrapper = tailSlot.component({ turn: undefined, sessionId: undefined, t: (key) => key })
+  const tailRendered = typeof tailWrapper?.tag === 'function' ? tailWrapper.tag(tailWrapper.props) : tailWrapper
+  check('suggestion tail renders nothing without a turn', tailRendered === null)
 
   askResponse = () => {
     const body = [
@@ -418,9 +425,12 @@ async function main() {
       const conversation = read('dsh/node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js')
       const quotes = read('dsh/node_modules/@deepseek-ai/dsh-message-quotes/lib/client.js')
       check('quote surface still published', chat !== null && chat.includes('data-text-interaction-surface'))
-      check('surface still keyed by the active interaction', chat !== null && chat.includes('entryKey: textInteraction.active.id'))
+      check('surface still keyed by the active interaction', chat !== null
+        && /entryKey:\s*textInteraction\.active\.id/.test(chat))
       check('conversation still marks its session', conversation !== null && conversation.includes('data-conversation-session'))
-      check('quote bar still keyed "quote"', quotes !== null && quotes.includes('key: "quote"'))
+      check('quote bar still keyed "quote"', quotes !== null
+        && quotes.includes('conversation.chat.text-interaction')
+        && /key:\s*[`"']quote[`"']/.test(quotes))
     } catch (error) {
       check('asar contract readable', false, String(error))
     }

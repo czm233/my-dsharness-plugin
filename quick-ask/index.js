@@ -23,13 +23,32 @@ const LOG_FILE = join(DIR, 'client-events.jsonl')
 const SETTINGS_FILE = join(DIR, 'settings.json')
 const MAX_LOG_BYTES = 2 * 1024 * 1024
 
-const DEFAULTS = { provider: '', model: '', maxTokens: 900 }
+const DEFAULTS = { provider: '', model: '', maxTokens: 900, suggestions: true }
 const MAX_QUOTE = 8000
 const MAX_MESSAGE = 8000
 const MAX_CONTEXT = 6000
 const MAX_MESSAGES = 20
 /** Whole-session transcript budget; older lines drop first so recent work stays readable. */
 const MAX_TRANSCRIPT = 60000
+
+/** 追问建议：回答短于这个长度就不生成，免得「好的，我改好了」下面也挂三个问题。 */
+const MIN_SUGGEST_ANSWER = 160
+const MAX_SUGGEST_ANSWER = 6000
+const MAX_SUGGEST_PICK = 3
+const SUGGEST_CACHE_MAX = 300
+const SUGGEST_TIMEOUT_MS = 20000
+
+const SUGGEST_PROMPT = [
+  '你是「追问建议」生成器。用户刚看完助手的一条回答，你要给他几个可以一键接着问的问题。',
+  '规则：',
+  '1. 一共 3 条，每条不超过 28 个汉字，必须是完整问句。',
+  '2. 其中恰好 1 条是「校准」：直指这条回答里最容易被误解、或用户最可能漏掉的一环，让人点开就发现自己没想清楚。',
+  '3. 另外 2 条是「延伸」：问为什么选这个做法、边界在哪、怎么落地、和相近概念有什么区别。',
+  '4. 禁止复述题（「这段讲了什么」「总结一下」）和泛泛而谈（「还有别的吗」）。',
+  '5. 用用户提问的语言。',
+  '6. 只输出 JSON，不要解释、不要代码块：',
+  '{"questions":[{"kind":"check","text":"..."},{"kind":"extend","text":"..."},{"kind":"extend","text":"..."}]}',
+].join('\n')
 
 const SYSTEM_PROMPT = [
   '你是一个即问即答的助手。用户从正在进行的对话里引用了一段文字，然后向你提问。',
@@ -86,6 +105,7 @@ function sanitizeSettings(input) {
     const value = Math.round(Number(input.maxTokens))
     if (Number.isFinite(value)) out.maxTokens = Math.min(4000, Math.max(64, value))
   }
+  if (typeof input.suggestions === 'boolean') out.suggestions = input.suggestions
   return out
 }
 
@@ -297,6 +317,168 @@ function resolveModel(ctx, body) {
   return null
 }
 
+// ---- 追问建议 ------------------------------------------------------------
+
+/** 会话里最大的 turn 号；没有回合时是 0。 */
+export function lastTurnOf(events) {
+  let max = 0
+  for (const event of events) {
+    if (event?.type === 'turn/start' && typeof event.data?.turn === 'number') {
+      max = Math.max(max, event.data.turn)
+    }
+  }
+  return max
+}
+
+/** 取某一轮的用户提问与最终回答（只算追加到表面的消息）。 */
+export function extractTurn(events, turn) {
+  let pending = ''
+  let question = ''
+  let inTurn = false
+  const answers = []
+  for (const event of events) {
+    const data = event?.data
+    if (event?.type === 'turn/start') {
+      if (data?.turn === turn) { inTurn = true; question = pending }
+      else if (inTurn) break
+      continue
+    }
+    if (event?.type === 'user/message' && event.surfaceOp === 'append' && data?.source?.kind === 'user') {
+      const text = visibleText(data?.content)
+      if (text.length === 0) continue
+      // 用户消息有时落在 turn/start 之前，有时落在之后；两种都认。
+      if (inTurn) { if (question.length === 0) question = text }
+      else pending = text
+      continue
+    }
+    if (!inTurn) continue
+    if (event?.type === 'assistant/message' && event.surfaceOp === 'append') {
+      const text = visibleText(data?.message?.content)
+      if (text.length > 0) answers.push(text)
+    }
+  }
+  return {
+    question: clipTo(question, MAX_USER_MESSAGE),
+    answer: clipTo(answers.join('\n\n'), MAX_SUGGEST_ANSWER),
+  }
+}
+
+/** 模型可能把 JSON 包在代码块或解释里，只取最外层对象。 */
+export function parseQuestions(text) {
+  const start = text.indexOf('{')
+  const end = text.lastIndexOf('}')
+  if (start < 0 || end <= start) return []
+  let parsed
+  try { parsed = JSON.parse(text.slice(start, end + 1)) } catch { return [] }
+  const list = Array.isArray(parsed?.questions) ? parsed.questions : []
+  const out = []
+  const seen = new Set()
+  for (const item of list) {
+    if (out.length >= MAX_SUGGEST_PICK) break
+    const raw = typeof item === 'string' ? item : item?.text
+    const line = oneLine(String(raw ?? '')).replace(/^["'「]+|["'」]+$/gu, '')
+    if (line.length < 4 || line.length > 60) continue
+    if (seen.has(line)) continue
+    seen.add(line)
+    out.push({ kind: item?.kind === 'check' ? 'check' : 'extend', text: line })
+  }
+  return out
+}
+
+/** sessionId:turn → 已生成的问题。纯内存，进程重启后重新生成即可。 */
+const suggestCache = new Map()
+const suggestInflight = new Map()
+
+function rememberSuggestions(key, items) {
+  suggestCache.set(key, items)
+  while (suggestCache.size > SUGGEST_CACHE_MAX) {
+    const oldest = suggestCache.keys().next().value
+    suggestCache.delete(oldest)
+  }
+}
+
+/** One non-streaming model round trip: the JSON is only usable once it is complete. */
+async function generateSuggestions(ctx, body, question, answer) {
+  const llm = typeof ctx.get === 'function' ? ctx.get('llm') : undefined
+  if (llm === undefined || typeof llm.stream !== 'function') return []
+  const selection = resolveModel(ctx, body)
+  if (selection === null) return []
+  const abort = new AbortController()
+  const timer = setTimeout(() => abort.abort(), SUGGEST_TIMEOUT_MS)
+  try {
+    let text = ''
+    const upstream = llm.stream({
+      provider: selection.provider,
+      model: selection.model,
+      maxTokens: 400,
+      messages: [{
+        id: randomUUID(),
+        role: 'system',
+        content: [{
+          type: 'text',
+          text: `${SUGGEST_PROMPT}\n\n用户的问题：\n<<<\n${question}\n>>>\n\n助手的回答：\n<<<\n${answer}\n>>>`,
+        }],
+      }],
+      signal: abort.signal,
+    })
+    for await (const chunk of upstream) {
+      if (chunk?.type === 'text-delta') text += chunk.text
+      else if (chunk?.type === 'finish' && chunk.reason?.kind === 'error') {
+        throw new Error(chunk.reason?.failure?.message ?? 'model error')
+      }
+    }
+    const items = parseQuestions(text)
+    trace('suggest-done', { count: items.length, chars: text.length })
+    return items
+  } catch (error) {
+    trace('suggest-error', { message: String(error?.message ?? error) })
+    return []
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function handleSuggest(ctx, request) {
+  let body
+  try { body = await request.json() } catch { return jsonResponse(400, { error: 'invalid json' }) }
+  const sessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : ''
+  const turn = Number(body?.turn)
+  if (sessionId.length === 0 || !Number.isFinite(turn) || turn < 1) {
+    return jsonResponse(400, { error: 'missing sessionId or turn' })
+  }
+  if (readSettings().suggestions === false) return jsonResponse(200, { items: [] })
+
+  const key = `${sessionId}:${turn}`
+  const cached = suggestCache.get(key)
+  if (cached !== undefined) return jsonResponse(200, { items: cached })
+
+  const query = typeof ctx.get === 'function' ? ctx.get('sessionQuery') : undefined
+  if (query === undefined || typeof query.readSession !== 'function') return jsonResponse(200, { items: [] })
+  let events = []
+  try {
+    const snapshot = await query.readSession(sessionId)
+    events = Array.isArray(snapshot?.events) ? snapshot.events : []
+  } catch {
+    return jsonResponse(200, { items: [] })
+  }
+  // 只有最后完成的一轮现生成；更早的轮次只在缓存命中时显示，免得滚历史把模型调爆。
+  if (lastTurnOf(events) !== turn) return jsonResponse(200, { items: [] })
+
+  const { question, answer } = extractTurn(events, turn)
+  if (answer.length < MIN_SUGGEST_ANSWER) return jsonResponse(200, { items: [] })
+
+  let pending = suggestInflight.get(key)
+  if (pending === undefined) {
+    pending = generateSuggestions(ctx, body, question, answer)
+      .finally(() => { suggestInflight.delete(key) })
+    suggestInflight.set(key, pending)
+  }
+  const items = await pending
+  if (items.length === 0) return jsonResponse(200, { items: [] })
+  rememberSuggestions(key, items)
+  return jsonResponse(200, { items, answer })
+}
+
 function jsonResponse(status, value) {
   return new Response(JSON.stringify(value), {
     status,
@@ -439,6 +621,7 @@ function handleSettings(request) {
       provider: settings.provider,
       model: settings.model,
       maxTokens: settings.maxTokens,
+      suggestions: settings.suggestions !== false,
     })
   }
   return request.json().then((body) => {
@@ -463,6 +646,7 @@ export function apply(ctx) {
   ctx.inject(['connection'], (child) => {
     const routes = [
       { path: '/api/quick-ask/ask', methods: ['POST'], fetch: (request) => handleAsk(ctx, request), name: 'quick-ask: ask route' },
+      { path: '/api/quick-ask/suggest', methods: ['POST'], fetch: (request) => handleSuggest(ctx, request), name: 'quick-ask: suggest route' },
       { path: '/api/quick-ask/settings', methods: ['GET', 'POST'], fetch: (request) => handleSettings(request), name: 'quick-ask: settings route' },
       { path: '/api/quick-ask/log', methods: ['POST'], fetch: (request) => handleLog(request), name: 'quick-ask: log route' },
     ]
