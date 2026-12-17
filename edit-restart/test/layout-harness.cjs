@@ -48,9 +48,12 @@ const flushMutations = () => {
   for (const observer of observers) if (observer.active) observer.callback([])
 }
 // 用真实定时器：client.js 里有超时守卫，桩成"立即执行"会让守卫误触发。
+// 注意：不能 unref —— 第 6 节有「等 70ms 再按回车」的用例，unref 后事件循环没有别的句柄时
+// Node 会直接以 0 退出，后面的断言全部没跑，门禁看起来绿其实是中途断了。
 const realSetTimeout = require('node:timers').setTimeout
-global.setTimeout = (fn, ms) => { const handle = realSetTimeout(fn, ms); handle.unref?.(); return handle }
-global.clearTimeout = () => {}
+global.setTimeout = (fn, ms) => realSetTimeout(fn, ms)
+const realClearTimeout = require('node:timers').clearTimeout
+global.clearTimeout = (handle) => realClearTimeout(handle)
 // fetch 桩：Host 的 resolve 通道可用（返回第 2 条人发消息 = seq 15 / turn 14）；
 // resend 通道记录调用并在失败场景可切换为报错。
 const rpcCalls = { resend: [], shadowed: [] }
