@@ -10,14 +10,14 @@ window.__ModuleLoader__.load({
     const STYLE_ID = '@local/last-question/dock.css';
 
     const zh = {
-      label: '上次你说',
+      label: '上次提问',
       expand: '展开我最后一条消息',
       collapse: '收起原文',
       image: '[图片]',
       attachment: '[附件]',
     };
     const en = {
-      label: 'You last said',
+      label: 'Last question',
       expand: 'Show my last message',
       collapse: 'Hide the full text',
       image: '[image]',
