@@ -1,0 +1,36 @@
+{
+  "name": "@local/last-instruction",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "输入框上方固定一行，显示你最后一次亲手发给 AI 的指令；太长只留一行，点开看原文。目标续轮、定时任务、系统提醒等不是你发的消息会被排除。",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "extract.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node --test test/extract.test.mjs && node test/client-contract.mjs"
+  }
+}
