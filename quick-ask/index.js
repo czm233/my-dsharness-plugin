@@ -39,7 +39,7 @@ const SUGGEST_CACHE_MAX = 300
 const SUGGEST_TIMEOUT_MS = 20000
 
 const SUGGEST_PROMPT = [
-  '你是「追问建议」生成器。用户刚看完助手的一条回答，你要给他几个可以一键接着问的问题，外加三道检验他是否真懂的题。',
+  '你是「追问建议」生成器。用户刚看完助手的一条回答，你要给他三组东西：3 条接着问的问题、3 道检验他是否真懂的题、3 条猜他可能不懂哪些词的概念题。',
   '规则：',
   '1. questions 一共 3 条，每条不超过 28 个汉字，必须是完整问句。',
   '2. 其中恰好 1 条是「校准」：直指这条回答里最容易被误解、或用户最可能漏掉的一环，让人点开就发现自己没想清楚。',
@@ -50,10 +50,13 @@ const SUGGEST_PROMPT = [
   '   - 优先问「这轮最关键的结论是什么」「它依赖哪个前提」「什么情况下就不成立」；',
   '   - 禁止评价题和论文题：不要出现「失去了什么、换来了什么」「怎么评价」「有什么取舍」这类要写一段话的题目；',
   '   - 必须一句话能答，答错能立刻指出错在哪。',
-  '5. 禁止复述题（「这段讲了什么」「总结一下」）和泛泛而谈（「还有别的吗」）。',
-  '6. 用用户提问的语言。',
-  '7. 只输出 JSON，不要解释、不要代码块：',
-  '{"questions":[{"kind":"check","text":"..."},{"kind":"extend","text":"..."},{"kind":"extend","text":"..."}],"quizzes":["...","...","..."]}',
+  '5. wonders 一共 3 条：猜用户可能不知道哪些词。从这条回答里挑出 3 个用户可能不懂的说法（名词、缩写、工具名、流程名等），用「我想知道xxxx是什么」「xxxx的流程是什么给我介绍一下」「xxx是怎么做到的」这三种句式各写一条，三条各问一个不同的点；',
+  '   - 每条不超过 35 个汉字，xxxx 要换成回答里出现过的具体词；',
+  '   - 不要问回答里已经讲清楚的，不要和 questions 重复，也不要引入回答之外的概念。',
+  '6. 禁止复述题（「这段讲了什么」「总结一下」）和泛泛而谈（「还有别的吗」）。',
+  '7. 用用户提问的语言。',
+  '8. 只输出 JSON，不要解释、不要代码块：',
+  '{"questions":[{"kind":"check","text":"..."},{"kind":"extend","text":"..."},{"kind":"extend","text":"..."}],"quizzes":["...","...","..."],"wonders":["...","...","..."]}',
 ].join('\n')
 
 const QUIZ_PROMPT = [
@@ -414,7 +417,7 @@ export function extractTurn(events, turn) {
 
 /** 模型可能把 JSON 包在代码块或解释里，只取最外层对象。 */
 export function parseQuestions(text) {
-  const empty = { items: [], quizzes: [] }
+  const empty = { items: [], quizzes: [], wonders: [] }
   const start = text.indexOf('{')
   const end = text.lastIndexOf('}')
   if (start < 0 || end <= start) return empty
@@ -441,7 +444,16 @@ export function parseQuestions(text) {
     quizzes.push(line)
     if (quizzes.length >= 3) break
   }
-  return { items: out, quizzes }
+  const rawWonders = Array.isArray(parsed?.wonders) ? parsed.wonders : []
+  const wonders = []
+  for (const candidate of rawWonders) {
+    const line = oneLine(String(candidate ?? '')).replace(/^["'「]+|["'」]+$/gu, '')
+    if (line.length < 4 || line.length > 80) continue
+    if (wonders.includes(line)) continue
+    wonders.push(line)
+    if (wonders.length >= 3) break
+  }
+  return { items: out, quizzes, wonders }
 }
 
 /** sessionId:turn → 已生成的问题。纯内存，进程重启后重新生成即可。 */
@@ -476,9 +488,9 @@ async function collectSuggestionText(llm, options) {
 /** One non-streaming model round trip: the JSON is only usable once it is complete. */
 async function generateSuggestions(ctx, body, question, answer) {
   const llm = typeof ctx.get === 'function' ? ctx.get('llm') : undefined
-  if (llm === undefined || typeof llm.stream !== 'function') return []
+  if (llm === undefined || typeof llm.stream !== 'function') return { items: [], quizzes: [], wonders: [] }
   const selection = resolveModel(ctx, body)
-  if (selection === null) return []
+  if (selection === null) return { items: [], quizzes: [], wonders: [] }
   const abort = new AbortController()
   const timer = setTimeout(() => abort.abort(), SUGGEST_TIMEOUT_MS)
   const started = Date.now()
@@ -513,6 +525,7 @@ async function generateSuggestions(ctx, body, question, answer) {
     trace('suggest-done', {
       count: parsed.items.length,
       quizzes: parsed.quizzes.length,
+      wonders: parsed.wonders.length,
       chars: text.length,
       finish: result.finish,
       effort,
@@ -523,7 +536,7 @@ async function generateSuggestions(ctx, body, question, answer) {
     return parsed
   } catch (error) {
     trace('suggest-error', { message: String(error?.message ?? error), ms: Date.now() - started })
-    return { items: [], quizzes: [] }
+    return { items: [], quizzes: [], wonders: [] }
   } finally {
     clearTimeout(timer)
   }
@@ -537,26 +550,26 @@ async function handleSuggest(ctx, request) {
   if (sessionId.length === 0 || !Number.isFinite(turn) || turn < 1) {
     return jsonResponse(400, { error: 'missing sessionId or turn' })
   }
-  if (readSettings().suggestions === false) return jsonResponse(200, { items: [] })
+  if (readSettings().suggestions === false) return jsonResponse(200, { items: [], quizzes: [], wonders: [] })
 
   const key = `${sessionId}:${turn}`
   const cached = suggestCache.get(key)
   if (cached !== undefined) return jsonResponse(200, cached)
 
   const query = typeof ctx.get === 'function' ? ctx.get('sessionQuery') : undefined
-  if (query === undefined || typeof query.readSession !== 'function') return jsonResponse(200, { items: [] })
+  if (query === undefined || typeof query.readSession !== 'function') return jsonResponse(200, { items: [], quizzes: [], wonders: [] })
   let events = []
   try {
     const snapshot = await query.readSession(sessionId)
     events = Array.isArray(snapshot?.events) ? snapshot.events : []
   } catch {
-    return jsonResponse(200, { items: [] })
+    return jsonResponse(200, { items: [], quizzes: [], wonders: [] })
   }
   // 只有最后完成的一轮现生成；更早的轮次只在缓存命中时显示，免得滚历史把模型调爆。
-  if (lastTurnOf(events) !== turn) return jsonResponse(200, { items: [] })
+  if (lastTurnOf(events) !== turn) return jsonResponse(200, { items: [], quizzes: [], wonders: [] })
 
   const { question, answer } = extractTurn(events, turn)
-  if (answer.length < MIN_SUGGEST_ANSWER) return jsonResponse(200, { items: [] })
+  if (answer.length < MIN_SUGGEST_ANSWER) return jsonResponse(200, { items: [], quizzes: [], wonders: [] })
 
   let pending = suggestInflight.get(key)
   if (pending === undefined) {
@@ -565,8 +578,10 @@ async function handleSuggest(ctx, request) {
     suggestInflight.set(key, pending)
   }
   const result = await pending
-  if (result.items.length === 0 && result.quizzes.length === 0) return jsonResponse(200, { items: [] })
-  const payload = { items: result.items, answer, quizzes: result.quizzes }
+  if (result.items.length === 0 && result.quizzes.length === 0 && result.wonders.length === 0) {
+    return jsonResponse(200, { items: [], quizzes: [], wonders: [] })
+  }
+  const payload = { items: result.items, answer, quizzes: result.quizzes, wonders: result.wonders }
   rememberSuggestions(key, payload)
   return jsonResponse(200, payload)
 }

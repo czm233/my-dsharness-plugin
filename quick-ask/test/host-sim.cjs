@@ -269,14 +269,16 @@ async function main() {
   check('extractTurn: goal injection is not the question', !secondTurn.answer.includes('目标续轮'))
   check('lastTurnOf', mod.lastTurnOf([...beforeTurn, ...afterTurn]) === 2)
 
-  const parsed = mod.parseQuestions('说明如下：\n```json\n{"questions":[{"kind":"check","text":"那 X 为什么不是 Y？"},{"kind":"extend","text":"如果换成 Z 会怎样？"},{"kind":"extend","text":"那 X 为什么不是 Y？"},{"kind":"extend","text":"短"},{"kind":"extend","text":"这里到底要不要先做 A 再做 B 再回来做 C？"}],"quizzes":["用自己的话说清它为什么这么设计？","它依赖哪个前提？","什么情况下就不成立？"]}\n```')
+  const parsed = mod.parseQuestions('说明如下：\n```json\n{"questions":[{"kind":"check","text":"那 X 为什么不是 Y？"},{"kind":"extend","text":"如果换成 Z 会怎样？"},{"kind":"extend","text":"那 X 为什么不是 Y？"},{"kind":"extend","text":"短"},{"kind":"extend","text":"这里到底要不要先做 A 再做 B 再回来做 C？"}],"quizzes":["用自己的话说清它为什么这么设计？","它依赖哪个前提？","什么情况下就不成立？"],"wonders":["我想知道 X 是什么？","X 的流程是什么给我介绍一下","X 是怎么做到的？"]}\n```')
   check('parseQuestions: fence and chatter tolerated', parsed.items.length === 3, JSON.stringify(parsed))
   check('parseQuestions: check kept first', parsed.items[0].kind === 'check' && parsed.items[0].text === '那 X 为什么不是 Y？', JSON.stringify(parsed))
   check('parseQuestions: duplicates dropped', parsed.items.filter((entry) => entry.text === '那 X 为什么不是 Y？').length === 1)
   check('parseQuestions: three quizzes kept', parsed.quizzes.length === 3 && parsed.quizzes[0] === '用自己的话说清它为什么这么设计？', JSON.stringify(parsed.quizzes))
+  check('parseQuestions: three wonders kept', parsed.wonders.length === 3 && parsed.wonders[0] === '我想知道 X 是什么？', JSON.stringify(parsed.wonders))
   const loneQuiz = mod.parseQuestions('{"quiz":"旧格式的一道题？"}')
   check('parseQuestions: a lone quiz string still accepted', loneQuiz.quizzes.length === 1 && loneQuiz.quizzes[0] === '旧格式的一道题？', JSON.stringify(loneQuiz.quizzes))
-  check('parseQuestions: garbage yields empty', mod.parseQuestions('no json here').items.length === 0)
+  check('parseQuestions: missing wonders default to empty', Array.isArray(loneQuiz.wonders) && loneQuiz.wonders.length === 0)
+  check('parseQuestions: garbage yields empty', mod.parseQuestions('no json here').items.length === 0 && mod.parseQuestions('no json here').wonders.length === 0)
 
   const longAnswer = '这是一段足够长的回答，用来触发追问建议。'.repeat(12)
   check('fixture answer is long enough', longAnswer.length >= 200)
@@ -286,7 +288,7 @@ async function main() {
     { type: 'assistant/message', surfaceOp: 'append', data: { message: { role: 'assistant', content: [{ type: 'text', text: longAnswer }] } } },
     { type: 'turn/end', data: { turn: 1 } },
   ]
-  const suggestJson = '{"questions":[{"kind":"check","text":"那 A 为什么不是 B？"},{"kind":"extend","text":"如果 C 不成立会怎样？"},{"kind":"extend","text":"这个怎么落地？"}],"quizzes":["用自己的话说清它为什么这么设计？","它依赖哪个前提？","什么情况下就不成立？"]}'
+  const suggestJson = '{"questions":[{"kind":"check","text":"那 A 为什么不是 B？"},{"kind":"extend","text":"如果 C 不成立会怎样？"},{"kind":"extend","text":"这个怎么落地？"}],"quizzes":["用自己的话说清它为什么这么设计？","它依赖哪个前提？","什么情况下就不成立？"],"wonders":["我想知道状态隔离是什么","状态隔离的流程是什么给我介绍一下","它是怎么做到的"]}'
   const suggestCtx = makeContext({ sessionQuery: { async readSession() { return { events: oneTurn } } }, llmText: suggestJson })
   mod.apply(suggestCtx.ctx)
   check('suggest route registered', suggestCtx.routes.has('/api/quick-ask/suggest'))
@@ -299,6 +301,7 @@ async function main() {
   check('suggest keeps the kinds', askedBody.items[0].kind === 'check' && askedBody.items[1].kind === 'extend', JSON.stringify(askedBody))
   check('suggest returns the answer for quoting', typeof askedBody.answer === 'string' && askedBody.answer.includes('足够长'), String(askedBody.answer?.length))
   check('suggest returns three quizzes', askedBody.quizzes?.length === 3 && askedBody.quizzes[0] === '用自己的话说清它为什么这么设计？', JSON.stringify(askedBody.quizzes))
+  check('suggest returns three wonders', askedBody.wonders?.length === 3 && askedBody.wonders[0] === '我想知道状态隔离是什么', JSON.stringify(askedBody.wonders))
   const suggestUpstream = suggestCtx.streamed.at(-1)
   check('suggest prompt carries the question', suggestUpstream.messages[0].content[0].text.includes('第一问'))
   check('suggest prompt carries the answer', suggestUpstream.messages[0].content[0].text.includes('足够长'))
@@ -306,6 +309,8 @@ async function main() {
   check('suggest budget leaves room for thinking', suggestUpstream.maxTokens <= 2000, String(suggestUpstream.maxTokens))
   check('suggest bans essay questions', suggestUpstream.messages[0].content[0].text.includes('禁止评价题和论文题'))
   check('suggest asks for exactly three quizzes', suggestUpstream.messages[0].content[0].text.includes('quizzes 一共 3 道检验题'))
+  check('suggest asks for exactly three wonders', suggestUpstream.messages[0].content[0].text.includes('wonders 一共 3 条'))
+  check('suggest wonders use the 我想知道 patterns', suggestUpstream.messages[0].content[0].text.includes('我想知道xxxx是什么'))
 
   const callsAfterFirst = suggestCtx.streamed.length
   const again = await callRoute(suggestCtx.routes, '/api/quick-ask/suggest', 'POST', {
@@ -315,6 +320,7 @@ async function main() {
   check('suggest cache hits the same turn', againBody.items?.length === 3)
   check('suggest cache still returns the answer', typeof againBody.answer === 'string' && againBody.answer.includes('足够长'))
   check('suggest cache still returns the quizzes', againBody.quizzes?.length === 3, JSON.stringify(againBody.quizzes))
+  check('suggest cache still returns the wonders', againBody.wonders?.length === 3, JSON.stringify(againBody.wonders))
   check('suggest cache avoids a second model call', suggestCtx.streamed.length === callsAfterFirst)
 
   // 不声明 low 档的模型：自动退回默认档重试一次。
@@ -345,6 +351,7 @@ async function main() {
       && fallbackSeen[1].reasoningEffort === undefined,
     JSON.stringify(fallbackSeen.map((o) => o.reasoningEffort)))
   check('the fallback still yields the questions', fallbackBody.items?.length === 3, JSON.stringify(fallbackBody))
+  check('the fallback also yields the wonders', fallbackBody.wonders?.length === 3, JSON.stringify(fallbackBody.wonders))
 
   const shortCtx = makeContext({
     sessionQuery: {

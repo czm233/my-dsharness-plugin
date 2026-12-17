@@ -58,6 +58,7 @@ window.__ModuleLoader__.load({
       'suggest.extend': '继续深挖',
       'suggest.loading': '出题中…',
       'quiz.title': '你知道吗',
+      'wonder.title': '我想知道',
       'quiz.card': '自测',
       'settings.nav': '临时提问',
       'settings.provider': '渠道',
@@ -89,6 +90,7 @@ window.__ModuleLoader__.load({
       'suggest.extend': 'Go deeper',
       'suggest.loading': 'Writing questions…',
       'quiz.title': 'Do you know',
+      'wonder.title': 'I wonder',
       'quiz.card': 'Self-check',
       'settings.nav': 'Quick ask',
       'settings.provider': 'Provider',
@@ -461,11 +463,23 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** 「接着问」：引用上一轮回答当上下文，但界面上只显示用户问的那一句。 */
+    /** 「我想知道」：引用上一轮回答当上下文，但界面上只显示用户问的那一句。 */
     function askSuggestion(ctx, sessionId, answer, text) {
       openCard(ctx, sessionId, answer, '', 'quote', true)
       patchCard(sessionId, { draft: text })
       return send(sessionId)
+    }
+
+    /** 「接着问」：把问句放进主输入框，不发送；已有草稿就接在后面。 */
+    function suggestionDraft(current, text) {
+      const base = typeof current === 'string' ? current.replace(/\s+$/u, '') : ''
+      return base.length === 0 ? text : `${base}\n${text}`
+    }
+
+    function pasteSuggestion(inputActions, current, text) {
+      if (inputActions === undefined || inputActions === null || typeof inputActions.setDraft !== 'function') return false
+      inputActions.setDraft(suggestionDraft(current, text))
+      return true
     }
 
     /** The quote row itself is the control: click anywhere but × to fold the context out. */
@@ -845,6 +859,9 @@ window.__ModuleLoader__.load({
         : (typeof location?.sessionId === 'string' ? location.sessionId : undefined)
       const ctx = props.ctx
       const t = props.t
+      const inputDraft = typeof props.useInput === 'function'
+        ? props.useInput((snapshot) => (typeof snapshot?.draft === 'string' ? snapshot.draft : ''))
+        : ''
       // 只有最后一轮才显示追问：其它轮次不请求，也免得开个老会话像一群东西在加载。
       const lastTurn = typeof props.useChat === 'function'
         ? props.useChat((snapshot) => {
@@ -890,12 +907,16 @@ window.__ModuleLoader__.load({
             const quizzes = Array.isArray(value?.quizzes)
               ? value.quizzes.filter((quiz) => typeof quiz === 'string' && quiz.length > 0)
               : []
-            trail('suggest-ready', { turn: turnNo, count: items.length, quizzes: quizzes.length })
-            if (items.length === 0 && quizzes.length === 0) { setState({ kind: 'empty' }); return }
+            const wonders = Array.isArray(value?.wonders)
+              ? value.wonders.filter((wonder) => typeof wonder === 'string' && wonder.length > 0)
+              : []
+            trail('suggest-ready', { turn: turnNo, count: items.length, quizzes: quizzes.length, wonders: wonders.length })
+            if (items.length === 0 && quizzes.length === 0 && wonders.length === 0) { setState({ kind: 'empty' }); return }
             setState({
               kind: 'ready',
               items,
               quizzes,
+              wonders,
               answer: typeof value?.answer === 'string' ? value.answer : '',
             })
           })
@@ -910,6 +931,9 @@ window.__ModuleLoader__.load({
       }
       if (state.kind !== 'ready' || state.answer.length === 0) return null
       const ask = (text) => { void askSuggestion(ctx, sessionId, state.answer, text) }
+      const paste = (text) => {
+        if (pasteSuggestion(props.inputActions, inputDraft, text)) trail('suggest-paste', { chars: text.length })
+      }
       return h('div', { className: 'qa_sgBox', 'data-quick-ask-suggest': String(turnNo) },
         state.items.length === 0 ? null : h('div', { className: 'qa_sgRow' },
           h('span', { className: 'qa_sgHint' }, t('suggest.title')),
@@ -919,7 +943,7 @@ window.__ModuleLoader__.load({
             className: 'qa_sgChip',
             'data-kind': item.kind,
             title: item.kind === 'check' ? t('suggest.check') : t('suggest.extend'),
-            onClick: () => { ask(item.text) },
+            onClick: () => { paste(item.text) },
           }, item.text))),
         state.quizzes.length === 0 ? null : h('div', { className: 'qa_sgRow' },
           h('span', { className: 'qa_sgHint' }, t('quiz.title')),
@@ -929,7 +953,16 @@ window.__ModuleLoader__.load({
             className: 'qa_sgChip qa_sgQuiz',
             title: quiz,
             onClick: () => { openQuiz(ctx, sessionId, state.answer, quiz) },
-          }, quiz))))
+          }, quiz))),
+        state.wonders.length === 0 ? null : h('div', { className: 'qa_sgRow' },
+          h('span', { className: 'qa_sgHint' }, t('wonder.title')),
+          state.wonders.map((wonder, index) => h('button', {
+            key: `w${index}`,
+            type: 'button',
+            className: 'qa_sgChip qa_sgWonder',
+            title: wonder,
+            onClick: () => { ask(wonder) },
+          }, wonder))))
     }
 
     function QuickAskCard({ ctx, t }) {
@@ -1289,7 +1322,7 @@ window.__ModuleLoader__.load({
           order: 60,
           locale: NS,
           inject: () => ({}),
-        }, (props) => h(SuggestionTail, { ctx, t: props.t, turn: props.turn, sessionId: props.sessionId, useChat: props.useChat })))
+        }, (props) => h(SuggestionTail, { ctx, t: props.t, turn: props.turn, sessionId: props.sessionId, useChat: props.useChat, useInput: props.useInput, inputActions: props.inputActions })))
 
         try {
           ctx.inject(['contextMenus'], (scope) => {
@@ -1348,7 +1381,7 @@ window.__ModuleLoader__.load({
         console.log(LOG, 'registered')
       },
     }
-    api.__test = { openCard, closeCard, openSessionCard, openQuiz, askSuggestion, conversationOnScreen, send, patchCard, snapshot, renderMarkdown, resolveSessionModel, pillPlacement, triggerContext, messageContext }
+    api.__test = { openCard, closeCard, openSessionCard, openQuiz, askSuggestion, suggestionDraft, pasteSuggestion, conversationOnScreen, send, patchCard, snapshot, renderMarkdown, resolveSessionModel, pillPlacement, triggerContext, messageContext }
     return api
   },
 })

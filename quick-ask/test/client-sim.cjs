@@ -225,6 +225,10 @@ async function main() {
     && tailSlot.entry.name === 'conversation.chat.turnTail'
     && tailSlot.entry.order === 60)
   const tailWrapper = tailSlot.component({ turn: undefined, sessionId: undefined, t: (key) => key })
+  const looseActions = { setDraft() {} }
+  const forwardedTail = tailSlot.component({ turn: undefined, sessionId: undefined, t: (key) => key, useInput: () => '', inputActions: looseActions })
+  check('turn tail receives the composer input actions', forwardedTail.props.inputActions === looseActions
+    && typeof forwardedTail.props.useInput === 'function')
   const tailRendered = typeof tailWrapper?.tag === 'function' ? tailWrapper.tag(tailWrapper.props) : tailWrapper
   check('suggestion tail renders nothing without a turn', tailRendered === null)
   check('quiz row keeps its 你知道吗 label', SOURCE.includes("t('quiz.title')"))
@@ -408,7 +412,7 @@ async function main() {
   mod.__test.closeCard('s1')
   check('closing drops the thread', mod.__test.snapshot().cards.get('s1') === undefined)
 
-  // ---- 「接着问」：引用只喂给模型，不在浮窗里显示出来 ---------------------
+  // ---- 「我想知道」：引用只喂给模型，不在浮窗里显示出来 -------------------
   const suggestedBody = [
     JSON.stringify({ type: 'delta', text: '因为那是上一轮。' }),
     JSON.stringify({ type: 'done' }),
@@ -437,6 +441,18 @@ async function main() {
   check('suggestion ask shows the question bubble without a quote block', textOf(suggestedTree).includes('为什么说这样算修好？')
     && !textOf(suggestedTree).includes('“'))
   mod.__test.closeCard('s1')
+
+  // ---- 「接着问」：把问句塞进主输入框，不发送 -----------------------------
+  const beforePaste = lastAskBody
+  const drafts = []
+  const composer = { setDraft: (text) => drafts.push(text) }
+  check('a suggestion goes into an empty composer', mod.__test.pasteSuggestion(composer, '', '为什么说这样算修好？') === true
+    && drafts.at(-1) === '为什么说这样算修好？')
+  check('a suggestion appends to an existing draft', mod.__test.pasteSuggestion(composer, '已经在写的草稿\n', '另一句问题？') === true
+    && drafts.at(-1) === '已经在写的草稿\n另一句问题？')
+  check('pasting a suggestion does not send it', lastAskBody === beforePaste)
+  check('pasting a suggestion without input actions is a no-op', mod.__test.pasteSuggestion(undefined, '', 'x') === false)
+  check('the third row is 我想知道', SOURCE.includes("t('wonder.title')") && SOURCE.includes('qa_sgWonder'))
 
   // ---- whole-session mode -------------------------------------------------
   menuItems[0].run()
