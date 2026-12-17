@@ -56,6 +56,7 @@ window.__ModuleLoader__.load({
       'suggest.title': '接着问',
       'suggest.check': '你可能漏了这一环',
       'suggest.extend': '继续深挖',
+      'suggest.loading': '出题中…',
       'quiz.title': '你知道吗',
       'quiz.card': '自测',
       'settings.nav': '临时提问',
@@ -81,6 +82,7 @@ window.__ModuleLoader__.load({
       'suggest.title': 'Ask next',
       'suggest.check': 'You may have missed this',
       'suggest.extend': 'Go deeper',
+      'suggest.loading': 'Writing questions…',
       'quiz.title': 'Do you know',
       'quiz.card': 'Self-check',
       'settings.nav': 'Quick ask',
@@ -186,6 +188,7 @@ window.__ModuleLoader__.load({
 .qa_sgChip:hover{border-color:var(--dsw-alias-state-business-primary,#4d6bfe);color:var(--dsw-alias-label-primary)}
 .qa_sgChip[data-kind="check"]{border-style:dashed}
 .qa_sgBox{display:flex;flex-direction:column;gap:2px}
+.qa_sgLoading{opacity:.7;font-size:12px}
 .qa_sgQuiz{border-style:dashed;font-weight:500;max-width:100%}
 `
 
@@ -815,11 +818,25 @@ window.__ModuleLoader__.load({
         : (typeof location?.sessionId === 'string' ? location.sessionId : undefined)
       const ctx = props.ctx
       const t = props.t
-      const [state, setState] = useState({ kind: 'idle' })
+      // 只有最后一轮才显示追问：其它轮次不请求，也免得开个老会话像一群东西在加载。
+      const lastTurn = typeof props.useChat === 'function'
+        ? props.useChat((snapshot) => {
+            const order = snapshot?.timeline?.turnOrder
+            return Array.isArray(order) && order.length > 0 ? order[order.length - 1] : null
+          })
+        : null
+      const isLatest = lastTurn === null || lastTurn === undefined || lastTurn === turnNo
+      // 最后一轮的初值就是「出题中」：第一帧就有占位，命中缓存也只会闪一下。
+      const [state, setState] = useState({ kind: 'loading' })
 
       useEffect(() => {
+        if (!isLatest) {
+          setState((previous) => (previous.kind === 'idle' ? previous : { kind: 'idle' }))
+          return undefined
+        }
         if (typeof sessionId !== 'string' || sessionId === '' || turnNo === undefined) return undefined
         let cancelled = false
+        setState({ kind: 'loading' })
         fetch(SUGGEST_URL, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -844,8 +861,13 @@ window.__ModuleLoader__.load({
           })
           .catch(() => { if (!cancelled) setState({ kind: 'empty' }) })
         return () => { cancelled = true }
-      }, [sessionId, turnNo])
+      }, [sessionId, turnNo, isLatest])
 
+      if (turnNo === undefined || !isLatest) return null
+      if (state.kind === 'loading') {
+        return h('div', { className: 'qa_sgRow', 'data-quick-ask-suggest': String(turnNo), 'data-loading': '' },
+          h('span', { className: 'qa_sgHint qa_sgLoading' }, t('suggest.loading')))
+      }
       if (state.kind !== 'ready' || state.answer.length === 0) return null
       const ask = (text) => {
         openCard(ctx, sessionId, state.answer, '', 'quote')
@@ -1203,7 +1225,7 @@ window.__ModuleLoader__.load({
           order: 60,
           locale: NS,
           inject: () => ({}),
-        }, (props) => h(SuggestionTail, { ctx, t: props.t, turn: props.turn, sessionId: props.sessionId })))
+        }, (props) => h(SuggestionTail, { ctx, t: props.t, turn: props.turn, sessionId: props.sessionId, useChat: props.useChat })))
 
         try {
           ctx.inject(['contextMenus'], (scope) => {

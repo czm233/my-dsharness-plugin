@@ -300,7 +300,8 @@ async function main() {
   const suggestUpstream = suggestCtx.streamed.at(-1)
   check('suggest prompt carries the question', suggestUpstream.messages[0].content[0].text.includes('第一问'))
   check('suggest prompt carries the answer', suggestUpstream.messages[0].content[0].text.includes('足够长'))
-  check('suggest leaves room for a reasoning model', suggestUpstream.maxTokens <= 2000, String(suggestUpstream.maxTokens))
+  check('suggest turns reasoning off (no thinking burn)', suggestUpstream.reasoningEffort === 'off', String(suggestUpstream.reasoningEffort))
+  check('suggest budget is small', suggestUpstream.maxTokens <= 1000, String(suggestUpstream.maxTokens))
   check('suggest bans essay questions', suggestUpstream.messages[0].content[0].text.includes('禁止评价题和论文题'))
 
   const callsAfterFirst = suggestCtx.streamed.length
@@ -312,6 +313,35 @@ async function main() {
   check('suggest cache still returns the answer', typeof againBody.answer === 'string' && againBody.answer.includes('足够长'))
   check('suggest cache still returns the quiz', againBody.quiz === '用自己的话说清它为什么这么设计？', JSON.stringify(againBody.quiz))
   check('suggest cache avoids a second model call', suggestCtx.streamed.length === callsAfterFirst)
+
+  // 不声明 off 档的模型：自动退回默认档重试一次。
+  const fallbackCtx = makeContext({ sessionQuery: { async readSession() { return { events: oneTurn } } }, llmText: suggestJson })
+  const fallbackBase = fallbackCtx.ctx.get('llm')
+  const fallbackSeen = []
+  const originalGet = fallbackCtx.ctx.get
+  fallbackCtx.ctx.get = (name) => {
+    if (name !== 'llm') return originalGet(name)
+    return {
+      stream(options) {
+        fallbackSeen.push(options)
+        if (options.reasoningEffort === 'off') {
+          throw new Error('pi-ai provider "p" model "m" does not support reasoning effort "off"')
+        }
+        return fallbackBase.stream(options)
+      },
+    }
+  }
+  mod.apply(fallbackCtx.ctx)
+  const fallbackResp = await callRoute(fallbackCtx.routes, '/api/quick-ask/suggest', 'POST', {
+    sessionId: 'sug-fallback', turn: 1, session: { provider: 'p', model: 'm' },
+  })
+  const fallbackBody = await fallbackResp.json()
+  check('an effort-less model falls back to the default effort',
+    fallbackSeen.length === 2
+      && fallbackSeen[0].reasoningEffort === 'off'
+      && fallbackSeen[1].reasoningEffort === undefined,
+    JSON.stringify(fallbackSeen.map((o) => o.reasoningEffort)))
+  check('the fallback still yields the questions', fallbackBody.items?.length === 3, JSON.stringify(fallbackBody))
 
   const shortCtx = makeContext({
     sessionQuery: {

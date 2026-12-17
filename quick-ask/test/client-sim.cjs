@@ -229,6 +229,24 @@ async function main() {
   check('suggestion tail renders nothing without a turn', tailRendered === null)
   check('quiz row keeps its 你知道吗 label', SOURCE.includes("t('quiz.title')"))
 
+  // 只有最后一轮显示占位与追问；老轮次靠 Chat 快照的 turnOrder 直接跳过。
+  const snapshotWith = (last) => ({ timeline: { turnOrder: [1, 2, last] } })
+  const latestWrapper = tailSlot.component({
+    turn: { turn: 3 }, sessionId: 's1', t: (key) => key,
+    useChat: (selector) => selector(snapshotWith(3)),
+  })
+  const latestRendered = typeof latestWrapper?.tag === 'function' ? latestWrapper.tag(latestWrapper.props) : latestWrapper
+  const staleWrapper = tailSlot.component({
+    turn: { turn: 2 }, sessionId: 's1', t: (key) => key,
+    useChat: (selector) => selector(snapshotWith(3)),
+  })
+  const staleRendered = typeof staleWrapper?.tag === 'function' ? staleWrapper.tag(staleWrapper.props) : staleWrapper
+  const latestNodes = []
+  walk(latestRendered, (node) => latestNodes.push(node))
+  check('latest turn shows the loading placeholder', textOf(latestRendered).includes('suggest.loading'))
+  check('placeholder is a muted hint, not a chip', latestNodes.some((node) => node.props?.className === 'qa_sgHint qa_sgLoading'))
+  check('an older turn never shows the placeholder', staleRendered === null)
+
   askResponse = () => {
     const body = [
       JSON.stringify({ type: 'delta', text: '先' }),

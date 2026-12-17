@@ -416,6 +416,21 @@ function rememberSuggestions(key, payload) {
   }
 }
 
+/** 追问这么短的输出不许开思考链：推理模型的 max 档会把 1500 token 全用在想上，一分钟也吐不出字。 */
+async function collectSuggestionText(llm, options) {
+  let text = ''
+  let finish = ''
+  const upstream = llm.stream(options)
+  for await (const chunk of upstream) {
+    if (chunk?.type === 'text-delta') text += chunk.text
+    else if (chunk?.type === 'finish') {
+      finish = String(chunk.reason?.kind ?? '')
+      if (chunk.reason?.kind === 'error') throw new Error(chunk.reason?.failure?.message ?? 'model error')
+    }
+  }
+  return { text, finish }
+}
+
 /** One non-streaming model round trip: the JSON is only usable once it is complete. */
 async function generateSuggestions(ctx, body, question, answer) {
   const llm = typeof ctx.get === 'function' ? ctx.get('llm') : undefined
@@ -424,13 +439,12 @@ async function generateSuggestions(ctx, body, question, answer) {
   if (selection === null) return []
   const abort = new AbortController()
   const timer = setTimeout(() => abort.abort(), SUGGEST_TIMEOUT_MS)
+  const started = Date.now()
   try {
-    let text = ''
-    let finish = ''
-    const upstream = llm.stream({
+    const options = {
       provider: selection.provider,
       model: selection.model,
-      maxTokens: 1500,
+      maxTokens: 800,
       messages: [{
         id: randomUUID(),
         role: 'system',
@@ -440,19 +454,30 @@ async function generateSuggestions(ctx, body, question, answer) {
         }],
       }],
       signal: abort.signal,
-    })
-    for await (const chunk of upstream) {
-      if (chunk?.type === 'text-delta') text += chunk.text
-      else if (chunk?.type === 'finish') {
-        finish = String(chunk.reason?.kind ?? '')
-        if (chunk.reason?.kind === 'error') throw new Error(chunk.reason?.failure?.message ?? 'model error')
-      }
     }
+    let result
+    let effort = 'off'
+    try {
+      result = await collectSuggestionText(llm, { ...options, reasoningEffort: 'off' })
+    } catch (error) {
+      // 有的模型不声明 off 档，这种就直接用它的默认档重试一次。
+      if (!/reasoning effort/i.test(String(error?.message ?? error))) throw error
+      effort = 'unset'
+      result = await collectSuggestionText(llm, options)
+    }
+    const text = result.text
     const parsed = parseQuestions(text)
-    trace('suggest-done', { count: parsed.items.length, quiz: parsed.quiz.length > 0, chars: text.length, finish })
+    trace('suggest-done', {
+      count: parsed.items.length,
+      quiz: parsed.quiz.length > 0,
+      chars: text.length,
+      finish: result.finish,
+      effort,
+      ms: Date.now() - started,
+    })
     return parsed
   } catch (error) {
-    trace('suggest-error', { message: String(error?.message ?? error) })
+    trace('suggest-error', { message: String(error?.message ?? error), ms: Date.now() - started })
     return { items: [], quiz: '' }
   } finally {
     clearTimeout(timer)
