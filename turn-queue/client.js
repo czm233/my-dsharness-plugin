@@ -211,11 +211,12 @@ window.__ModuleLoader__.load({
         line-height: 28px;
         white-space: nowrap;
         user-select: none;
-        --tq-pending: #16a34a;
-        --tq-working: #0284c7;
-        --tq-recover: #e11d48;
+        --tq-pending: #22c55e;
+        --tq-working: #0ea5e9;
+        --tq-recover: #f43f5e;
         --tq-inspect: #7c3aed;
-        --tq-suspect: #d97706;
+        --tq-suspect: #f59e0b;
+        --tq-ink: #0b1220;
       }
       body[data-ds-dark-theme] .tqCounts {
         --tq-pending: #4ade80;
@@ -235,8 +236,8 @@ window.__ModuleLoader__.load({
         font-family: inherit;
         font-size: 12px;
         line-height: 20px;
-        color: var(--tq-pending);
-        background: color-mix(in srgb, currentColor 20%, transparent);
+        color: var(--tq-ink);
+        background: var(--tq-tone, var(--tq-pending));
         cursor: pointer;
       }
       /* The counters sit flush: square the corners that touch so the row reads
@@ -251,11 +252,12 @@ window.__ModuleLoader__.load({
       }
       @media (hover: hover) {
         .tqCount:hover {
-          background: color-mix(in srgb, currentColor 32%, transparent);
+          filter: brightness(1.1) saturate(1.05);
         }
       }
       .tqCount[data-open="true"] {
-        background: color-mix(in srgb, currentColor 38%, transparent);
+        filter: brightness(0.92) saturate(1.05);
+        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.25);
       }
       /* Dropdown under a counter: fixed so the header never clips it. */
       .tqMenu {
@@ -303,22 +305,22 @@ window.__ModuleLoader__.load({
         cursor: default;
       }
       .tqCount[data-count="pending"] {
-        color: var(--tq-pending);
+        --tq-tone: var(--tq-pending);
       }
       .tqCount[data-count="working"] {
-        color: var(--tq-working);
+        --tq-tone: var(--tq-working);
       }
       .tqCount[data-count="recover"] {
-        color: var(--tq-recover);
+        --tq-tone: var(--tq-recover);
       }
       .tqCount[data-count="inspect"] {
-        color: var(--tq-inspect);
+        --tq-tone: var(--tq-inspect);
       }
       .tqCountWrap[data-band="suspect"] .tqCount[data-count="inspect"] {
-        color: var(--tq-suspect);
+        --tq-tone: var(--tq-suspect);
       }
       .tqCountWrap[data-band="low"] .tqCount[data-count="inspect"] {
-        color: var(--tq-recover);
+        --tq-tone: var(--tq-recover);
       }
       .tqAlarmItem {
         display: flex;
