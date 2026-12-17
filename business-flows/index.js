@@ -1000,53 +1000,104 @@ const RUN_CONTRACT_ZH = [
   '3. 不要修改、创建或删除项目里的任何文件。',
 ].join('\n')
 
-function buildRunPrompt(options) {
-  const parts = []
-  parts.push(`这是项目管理工具「业务流程」的一次后台运行，目标是产出「${options.templateName}」的第 ${options.version} 版快照。`)
-  parts.push('')
-  parts.push('## 模板指令')
-  parts.push(options.prompt.trim())
-  if (typeof options.previous === 'string' && options.previous.trim() !== '') {
-    parts.push('')
-    parts.push(`## 上一版内容（第 ${options.version - 1} 版）`)
-    parts.push('保持结构与上一版一致；内容按当前代码更新，不要保留已经不存在的东西。')
-    parts.push('')
-    parts.push('````markdown')
-    parts.push(options.previous.trim())
-    parts.push('````')
-  }
-  parts.push(RUN_CONTRACT_ZH)
-  return parts.join('\n')
+/** 设置页里可查看 / 可修改的两条 prompt 模板。占位符用双花括号。 */
+const RUN_TEMPLATE = [
+  '这是项目管理工具「业务流程」的一次后台运行，目标是产出「{{templateName}}」的第 {{version}} 版快照。',
+  '',
+  '## 模板指令',
+  '{{prompt}}{{previous}}',
+  RUN_CONTRACT_ZH,
+].join('\n')
+
+const DISTILL_TEMPLATE = [
+  '你是「业务流程」插件的模板提炼助手。下面是一条用户已经修改并认可的快照，它来自一次真实对话。',
+  '',
+  '## 快照内容',
+  '{{body}}{{question}}',
+  '',
+  '## 任务',
+  '把这条快照提炼成一份**可重复使用**的指令：以后在任何项目里执行它，不需要再经过多轮对话，就能直接得到同样格式、同样详细程度、同样视角的结果。要求：',
+  '- 写清楚要做什么、从什么角度读项目、输出什么结构、颗粒度多大；',
+  '- 保留快照里体现出来的格式约定（标题层级、图、表格、步骤数上限等）；',
+  '- 用一个 ```markdown 代码块原样附上这条快照作为范例，并在代码块前一句说明「照着范例的格式与详细程度输出」；',
+  '- 不要写具体某一次的内容细节，要写成对任何项目都成立的指令；',
+  '- 中文书写，400 字以内（范例不计入）。',
+  '',
+  '## 输出格式',
+  '严格按下面格式输出，标记之外不要写任何内容：',
+  TPL_OPEN,
+  'name: （不超过 20 字的中文名字，能看出这份模板产出什么）',
+  '---',
+  '（模板指令正文，Markdown）',
+  TPL_CLOSE,
+].join('\n')
+
+const PROMPT_DEFAULTS = { run: RUN_TEMPLATE, distill: DISTILL_TEMPLATE }
+const MAX_PROMPT = 40000
+
+function promptSettingsFile() {
+  return path.join(legacyRoot(), 'prompt-settings.json')
 }
 
-function buildDistillPrompt(options) {
-  const parts = []
-  parts.push('你是「业务流程」插件的模板提炼助手。下面是一条用户已经修改并认可的快照，它来自一次真实对话。')
-  parts.push('')
-  parts.push('## 快照内容')
-  parts.push(options.body.trim().slice(0, LIMITS.answerMax))
-  if (typeof options.question === 'string' && options.question.trim() !== '') {
-    parts.push('')
-    parts.push('## 当时的提问')
-    parts.push(options.question.trim().slice(0, LIMITS.questionMax))
+function readPromptSettings() {
+  let stored = {}
+  try {
+    const parsed = JSON.parse(fs.readFileSync(promptSettingsFile(), 'utf8'))
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) stored = parsed
+  } catch { /* missing file is the normal case */ }
+  const out = {}
+  for (const key of Object.keys(PROMPT_DEFAULTS)) {
+    const value = stored[key]
+    out[key] = typeof value === 'string' && value.trim() !== '' ? value : PROMPT_DEFAULTS[key]
   }
-  parts.push('')
-  parts.push('## 任务')
-  parts.push('把这条快照提炼成一份**可重复使用**的指令：以后在任何项目里执行它，不需要再经过多轮对话，就能直接得到同样格式、同样详细程度、同样视角的结果。要求：')
-  parts.push('- 写清楚要做什么、从什么角度读项目、输出什么结构、颗粒度多大；')
-  parts.push('- 保留快照里体现出来的格式约定（标题层级、图、表格、步骤数上限等）；')
-  parts.push('- 用一个 ```markdown 代码块原样附上这条快照作为范例，并在代码块前一句说明「照着范例的格式与详细程度输出」；')
-  parts.push('- 不要写具体某一次的内容细节，要写成对任何项目都成立的指令；')
-  parts.push('- 中文书写，400 字以内（范例不计入）。')
-  parts.push('')
-  parts.push('## 输出格式')
-  parts.push('严格按下面格式输出，标记之外不要写任何内容：')
-  parts.push(TPL_OPEN)
-  parts.push('name: （不超过 20 字的中文名字，能看出这份模板产出什么）')
-  parts.push('---')
-  parts.push('（模板指令正文，Markdown）')
-  parts.push(TPL_CLOSE)
-  return parts.join('\n')
+  return out
+}
+
+function writePromptSettings(input) {
+  if (input === null || typeof input !== 'object' || Array.isArray(input)) throw new Error('prompts must be an object')
+  const next = readPromptSettings()
+  for (const key of Object.keys(PROMPT_DEFAULTS)) {
+    if (!(key in input)) continue
+    if (typeof input[key] !== 'string') throw new Error('prompts.' + key + ' must be a string')
+    const text = input[key].trim()
+    next[key] = text.length > 0 ? text.slice(0, MAX_PROMPT) : PROMPT_DEFAULTS[key]
+  }
+  const file = promptSettingsFile()
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const tmp = file + '.tmp'
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', 'utf8')
+  fs.renameSync(tmp, file)
+  return next
+}
+
+function renderPromptTemplate(template, vars) {
+  return String(template).replace(/\{\{([a-zA-Z0-9_]+)\}\}/g, (all, key) => (
+    Object.prototype.hasOwnProperty.call(vars, key) ? String(vars[key]) : all
+  ))
+}
+
+function buildRunPrompt(options, prompts = readPromptSettings()) {
+  let previous = ''
+  if (typeof options.previous === 'string' && options.previous.trim() !== '') {
+    previous = ['', `## 上一版内容（第 ${options.version - 1} 版）`, '保持结构与上一版一致；内容按当前代码更新，不要保留已经不存在的东西。', '', '````markdown', options.previous.trim(), '````'].join('\n')
+  }
+  return renderPromptTemplate(prompts.run, {
+    templateName: options.templateName,
+    version: options.version,
+    prompt: options.prompt.trim(),
+    previous,
+  })
+}
+
+function buildDistillPrompt(options, prompts = readPromptSettings()) {
+  let question = ''
+  if (typeof options.question === 'string' && options.question.trim() !== '') {
+    question = `\n\n## 当时的提问\n${options.question.trim().slice(0, LIMITS.questionMax)}`
+  }
+  return renderPromptTemplate(prompts.distill, {
+    body: options.body.trim().slice(0, LIMITS.answerMax),
+    question,
+  })
 }
 
 /** Text between the first open and last close marker, or '' when absent. */
@@ -1151,7 +1202,27 @@ export async function _migrateStorageForTests(readCwd) {
 }
 
 /** Test seams for the run/schedule machinery (never used by the UI). */
-export const _internal = { lineDiff, deltaSummary, buildRunPrompt, buildDistillPrompt, parseMarker, stripMarkerLine, gitSignature, betweenMarkers, cronMatches }
+export const _internal = {
+  lineDiff, deltaSummary, buildRunPrompt, buildDistillPrompt, parseMarker, stripMarkerLine, gitSignature, betweenMarkers, cronMatches,
+  renderPromptTemplate, readPromptSettings, writePromptSettings, promptDefaults: PROMPT_DEFAULTS,
+}
+
+async function servePromptSettings(request) {
+  try {
+    if (request.method === 'GET') {
+      return Response.json({ prompts: readPromptSettings(), defaults: PROMPT_DEFAULTS })
+    }
+    if (request.method === 'POST') {
+      let body
+      try { body = await request.json() } catch { return Response.json({ error: 'invalid json' }, { status: 400 }) }
+      const prompts = writePromptSettings(body?.prompts ?? body)
+      return Response.json({ prompts })
+    }
+    return Response.json({ error: 'method not allowed' }, { status: 405 })
+  } catch (error) {
+    return Response.json({ error: String(error?.message ?? error) }, { status: 400 })
+  }
+}
 
 async function openFor(payload) {
   const raw = String(payload.path ?? '').trim()
@@ -1189,6 +1260,12 @@ export function apply(ctx) {
           methods: ['GET'],
           requestBody: 'buffered',
           fetch: (request) => serveAsset(request),
+        }),
+        child.connection.fetch.register({
+          path: '/api/business-flows/prompts',
+          methods: ['GET', 'POST'],
+          requestBody: 'buffered',
+          fetch: (request) => servePromptSettings(request),
         }),
       ]
       return () => {

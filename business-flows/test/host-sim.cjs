@@ -181,6 +181,25 @@ async function main() {
   result = await rpc({ action: 'assets', sessionId: SESSION_ID, id: snapId, names: ['截图-测试.png', '不存在.png'] })
   ok(result.ok === true && Object.keys(result.value.images).length === 1, 'assets returns only present images')
 
+  // ---- 3.5 prompt settings: read / write / placeholders ----
+  const promptRoute = routes.get('GET /api/business-flows/prompts')
+  ok(promptRoute !== undefined, 'prompt settings route registered')
+  const promptUrl = 'http://PLACEHOLDER.example.com/api/business-flows/prompts'
+  const promptGet = await (await promptRoute.fetch(new Request(promptUrl, { method: 'GET' }))).json()
+  ok(typeof promptGet.prompts.run === 'string' && promptGet.prompts.run.includes('{{prompt}}'), 'prompt settings expose the run prompt')
+  ok(typeof promptGet.prompts.distill === 'string' && promptGet.prompts.distill.includes('{{body}}'), 'prompt settings expose the distill prompt')
+  ok(promptGet.defaults.run === promptGet.prompts.run && promptGet.defaults.distill === promptGet.prompts.distill, 'prompt settings expose the defaults')
+  const promptPosted = await (await promptRoute.fetch(new Request(promptUrl, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ prompts: {
+      run: 'CUSTOM_RUN {{templateName}}|{{version}}|{{prompt}}|{{previous}}',
+      distill: 'CUSTOM_DISTILL {{body}}|{{question}}',
+    } }),
+  }))).json()
+  ok(promptPosted.prompts.run.startsWith('CUSTOM_RUN '), 'prompt settings save the custom run prompt')
+  ok(promptPosted.prompts.distill.startsWith('CUSTOM_DISTILL '), 'prompt settings save the custom distill prompt')
+
   // ---- 4. distill: snapshot → template ----
   nextRunAnswer = [
     '<<<BFC-TEMPLATE>>>',
@@ -200,6 +219,9 @@ async function main() {
   ok(result.value.template.prompt.startsWith('读 src/auth'), 'distilled prompt body')
   ok(runs.length === 1, 'distill used exactly one session')
   ok(runs[0].cwd === PROJECT, `run used the project cwd, got ${runs[0].cwd}`)
+  const distillMessage = agents.get(runs[0].id)?.message?.content?.[0]?.text ?? ''
+  ok(distillMessage.startsWith('CUSTOM_DISTILL '), 'the custom distill prompt reaches the model')
+  ok(distillMessage.includes('手写内容'), 'the custom distill prompt still carries the snapshot body')
 
   result = await rpc({ action: 'list', sessionId: SESSION_ID })
   const tplRow = result.value.templates.find((item) => item.id === templateId)
@@ -224,6 +246,17 @@ async function main() {
   let row = await waitVersion(2)
   ok(row !== null, 'v2 landed')
   ok(row.last?.status === 'ok', `v2 ok, got ${JSON.stringify(row.last)}`)
+  const runMessage = agents.get(runs.at(-1).id)?.message?.content?.[0]?.text ?? ''
+  ok(runMessage.startsWith('CUSTOM_RUN '), 'the custom run prompt reaches the model')
+  ok(runMessage.includes('登录流程梳理'), 'the custom run prompt still carries the template name')
+  ok(runMessage.includes('读 src/auth'), 'the custom run prompt still carries the template instruction')
+
+  const promptReset = await (await promptRoute.fetch(new Request(promptUrl, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ prompts: { run: '', distill: '' } }),
+  }))).json()
+  ok(promptReset.prompts.run === promptGet.defaults.run && promptReset.prompts.distill === promptGet.defaults.distill, 'blank prompts fall back to defaults')
 
   nextRunAnswer = '<<<BFC-SNAPSHOT>>>\n# 登录流程\n\n一、输入账号\n二、校验\n三、下发令牌\n<<<BFC-END>>>'
   await rpc({ action: 'run', sessionId: SESSION_ID, templateId })

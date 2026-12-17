@@ -305,8 +305,11 @@ for (const injector of Object.values(slotInjectors)) injector()
 
 const viewReg = registered.find(([kind, spec]) => kind === 'slot' && spec.name === 'conversation.view')
 const tailReg = registered.find(([kind, spec]) => kind === 'slot' && spec.name === 'conversation.chat.assistant-actions')
+const settingsReg = registered.find(([kind, spec]) => kind === 'slot' && spec.name === 'settings.section')
 assert(viewReg !== undefined, 'conversation.view registered')
 assert(tailReg !== undefined, 'assistant-actions registered')
+assert(settingsReg !== undefined, 'settings.section registered')
+assert(settingsReg[1].label() === '业务流程', 'settings section label')
 assert(viewReg[1].id === '@local/business-flows/tab', 'tab id')
 assert(viewReg[1].label() === '业务流程', 'tab label')
 

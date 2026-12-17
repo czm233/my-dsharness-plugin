@@ -85,6 +85,14 @@ window.__ModuleLoader__.load({
       'markdown.wrap': '换行',
       'markdown.unwrap': '不换行',
       'markdown.footnotes': '脚注',
+      'ps.run': '运行提示词',
+      'ps.distill': '提炼提示词',
+      'ps.runVars': '变量：{{templateName}} {{version}} {{prompt}} {{previous}}',
+      'ps.distillVars': '变量：{{body}} {{question}}',
+      'ps.reset': '恢复默认',
+      'ps.save': '保存',
+      'ps.saved': '已保存',
+      'ps.loading': '读取中…',
     }
     const en = {
       'title': 'Business Flows',
@@ -138,6 +146,14 @@ window.__ModuleLoader__.load({
       'markdown.wrap': 'Wrap',
       'markdown.unwrap': 'Unwrap',
       'markdown.footnotes': 'Footnotes',
+      'ps.run': 'Run prompt',
+      'ps.distill': 'Distill prompt',
+      'ps.runVars': 'Variables: {{templateName}} {{version}} {{prompt}} {{previous}}',
+      'ps.distillVars': 'Variables: {{body}} {{question}}',
+      'ps.reset': 'Reset to default',
+      'ps.save': 'Save',
+      'ps.saved': 'Saved',
+      'ps.loading': 'Loading…',
     }
 
     function markdownLabels(t) {
@@ -245,6 +261,17 @@ window.__ModuleLoader__.load({
       .bfc-mini-btn:hover:not(:disabled){opacity:1;background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.16))}
       .bfc-mini-btn:disabled{opacity:.4;cursor:default}
       .bfc-mini-btn.primary{opacity:1;font-weight:600}
+      .bfc-pset{display:flex;flex-direction:column;gap:14px;padding:4px 0 24px}
+      .bfc-pset-field{display:flex;flex-direction:column;gap:6px}
+      .bfc-pset-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+      .bfc-pset-label{font-size:13px;color:var(--dsw-alias-label-primary)}
+      .bfc-pset-reset{border:0;background:transparent;padding:0;cursor:pointer;font-size:12px;color:var(--dsw-alias-brand-primary)}
+      .bfc-pset-vars{font-size:11px;color:var(--dsw-alias-label-tertiary)}
+      .bfc-pset-text{box-sizing:border-box;width:100%;min-height:180px;resize:vertical;border-radius:8px;
+        border:1px solid var(--dsw-alias-border-l2);padding:8px 10px;font-family:inherit;font-size:12.5px;line-height:1.6;
+        background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);outline:none}
+      .bfc-pset-actions{display:flex;align-items:center;gap:10px}
+      .bfc-pset-note{font-size:12px;color:var(--dsw-alias-label-tertiary)}
     `
 
     const ctxRef = { service: null }
@@ -1205,6 +1232,78 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function PromptSettings(props) {
+      const t = typeof props?.t === 'function' ? props.t : (key) => zh[key] ?? key
+      const [form, setForm] = useState(null)
+      const [defaults, setDefaults] = useState({})
+      const [note, setNote] = useState('')
+      const [busy, setBusy] = useState(false)
+
+      useEffect(() => {
+        let alive = true
+        fetch('/api/business-flows/prompts', { headers: { accept: 'application/json' } })
+          .then((response) => (response.ok ? response.json() : Promise.reject(new Error('HTTP ' + response.status))))
+          .then((data) => {
+            if (!alive) return
+            setForm({ run: data?.prompts?.run ?? '', distill: data?.prompts?.distill ?? '' })
+            setDefaults(data?.defaults ?? {})
+          })
+          .catch((error) => { if (alive) setNote(String(error?.message ?? error)) })
+        return () => { alive = false }
+      }, [])
+
+      const save = async () => {
+        if (form === null || busy) return
+        setBusy(true)
+        setNote('')
+        try {
+          const response = await fetch('/api/business-flows/prompts', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ prompts: form }),
+          })
+          if (!response.ok) throw new Error('HTTP ' + response.status)
+          setNote(t('ps.saved'))
+        } catch (error) {
+          setNote(String(error?.message ?? error))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      if (form === null) {
+        return h('div', { className: 'bfc-pset' },
+          h('span', { className: 'bfc-pset-note' }, note.length > 0 ? note : t('ps.loading')))
+      }
+
+      const field = (key, labelKey, varsKey) => h('div', { key, className: 'bfc-pset-field' },
+        h('div', { className: 'bfc-pset-head' },
+          h('span', { className: 'bfc-pset-label' }, t(labelKey)),
+          h('button', {
+            type: 'button',
+            className: 'bfc-pset-reset',
+            onClick: () => setForm({ ...form, [key]: defaults[key] ?? '' }),
+          }, t('ps.reset'))),
+        h('div', { className: 'bfc-pset-vars' }, t(varsKey)),
+        h('textarea', {
+          className: 'bfc-pset-text',
+          value: form[key] ?? '',
+          onChange: (event) => setForm({ ...form, [key]: event.target.value }),
+        }))
+
+      return h('div', { className: 'bfc-pset' },
+        field('run', 'ps.run', 'ps.runVars'),
+        field('distill', 'ps.distill', 'ps.distillVars'),
+        h('div', { className: 'bfc-pset-actions' },
+          h('button', {
+            type: 'button',
+            className: 'bfc-btn primary',
+            disabled: busy,
+            onClick: () => { void save() },
+          }, t('ps.save')),
+          note.length > 0 ? h('span', { className: 'bfc-pset-note' }, note) : null))
+    }
+
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
@@ -1242,6 +1341,14 @@ window.__ModuleLoader__.load({
           locale: NS,
           inject: () => ({ callRpc }),
         }, CollectTail))
+
+        ctx.slots.inject('settings.section', () => ctx.slots.register({
+          name: 'settings.section',
+          id: 'business-flows',
+          order: 65,
+          label: tabLabel,
+          locale: NS,
+        }, (props) => h(PromptSettings, { ...props, t: props?.t ?? ((key) => zh[key] ?? key) })))
       },
     }
   },
