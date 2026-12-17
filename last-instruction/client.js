@@ -52,7 +52,7 @@ window.__ModuleLoader__.load({
         max-width: calc(var(--dsh-composer-card-max-width) - 4 * var(--dsh-composer-dock-inset));
         height: 36px;
         margin: 0 auto;
-        padding: 4px 5px 4px 12px;
+        padding: 4px 12px;
         border: 0;
         border-radius: var(--dsw-radius-md);
         --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
