@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Last instruction",
+    "title": "Last question",
     "description": "One line above the composer shows the last instruction you sent yourself. Long text stays on one line; click it to open the full text above. Goal rounds, scheduled messages, and system reminders are not yours and are excluded."
   }
 }
