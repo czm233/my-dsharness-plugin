@@ -80,16 +80,40 @@ window.__ModuleLoader__.load({
     /** 正在重发的源会话 id。 */
     const resending = new Set()
 
-    // ---- 官方 DOM 的发现与校验（0.2.1-rc.5 实测结构）----
-    // 一条用户消息的真实 DOM：
+    // ---- 官方 DOM 的发现与校验（0.2.1-rc.5 结构；0.3.0-rc.3 起 slot 输出多一层包装 div）----
+    // 一条用户消息的真实 DOM（DSH 0.3）：
     //   [class*="_userRow"]（气泡列：竖排 flex、右对齐）
-    //     ├─ [class*="_userStack"]（气泡本体：文字/附件）
-    //     └─ [class*="_actions"]（操作行：复制等图标按钮）
-    // 哈希前缀随版本变，只认类名后缀。
+    //     ├─ div（conversation.chat.user.before slot 的包装层，通常为空）
+    //     ├─ div（conversation.chat.user.content 的包装层）
+    //     │    └─ [class*="_userStack"]（气泡本体：文字/附件）
+    //     └─ [class*="_actions"]（操作行：复制等图标按钮；里面还可能再包一层 div）
+    // 0.2 时 _userStack 直挂 _userRow；0.3 的 slot factory 把它包进了无 class 的 div。
+    // 所以找气泡要往下找一层包装层，不能只看直接子节点。哈希前缀随版本变，只认类名后缀。
     const tagOf = (node) => String(node?.localName ?? node?.tagName ?? '').toLowerCase()
     const isTag = (node, tag) => !!node && node.nodeType === 1 && tagOf(node) === tag
     const classListOf = (node) => String(node?.getAttribute?.('class') || '').split(/\s+/).filter(Boolean)
     const hasClassLike = (node, suffix) => classListOf(node).some((name) => name.endsWith(suffix))
+
+    /** 是不是本插件自己插进气泡列里的节点（编辑器 / 修改按钮），官方零件扫描时必须跳过。 */
+    const isOwnNode = (node) => node.hasAttribute(LAYER_ATTR) || node.hasAttribute(LAYER_HOST_ATTR)
+      || node.hasAttribute(ACTION_ATTR) || node.querySelector(`[${LAYER_ATTR}]`) !== null
+      || node.querySelector(`[${LAYER_HOST_ATTR}]`) !== null
+
+    /**
+     * 找一条用户消息的气泡本体（_userStack）及其在气泡列里的直接子节点。
+     * DSH 0.3 的 slot factory 在输出外面包了一层无 class 的 div，_userStack 不再是 _userRow
+     * 的直接子节点：先看直接子节点本身，再往下找（只在这条消息的子树里找）。
+     */
+    function bubbleOwnerIn(row) {
+      for (const child of Array.from(row.children)) {
+        if (isOwnNode(child)) continue
+        if (hasClassLike(child, '_userStack')) return { bubble: child, owner: child }
+        for (const node of Array.from(child.querySelectorAll('div'))) {
+          if (hasClassLike(node, '_userStack') && !isOwnNode(node)) return { bubble: node, owner: child }
+        }
+      }
+      return null
+    }
 
     /**
      * 认出一条用户消息：气泡列（_userRow）、气泡本体（_userStack）、操作行（含按钮）与按钮列表。
@@ -97,23 +121,25 @@ window.__ModuleLoader__.load({
      */
     function userMessageIn(row) {
       if (!hasClassLike(row, '_userRow')) return null
-      let bubble = null
+      const found = bubbleOwnerIn(row)
+      if (found === null) return null
       let actions = null
+      // 先认带 _actions 后缀的操作行（官方操作行），没有再退回「子节点里有按钮」。
       for (const child of Array.from(row.children)) {
-        // 跳过我们自己的节点：编辑器里也有按钮，否则会被误当成官方操作行
-        if (child.hasAttribute(LAYER_ATTR) || child.hasAttribute(LAYER_HOST_ATTR)
-          || child.hasAttribute(ACTION_ATTR) || child.querySelector(`[${LAYER_ATTR}]`) !== null) continue
-        if (hasClassLike(child, '_userStack') && bubble === null && child.querySelector('button') === null) {
-          bubble = child
-          continue
-        }
-        if (actions === null && child.querySelector('button') !== null) actions = child
+        if (child === found.owner || isOwnNode(child)) continue
+        if (hasClassLike(child, '_actions') && child.querySelector('button') !== null) { actions = child; break }
       }
-      if (bubble === null || actions === null) return null
-      const buttons = Array.from(actions.querySelectorAll('button'))
+      if (actions === null) {
+        for (const child of Array.from(row.children)) {
+          if (child === found.owner || isOwnNode(child)) continue
+          if (child.querySelector('button') !== null) { actions = child; break }
+        }
+      }
+      if (actions === null) return null
+      const buttons = Array.from(actions.querySelectorAll('button')).filter((b) => !b.hasAttribute(ACTION_ATTR))
       if (buttons.length === 0) return null
       const copyClass = buttons[0].getAttribute('class') || undefined
-      return { row, bubble, actions, buttons, copyClass }
+      return { row, bubble: found.bubble, bubbleOwner: found.owner, actions, buttons, copyClass }
     }
 
     /** 枚举当前会话内容区里每一条用户消息（返回顺序即先后）。 */
@@ -229,7 +255,9 @@ window.__ModuleLoader__.load({
       // 官方对「后面还跟着用户消息」的行把操作行藏到悬停才亮（opacity:0）：
       // 「修改」就在操作行里，于是只有最新一条看得见、点得到。我们装饰过的行直接常亮，
       // 时间 / 复制 / 修改对每条消息都一致可用。
-      `[${READY_ATTR}] div:has(> [${ACTION_ATTR}]){opacity:1 !important;transition:none;}`,
+      // DSH 0.3 操作行里的按钮还多包了一层 div（:has(> button) 只命中里层），官方把 opacity:0
+      // 挂在带 _actions 后缀的外层容器上，所以外层也要一并常亮。
+      `[${READY_ATTR}] div:has(> [${ACTION_ATTR}]),[${READY_ATTR}] [class*="_actions"]:has([${ACTION_ATTR}]){opacity:1 !important;transition:none;}`,
       // 已移出上下文的旧内容：降透明度 + 去色，悬停由 title 说明；不隐藏、不删除。
       `[${SHADOW_ATTR}],[${SHADOW_TURN_ATTR}]{opacity:.42;filter:grayscale(1);transition:opacity .15s ease;}`,
     ].join('\n')
@@ -727,13 +755,16 @@ window.__ModuleLoader__.load({
         diag('resolveTarget ok', { messageId })
         closeEditor()
         // 关键：从实时 DOM 里重新找气泡本体（React 可能已经换过节点，缓存的 hits 会指向已卸载的旧节点）
-        const liveBubble = Array.from(slot.children).find((child) => hasClassLike(child, '_userStack')
-          && child.querySelector('button') === null) ?? null
+        // 从实时 DOM 重新找（React 可能换过节点）；0.3 里气泡在 slot 包装层里面，
+        // 隐藏仍只隐藏气泡本体，编辑器插在气泡列（row）这一层、包装层之前，宽度公式才有着落。
+        const live = bubbleOwnerIn(slot)
+        const liveBubble = live ? live.bubble : null
+        const liveOwner = live ? live.owner : null
         current = { slot, messageId, bubble: liveBubble, bubbleDisplay: liveBubble ? liveBubble.style.display : '' }
         if (liveBubble) {
           // 宽度交给 CSS（与气泡同一套公式），所以行内其它元素只受"同一行右对齐"影响，不会横向乱跑。
           liveBubble.style.display = 'none'
-          slot.insertBefore(layerEl, liveBubble)
+          slot.insertBefore(layerEl, liveOwner)
           layerEl.style.width = ''
         } else {
           slot.appendChild(layerEl)
@@ -891,7 +922,7 @@ window.__ModuleLoader__.load({
 
       const observer = new MutationObserver(schedule)
       observer.observe(document.body, { childList: true, subtree: true })
-      diag('boot 0.22.7', `host=${describe(document.querySelector('[data-conversation-content]'))}`, `fetch=${typeof fetch}`)
+      diag('boot 0.22.8', `host=${describe(document.querySelector('[data-conversation-content]'))}`, `fetch=${typeof fetch}`)
       scan()
 
       return () => {
