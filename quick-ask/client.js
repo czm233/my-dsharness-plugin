@@ -860,6 +860,7 @@ window.__ModuleLoader__.load({
             if (cancelled) return
             const items = Array.isArray(value?.items) ? value.items : []
             const quiz = typeof value?.quiz === 'string' ? value.quiz : ''
+            trail('suggest-ready', { turn: turnNo, count: items.length, quiz: quiz.length > 0 })
             if (items.length === 0 && quiz.length === 0) { setState({ kind: 'empty' }); return }
             setState({
               kind: 'ready',
